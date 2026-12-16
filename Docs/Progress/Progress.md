@@ -4,7 +4,7 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The latest published checkpoint is `c9a8693` (`docs: record scene persistence checkpoint`), pushed to `origin/main`. The current change set adds a read-only AssetCatalog for indexing project files, with sorted relative paths, basic type detection, and safe lookups. This prepares the project content side for an Editor asset browser while leaving UI and Editor behavior for the user's design instructions.
+The latest published checkpoint is `edd5190` (`feat: add project asset catalog`), pushed to `origin/main`. The AssetCatalog indexes project files with sorted relative paths, basic type detection, and safe lookups. This prepares the project content side for an Editor asset browser while leaving UI and Editor behavior for the user's design instructions.
 
 The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. The suite covers Core/ECS/Math, Scene hierarchy and persistence, AssetCatalog scanning and failure behavior, and the OpenGL graphics smoke test (14 assertions). CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was not visually inspected during this pass.
 
@@ -48,7 +48,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `b854904` — persistent textures, file-backed shaders/materials, textured Sandbox assets, and headless-capable OpenGL smoke-test configuration.
 - `d03da45` — parent-child queries, cycle-safe reparenting, world-transform composition, defined detach/destroy semantics, and Scene tests.
 - `4a581d1` — deterministic entity enumeration, clear/reset, versioned Transform/hierarchy file persistence, and load validation tests.
-- Current uncommitted Editor-preparation milestone — read-only AssetCatalog indexing and scan/path safety tests.
+- `edd5190` — read-only AssetCatalog indexing and scan/path safety tests.
 
 ## Remaining Work
 
