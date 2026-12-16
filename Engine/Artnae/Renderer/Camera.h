@@ -66,7 +66,7 @@ namespace Artnae
 
         [[nodiscard]] Math::Matrix4 GetViewMatrix(const Transform& transform) const
         {
-            const auto inverseRotation = glm::mat4_cast(glm::conjugate(transform.Rotation));
+            const auto inverseRotation = glm::mat4_cast(glm::inverse(transform.Rotation));
             return inverseRotation * glm::translate(Math::Matrix4{1.0f}, -transform.Position);
         }
 
