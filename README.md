@@ -31,7 +31,7 @@ The default build includes SDL3, GLAD, the static `Artnae` library, and the `San
 - Aligned allocation with allocation statistics and an STL-compatible allocator.
 - Generational entity handles and dense component storage with mutable and read-only multi-component iteration.
 - GLM-backed vector, matrix, and quaternion types through the Artnae Math umbrella.
-- Scene entity creation with default transforms, parent-child hierarchy, cycle-safe reparenting, and composed world transforms.
+- Scene entity creation, parent-child hierarchy, cycle-safe reparenting, composed world transforms, clear/reset behavior, and versioned file persistence for built-in transforms and hierarchy.
 - Perspective and orthographic cameras with transform-based view matrices.
 - SDL-managed OpenGL 3.3 core context creation and GLAD function loading.
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.
@@ -40,6 +40,6 @@ The default build includes SDL3, GLAD, the static `Artnae` library, and the `San
 - Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, and an OpenGL resource smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
 - Core logging through spdlog.
 
-The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene hierarchy provides parent-child relationships and world-transform evaluation; scene serialization and higher-level lifecycle management remain future work. Render graphs, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. ECS currently provides the entity registry and component storage foundation. The presence of a subsystem header does not mean that subsystem is implemented.
+The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files currently persist hierarchy and built-in Transform values; arbitrary ECS components, assets, and higher-level scene lifecycle are not serialized yet. Render graphs, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. ECS currently provides the entity registry and component storage foundation. The presence of a subsystem header does not mean that subsystem is implemented.
 
 For detailed design principles, subsystem boundaries, and development status, see [Architecture.md](Docs/Architecture/Architecture.md).

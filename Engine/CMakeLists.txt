@@ -12,6 +12,7 @@ set(ARTNAE_SOURCES
     Artnae/Graphics/GraphicsDevice.cpp
     Artnae/Renderer/Renderer.cpp
     Artnae/Renderer/StbImage.cpp
+    Artnae/Scene/Scene.cpp
     Artnae/Window/Window.cpp
 )
 

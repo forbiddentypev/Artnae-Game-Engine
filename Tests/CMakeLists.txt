@@ -3,6 +3,7 @@ add_executable(ArtnaeTests
     ECSTests.cpp
     MathTests.cpp
     SceneTests.cpp
+    SceneSerializationTests.cpp
 )
 
 target_link_libraries(ArtnaeTests PRIVATE Artnae Catch2::Catch2WithMain)

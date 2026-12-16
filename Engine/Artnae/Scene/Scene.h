@@ -5,7 +5,9 @@
 #include <ECS/ECS.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace Artnae
@@ -23,6 +25,25 @@ namespace Artnae
             m_Registry.Emplace<Transform>(entity);
             m_Registry.Emplace<Hierarchy>(entity);
             return entity;
+        }
+
+        // Removes all Scene-created entities and invalidates their handles.
+        void Clear()
+        {
+            for (const Entity entity : GetEntities())
+                m_Registry.Destroy(entity);
+        }
+
+        [[nodiscard]] std::vector<Entity> GetEntities() const
+        {
+            std::vector<Entity> entities;
+            m_Registry.Each<Hierarchy>([&entities](Entity entity, const Hierarchy&) {
+                entities.push_back(entity);
+            });
+            std::sort(entities.begin(), entities.end(), [](Entity left, Entity right) {
+                return left.GetIndex() < right.GetIndex();
+            });
+            return entities;
         }
 
         bool DestroyEntity(Entity entity)
@@ -112,6 +133,9 @@ namespace Artnae
             }
             return world;
         }
+
+        [[nodiscard]] bool SaveToFile(const std::filesystem::path& file, std::string* error = nullptr) const;
+        [[nodiscard]] bool LoadFromFile(const std::filesystem::path& file, std::string* error = nullptr);
 
         [[nodiscard]] Registry& GetRegistry() noexcept { return m_Registry; }
         [[nodiscard]] const Registry& GetRegistry() const noexcept { return m_Registry; }

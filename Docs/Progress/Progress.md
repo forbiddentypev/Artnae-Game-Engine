@@ -4,7 +4,7 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The latest published checkpoint is `d03da45` (`feat: add scene entity hierarchy`), pushed to `origin/main`. It adds Scene parent-child hierarchy, cycle-safe reparenting, world-transform evaluation, and explicit detach/destroy behavior. This builds on the existing ECS-backed Transform and keeps the prior graphics resource milestone intact.
+The latest published checkpoint is `4ca4381` (`docs: record scene hierarchy checkpoint`), pushed to `origin/main`. The current Scene lifecycle work adds clear/reset and versioned persistence for built-in Transform values and hierarchy, with validation before replacing a loaded Scene. Arbitrary ECS component serialization remains out of scope until the engine has a component serializer registry.
 
 The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. Scene coverage now checks hierarchy links, reparenting, cycle rejection, nested transform composition, detach, and destruction; the OpenGL graphics smoke test also passes (14 assertions). CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was not visually inspected during this pass.
 
@@ -21,6 +21,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - SDL-managed OpenGL 3.3 core context setup and generated GLAD loader.
 - Scene parent-child relationships stored as an internal ECS component. Reparenting rejects invalid entities and cycles, and world matrices compose each entity's local Transform from root to leaf.
 - Detaching keeps local Transform values and makes the entity a root. Destroying an entity removes only it; direct children are promoted to roots with their local transforms unchanged, and grandchildren remain attached to those children.
+- Scene clear/reset invalidates handles for all Scene-created entities. Version 1 scene files save and load entity hierarchy and local Transform values; malformed records and parent cycles are rejected before the current scene is cleared.
 - Renderer shader compilation, indexed mesh upload with vertex color and UV coordinates, depth testing, texture sampling, camera/model matrix uniforms, and buffer swapping.
 - Sandbox animates and draws a textured indexed cube using file-backed shader and material assets, and exits through its named `Exit` action or the window close event.
 - GraphicsDevice owns persistent indexed mesh buffers, shader programs, and OpenGL textures. Renderer loads GLSL and image files, parses a small `.artmat` material format, retains material dependencies, rejects destroying referenced shader/texture handles, and releases file-material dependencies when the material is destroyed. Device shutdown releases remaining GPU objects before the context is destroyed.
@@ -45,10 +46,11 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `6b0dcd6` — explicit GraphicsDevice resource ownership and Core/ECS/Math tests.
 - `b854904` — persistent textures, file-backed shaders/materials, textured Sandbox assets, and headless-capable OpenGL smoke-test configuration.
 - `d03da45` — parent-child queries, cycle-safe reparenting, world-transform composition, defined detach/destroy semantics, and Scene tests.
+- Current uncommitted Scene lifecycle milestone — deterministic entity enumeration, clear/reset, versioned Transform/hierarchy file persistence, and load validation tests.
 
 ## Remaining Work
 
-- Scene serialization and higher-level scene lifecycle, now that hierarchy and world-transform evaluation are available.
+- Serialization for arbitrary ECS components and higher-level scene lifecycle.
 - Render graph and broader backend abstraction only if a second graphics API is needed.
 - ECS scheduling and broader query/view support.
 - Audio, physics, animation, scripting, runtime UI, and editor implementations.
