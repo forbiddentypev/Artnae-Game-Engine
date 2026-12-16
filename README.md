@@ -27,8 +27,9 @@ The default build includes SDL3, the static `Artnae` library, and the `Sandbox` 
 - Per-application keyboard and mouse state, including per-frame transitions and focus-loss recovery.
 - Frame timing through `FrameClock` and `TimeStep`.
 - Aligned allocation with allocation statistics and an STL-compatible allocator.
+- Generational entity handles and dense component storage with typed iteration.
 - Core logging through spdlog.
 
-Rendering, ECS, scene management, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. The presence of a subsystem header does not mean that subsystem is implemented.
+Rendering, scene management, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. ECS currently provides the entity registry and component storage foundation; higher-level systems and query features remain future work. The presence of a subsystem header does not mean that subsystem is implemented.
 
 For detailed design principles, subsystem boundaries, and development status, see [Architecture.md](Docs/Architecture/Architecture.md).

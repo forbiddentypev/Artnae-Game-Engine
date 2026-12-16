@@ -2,6 +2,12 @@
 
 namespace
 {
+    struct Position
+    {
+        float X = 0.0f;
+        float Y = 0.0f;
+    };
+
     class SandboxApplication final : public Artnae::Application
     {
     public:
@@ -13,14 +19,27 @@ namespace
                 .Resizable = true
             })
         {
+            m_Entity = m_Registry.Create();
+            m_Registry.Emplace<Position>(m_Entity);
         }
 
     protected:
-        void OnUpdate(Artnae::TimeStep) override
+        void OnUpdate(Artnae::TimeStep deltaTime) override
         {
+            m_Registry.Each<Position>([deltaTime](Artnae::Entity, Position& position) {
+                position.X += deltaTime.GetSeconds();
+            });
+
             if (GetInput().WasKeyPressedThisFrame(Artnae::KeyCode::Escape))
+            {
+                m_Registry.Destroy(m_Entity);
                 Close();
+            }
         }
+
+    private:
+        Artnae::Registry m_Registry;
+        Artnae::Entity m_Entity;
     };
 }
 
