@@ -217,12 +217,19 @@ namespace Artnae
             return storage && storage->Remove(entity);
         }
 
-        template<typename T, typename TFunction>
-        // Do not add/remove T components or destroy entities from within this iteration.
+        // Do not add/remove queried components or destroy entities from within this iteration.
+        template<typename TFirst, typename... TRest, typename TFunction>
         void Each(TFunction&& function)
         {
-            if (auto* storage = FindStorage<T>())
-                storage->Each(function);
+            auto* storage = FindStorage<TFirst>();
+            if (!storage)
+                return;
+
+            auto matchingEntities = [this, &function](Entity entity, TFirst& firstComponent) {
+                if ((Has<TRest>(entity) && ...))
+                    std::invoke(function, entity, firstComponent, Get<TRest>(entity)...);
+            };
+            storage->Each(matchingEntities);
         }
 
     private:

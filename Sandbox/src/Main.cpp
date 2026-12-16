@@ -8,6 +8,12 @@ namespace
         float Y = 0.0f;
     };
 
+    struct Velocity
+    {
+        float X = 1.0f;
+        float Y = 0.0f;
+    };
+
     class SandboxApplication final : public Artnae::Application
     {
     public:
@@ -21,13 +27,15 @@ namespace
         {
             m_Entity = m_Registry.Create();
             m_Registry.Emplace<Position>(m_Entity);
+            m_Registry.Emplace<Velocity>(m_Entity);
         }
 
     protected:
         void OnUpdate(Artnae::TimeStep deltaTime) override
         {
-            m_Registry.Each<Position>([deltaTime](Artnae::Entity, Position& position) {
-                position.X += deltaTime.GetSeconds();
+            m_Registry.Each<Position, Velocity>([deltaTime](Artnae::Entity, Position& position, Velocity& velocity) {
+                position.X += velocity.X * deltaTime.GetSeconds();
+                position.Y += velocity.Y * deltaTime.GetSeconds();
             });
 
             if (GetInput().WasKeyPressedThisFrame(Artnae::KeyCode::Escape))
