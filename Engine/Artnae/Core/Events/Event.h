@@ -32,6 +32,7 @@ namespace Artnae
         None = 0,
         WindowClose,
         WindowResize,
+        WindowFocusLost,
         KeyPressed,
         KeyReleased,
         MouseMoved,
@@ -101,6 +102,18 @@ namespace Artnae
     private:
         std::uint32_t m_Width;
         std::uint32_t m_Height;
+    };
+
+    class WindowFocusLostEvent final : public Event
+    {
+    public:
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::WindowFocusLost; }
+        [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
+        [[nodiscard]] std::string_view GetName() const noexcept override { return "WindowFocusLost"; }
+        [[nodiscard]] EventCategory GetCategoryFlags() const noexcept override
+        {
+            return EventCategory::Application | EventCategory::Window;
+        }
     };
 
     class KeyPressedEvent final : public Event

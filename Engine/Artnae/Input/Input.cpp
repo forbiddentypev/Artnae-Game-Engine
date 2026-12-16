@@ -50,6 +50,14 @@ namespace Artnae
             m_MouseY = mouseEvent.GetY();
             return false;
         });
+        dispatcher.Dispatch<WindowFocusLostEvent>([this](WindowFocusLostEvent&) {
+            m_KeysReleasedThisFrame.insert(m_PressedKeys.begin(), m_PressedKeys.end());
+            m_MouseButtonsReleasedThisFrame.insert(
+                m_PressedMouseButtons.begin(), m_PressedMouseButtons.end());
+            m_PressedKeys.clear();
+            m_PressedMouseButtons.clear();
+            return false;
+        });
     }
 
     bool Input::IsKeyDown(KeyCode keyCode) const noexcept
