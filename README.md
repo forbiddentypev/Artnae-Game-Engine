@@ -28,7 +28,7 @@ The default build includes SDL3, the static `Artnae` library, and the `Sandbox` 
 - Named input actions bindable to engine keys and mouse buttons.
 - Frame timing through `FrameClock` and `TimeStep`.
 - Aligned allocation with allocation statistics and an STL-compatible allocator.
-- Generational entity handles and dense component storage with single and multi-component iteration.
+- Generational entity handles and dense component storage with mutable and read-only multi-component iteration.
 - GLM-backed vector, matrix, and quaternion types through the Artnae Math umbrella.
 - Scene entity creation with default transforms and ECS-backed component access.
 - Perspective and orthographic cameras with transform-based view matrices.

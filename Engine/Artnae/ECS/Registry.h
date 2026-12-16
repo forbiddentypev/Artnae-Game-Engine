@@ -125,6 +125,13 @@ namespace Artnae
                     std::invoke(function, m_Entities[i], m_Components[i]);
             }
 
+            template<typename TFunction>
+            void Each(TFunction& function) const
+            {
+                for (std::size_t i = 0; i < m_Entities.size(); ++i)
+                    std::invoke(function, m_Entities[i], std::as_const(m_Components[i]));
+            }
+
         private:
             static constexpr std::size_t InvalidIndex = std::numeric_limits<std::size_t>::max();
             std::vector<Entity, Allocator<Entity>> m_Entities;
@@ -228,6 +235,20 @@ namespace Artnae
                 return;
 
             auto matchingEntities = [this, &function](Entity entity, TFirst& firstComponent) {
+                if ((Has<TRest>(entity) && ...))
+                    std::invoke(function, entity, firstComponent, Get<TRest>(entity)...);
+            };
+            storage->Each(matchingEntities);
+        }
+
+        template<typename TFirst, typename... TRest, typename TFunction>
+        void Each(TFunction&& function) const
+        {
+            const auto* storage = FindStorage<TFirst>();
+            if (!storage)
+                return;
+
+            auto matchingEntities = [this, &function](Entity entity, const TFirst& firstComponent) {
                 if ((Has<TRest>(entity) && ...))
                     std::invoke(function, entity, firstComponent, Get<TRest>(entity)...);
             };
