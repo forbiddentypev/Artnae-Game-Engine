@@ -4,7 +4,7 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The latest published checkpoint is `c32321d` (`docs: record asset catalog checkpoint`), pushed to `origin/main`. The current change set implements the UI foundation first with ImGui docking and SDL3/OpenGL3 backends, then adds the separate Editor target with six modular panels and a Sandbox integration.
+The latest published checkpoint is `27fedf6` (`feat: add engine UI and editor foundation`), pushed to `origin/main`. It implements the UI foundation first with ImGui docking and SDL3/OpenGL3 backends, then adds the separate Editor target with six modular panels and a Sandbox integration.
 
 The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. The graphics smoke test initializes the UI layer and runs the Editor panel render path on the OpenGL context. CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was compiled but not visually inspected during this pass.
 
@@ -51,7 +51,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `d03da45` — parent-child queries, cycle-safe reparenting, world-transform composition, defined detach/destroy semantics, and Scene tests.
 - `4a581d1` — deterministic entity enumeration, clear/reset, versioned Transform/hierarchy file persistence, and load validation tests.
 - `edd5190` — read-only AssetCatalog indexing and scan/path safety tests.
-- Current uncommitted UI/Editor milestone — ImGui docking UI target, native event/frame integration, separate Editor target, six panels, Sandbox wiring, and OpenGL UI smoke coverage.
+- `27fedf6` — ImGui docking UI target, native event/frame integration, separate Editor target, six panels, Sandbox wiring, and OpenGL UI smoke coverage.
 
 ## Remaining Work
 
