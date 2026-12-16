@@ -1,5 +1,42 @@
 #pragma once
 
+#include <Core/Events/EventQueue.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
 namespace Artnae
 {
+    struct WindowProperties
+    {
+        std::string Title = "Artnae";
+        std::uint32_t Width = 1280;
+        std::uint32_t Height = 720;
+        bool Resizable = true;
+    };
+
+    class Window
+    {
+    public:
+        Window();
+        ~Window();
+
+        Window(const Window&) = delete;
+        Window& operator=(const Window&) = delete;
+
+        Window(Window&& other) noexcept;
+        Window& operator=(Window&& other) noexcept;
+
+        [[nodiscard]] bool Create(const WindowProperties& properties, std::string* error = nullptr);
+        void Destroy() noexcept;
+        [[nodiscard]] bool IsOpen() const noexcept;
+
+        // Poll once per frame; events from SDL are placed in the shared engine queue.
+        static void PollEvents(EventQueue& eventQueue);
+
+    private:
+        struct Impl;
+        std::unique_ptr<Impl> m_Impl;
+    };
 }

@@ -3,8 +3,6 @@
 int main()
 {
     Artnae::Application application;
-    application.Run();
-
-    return 0;
+    return application.Run() ? 0 : 1;
 }
 

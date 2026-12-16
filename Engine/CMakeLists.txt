@@ -5,7 +5,9 @@ set(ARTNAE_SOURCES
     Artnae/PCH/pch.cpp
 # Core
     Artnae/Core/Application/Application.cpp
+    Artnae/Core/Events/Event.cpp
     Artnae/Core/Logging/Logger.cpp
+    Artnae/Window/Window.cpp
 )
 
 add_library(Artnae STATIC ${ARTNAE_SOURCES})
@@ -36,6 +38,16 @@ target_include_directories(Artnae PUBLIC
 
 add_subdirectory(External/spdlog)
 target_link_libraries(Artnae PUBLIC spdlog::spdlog)
+
+set(SDL_SHARED OFF CACHE BOOL "Build SDL3 as a shared library" FORCE)
+set(SDL_STATIC ON CACHE BOOL "Build SDL3 as a static library" FORCE)
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "Build the SDL3 test support library" FORCE)
+set(SDL_TESTS OFF CACHE BOOL "Build SDL3 tests" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "Build SDL3 examples" FORCE)
+set(SDL_X11_XSCRNSAVER OFF CACHE BOOL "Build SDL3 X11 screensaver support" FORCE)
+set(SDL_X11_XTEST OFF CACHE BOOL "Build SDL3 X11 testing support" FORCE)
+add_subdirectory(External/SDL3)
+target_link_libraries(Artnae PUBLIC SDL3::SDL3)
 
 ######################################
 
