@@ -46,6 +46,7 @@ namespace Artnae
 
         while (m_Running)
         {
+            m_Input.BeginFrame();
             Window::PollEvents(m_EventQueue);
             ProcessEvents();
 
