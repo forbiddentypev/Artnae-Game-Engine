@@ -3,6 +3,8 @@ project(Artnae)
 set(ARTNAE_SOURCES
 # PCH
     Artnae/PCH/pch.cpp
+# Assets
+    Artnae/Assets/AssetCatalog.cpp
 # Core
     Artnae/Core/Application/Application.cpp
     Artnae/Core/Events/Event.cpp

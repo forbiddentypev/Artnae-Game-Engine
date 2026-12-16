@@ -1,6 +1,9 @@
 // Core
 #include "Core/Core.h"
 
+// Assets
+#include "Assets/Assets.h"
+
 // ECS
 #include "ECS/ECS.h"
 

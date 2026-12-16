@@ -138,7 +138,7 @@ Manages the identity and source representation of engine assets.
 - **Registry:** Asset registration and tracking.
 - **Serialization:** Asset metadata serialization.
 
-Assets represent the source and identity of content independently of its runtime usage.
+Assets represent source content independently of runtime usage. The current `AssetCatalog` recursively indexes regular files under a root, returns sorted relative paths with basic extension-based types and sizes, rejects path traversal in lookups, and leaves the previous index intact when a scan fails. It is read-only and does not yet assign persistent GUIDs, import files, or write metadata.
 
 ### 2.9 Resources
 
@@ -150,7 +150,7 @@ Manages resources loaded and used during engine execution.
 - **ResourceManager:** Resource lifecycle and access.
 - **Serialization:** Runtime resource serialization where required.
 
-Resources handles usable runtime objects, while Assets handles their source identity and importing.
+Resources handles usable runtime objects, while Assets handles source content. Renderer currently loads shader, texture, and material files into explicit GPU handles; a generic resource cache/manager is not implemented.
 
 ### 2.10 ECS
 
