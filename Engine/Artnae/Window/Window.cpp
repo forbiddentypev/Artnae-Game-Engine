@@ -66,6 +66,7 @@ namespace Artnae
     struct Window::Impl
     {
         SDL_Window* NativeWindow = nullptr;
+        bool TextInputActive = false;
     };
 
     Window::Window() = default;
@@ -153,6 +154,8 @@ namespace Artnae
 
         if (m_Impl->NativeWindow)
         {
+            if (m_Impl->TextInputActive)
+                SDL_StopTextInput(m_Impl->NativeWindow);
             SDL_DestroyWindow(m_Impl->NativeWindow);
             SDL_QuitSubSystem(SDL_INIT_VIDEO);
         }
@@ -163,6 +166,29 @@ namespace Artnae
     bool Window::IsOpen() const noexcept
     {
         return m_Impl && m_Impl->NativeWindow;
+    }
+
+    bool Window::StartTextInput()
+    {
+        if (!IsOpen())
+            return false;
+        if (m_Impl->TextInputActive)
+            return true;
+
+        if (!SDL_StartTextInput(m_Impl->NativeWindow))
+            return false;
+
+        m_Impl->TextInputActive = true;
+        return true;
+    }
+
+    void Window::StopTextInput() noexcept
+    {
+        if (!IsOpen() || !m_Impl->TextInputActive)
+            return;
+
+        SDL_StopTextInput(m_Impl->NativeWindow);
+        m_Impl->TextInputActive = false;
     }
 
     void Window::PollEvents(EventQueue& eventQueue)
@@ -197,6 +223,10 @@ namespace Artnae
                 case SDL_EVENT_KEY_UP:
                     eventQueue.Enqueue(std::make_unique<KeyReleasedEvent>(
                         TranslateKey(event.key.key)));
+                    break;
+
+                case SDL_EVENT_TEXT_INPUT:
+                    eventQueue.Enqueue(std::make_unique<TextInputEvent>(event.text.text));
                     break;
 
                 case SDL_EVENT_MOUSE_MOTION:

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace Artnae
 {
@@ -35,6 +37,7 @@ namespace Artnae
         WindowFocusLost,
         KeyPressed,
         KeyReleased,
+        TextInput,
         MouseMoved,
         MouseScrolled,
         MouseButtonPressed,
@@ -154,6 +157,25 @@ namespace Artnae
 
     private:
         KeyCode m_KeyCode;
+    };
+
+    class TextInputEvent final : public Event
+    {
+    public:
+        explicit TextInputEvent(std::string text)
+            : m_Text(std::move(text)) {}
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::TextInput; }
+        [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
+        [[nodiscard]] std::string_view GetName() const noexcept override { return "TextInput"; }
+        [[nodiscard]] EventCategory GetCategoryFlags() const noexcept override
+        {
+            return EventCategory::Input | EventCategory::Keyboard;
+        }
+        [[nodiscard]] std::string_view GetText() const noexcept { return m_Text; }
+
+    private:
+        std::string m_Text;
     };
 
     class MouseMovedEvent final : public Event

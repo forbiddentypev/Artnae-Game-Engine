@@ -31,6 +31,8 @@ namespace Artnae
         [[nodiscard]] bool Create(const WindowProperties& properties, std::string* error = nullptr);
         void Destroy() noexcept;
         [[nodiscard]] bool IsOpen() const noexcept;
+        [[nodiscard]] bool StartTextInput();
+        void StopTextInput() noexcept;
 
         // Poll once per frame; events from SDL are placed in the shared engine queue.
         static void PollEvents(EventQueue& eventQueue);
