@@ -4,14 +4,12 @@ namespace
 {
     struct Position
     {
-        float X = 0.0f;
-        float Y = 0.0f;
+        Artnae::Math::Vector3 Value{0.0f};
     };
 
     struct Velocity
     {
-        float X = 1.0f;
-        float Y = 0.0f;
+        Artnae::Math::Vector3 Value{1.0f, 0.0f, 0.0f};
     };
 
     class SandboxApplication final : public Artnae::Application
@@ -34,8 +32,7 @@ namespace
         void OnUpdate(Artnae::TimeStep deltaTime) override
         {
             m_Registry.Each<Position, Velocity>([deltaTime](Artnae::Entity, Position& position, Velocity& velocity) {
-                position.X += velocity.X * deltaTime.GetSeconds();
-                position.Y += velocity.Y * deltaTime.GetSeconds();
+                position.Value += velocity.Value * deltaTime.GetSeconds();
             });
 
             if (GetInput().WasKeyPressedThisFrame(Artnae::KeyCode::Escape))
