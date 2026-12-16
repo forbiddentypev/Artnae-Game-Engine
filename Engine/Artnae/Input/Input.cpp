@@ -10,6 +10,8 @@ namespace Artnae
         m_KeysReleasedThisFrame.clear();
         m_MouseButtonsPressedThisFrame.clear();
         m_MouseButtonsReleasedThisFrame.clear();
+        m_ScrollXDelta = 0.0f;
+        m_ScrollYDelta = 0.0f;
     }
 
     void Input::ProcessEvent(Event& event)
@@ -31,6 +33,11 @@ namespace Artnae
         dispatcher.Dispatch<MouseMovedEvent>([this](MouseMovedEvent& mouseEvent) {
             m_MouseX = mouseEvent.GetX();
             m_MouseY = mouseEvent.GetY();
+            return false;
+        });
+        dispatcher.Dispatch<MouseScrolledEvent>([this](MouseScrolledEvent& mouseEvent) {
+            m_ScrollXDelta += mouseEvent.GetXOffset();
+            m_ScrollYDelta += mouseEvent.GetYOffset();
             return false;
         });
         dispatcher.Dispatch<MouseButtonPressedEvent>([this](MouseButtonPressedEvent& mouseEvent) {

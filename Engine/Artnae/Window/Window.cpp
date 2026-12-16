@@ -204,6 +204,14 @@ namespace Artnae
                         event.motion.x, event.motion.y));
                     break;
 
+                case SDL_EVENT_MOUSE_WHEEL:
+                {
+                    const float direction = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+                    eventQueue.Enqueue(std::make_unique<MouseScrolledEvent>(
+                        event.wheel.x * direction, event.wheel.y * direction));
+                    break;
+                }
+
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     eventQueue.Enqueue(std::make_unique<MouseButtonPressedEvent>(
                         TranslateMouseButton(event.button.button), event.button.x, event.button.y));

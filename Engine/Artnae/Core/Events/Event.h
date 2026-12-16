@@ -36,6 +36,7 @@ namespace Artnae
         KeyPressed,
         KeyReleased,
         MouseMoved,
+        MouseScrolled,
         MouseButtonPressed,
         MouseButtonReleased
     };
@@ -173,6 +174,27 @@ namespace Artnae
     private:
         float m_X;
         float m_Y;
+    };
+
+    class MouseScrolledEvent final : public Event
+    {
+    public:
+        MouseScrolledEvent(float xOffset, float yOffset) noexcept
+            : m_XOffset(xOffset), m_YOffset(yOffset) {}
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::MouseScrolled; }
+        [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
+        [[nodiscard]] std::string_view GetName() const noexcept override { return "MouseScrolled"; }
+        [[nodiscard]] EventCategory GetCategoryFlags() const noexcept override
+        {
+            return EventCategory::Input | EventCategory::Mouse;
+        }
+        [[nodiscard]] float GetXOffset() const noexcept { return m_XOffset; }
+        [[nodiscard]] float GetYOffset() const noexcept { return m_YOffset; }
+
+    private:
+        float m_XOffset;
+        float m_YOffset;
     };
 
     class MouseButtonPressedEvent final : public Event

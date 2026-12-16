@@ -21,6 +21,8 @@ namespace Artnae
         [[nodiscard]] bool WasMouseButtonReleasedThisFrame(MouseButton button) const noexcept;
         [[nodiscard]] float GetMouseX() const noexcept { return m_MouseX; }
         [[nodiscard]] float GetMouseY() const noexcept { return m_MouseY; }
+        [[nodiscard]] float GetScrollXDelta() const noexcept { return m_ScrollXDelta; }
+        [[nodiscard]] float GetScrollYDelta() const noexcept { return m_ScrollYDelta; }
 
     private:
         std::unordered_set<KeyCode> m_PressedKeys;
@@ -31,5 +33,7 @@ namespace Artnae
         std::unordered_set<MouseButton> m_MouseButtonsReleasedThisFrame;
         float m_MouseX = 0.0f;
         float m_MouseY = 0.0f;
+        float m_ScrollXDelta = 0.0f;
+        float m_ScrollYDelta = 0.0f;
     };
 }
