@@ -1,0 +1,5 @@
+# Paths are relative to this material file.
+vertex = ../shaders/mesh.vert
+fragment = ../shaders/mesh.frag
+texture = ../textures/checker.ppm
+tint = 1.0, 1.0, 1.0, 1.0

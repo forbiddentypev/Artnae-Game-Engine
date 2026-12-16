@@ -101,21 +101,18 @@ Provides mathematical functionality used throughout the engine.
 
 ### 2.6 Graphics
 
-Provides low-level graphics infrastructure and API abstraction.
+Provides the current low-level graphics implementation. The engine currently targets OpenGL 3.3 through `GraphicsDevice`; it does not yet provide a cross-API RHI.
 
-- **RHI:** Rendering Hardware Interface.
-- **Device:** Graphics device management.
-- **Buffers:** GPU buffer management.
-- **Textures:** Texture resources.
-- **Pipelines:** Graphics pipeline configuration.
-- **Commands:** GPU command management.
-- **Synchronization:** GPU synchronization.
+- **Device:** OpenGL context-bound operations and GPU object lifetime.
+- **Buffers:** Persistent indexed mesh vertex and index buffers.
+- **Textures:** Persistent 2D RGBA textures.
+- **Programs:** Compiled and linked shader programs.
 
-The Graphics system abstracts graphics APIs from higher-level rendering functionality.
+`GraphicsDevice` owns its GPU objects and destroys any remaining objects before its OpenGL context is released. A broader API boundary should be introduced when a second graphics backend is actually needed.
 
 ### 2.7 Renderer
 
-Coordinates and executes rendering operations using Graphics.
+Coordinates rendering operations using the current OpenGL `GraphicsDevice` implementation.
 
 - **RenderGraph:** Rendering dependency management.
 - **RenderPass:** Individual rendering operations.
@@ -126,6 +123,8 @@ Coordinates and executes rendering operations using Graphics.
 - **Materials:** Material properties and configuration.
 - **Geometry:** Mesh and vertex data.
 - **Lighting:** Lights and shadow management.
+
+The current Renderer loads vertex/fragment GLSL files and image files, and reads a small line-oriented `.artmat` description. Material paths are relative to the material file; `vertex` and `fragment` are required, while `texture` and four-component `tint` are optional. Materials created from files own their loaded shader and texture dependencies. Manually assembled materials borrow these handles, and the Renderer prevents referenced shaders or textures from being destroyed. Render graphs, queues, and full resource caching are future work.
 
 Graphics handles low-level GPU infrastructure; Renderer handles how the scene is rendered.
 

@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <cstdint>
+#include <filesystem>
 
 namespace Artnae
 {
@@ -23,6 +24,13 @@ namespace Artnae
         std::uint64_t Value = 0;
         [[nodiscard]] explicit operator bool() const noexcept { return Value != 0; }
         friend bool operator==(MaterialHandle, MaterialHandle) noexcept = default;
+    };
+
+    struct MaterialDescription
+    {
+        ShaderHandle Shader;
+        RenderColor Tint{1.0f, 1.0f, 1.0f, 1.0f};
+        TextureHandle Texture;
     };
 
     class Renderer
@@ -51,10 +59,23 @@ namespace Artnae
             std::string_view fragmentSource,
             ShaderHandle& shader,
             std::string* error = nullptr);
+        [[nodiscard]] bool CreateShaderFromFiles(
+            const std::filesystem::path& vertexFile,
+            const std::filesystem::path& fragmentFile,
+            ShaderHandle& shader,
+            std::string* error = nullptr);
         [[nodiscard]] bool DestroyShader(ShaderHandle shader, std::string* error = nullptr);
+        [[nodiscard]] bool CreateTextureFromFile(
+            const std::filesystem::path& imageFile,
+            TextureHandle& texture,
+            std::string* error = nullptr);
+        [[nodiscard]] bool DestroyTexture(TextureHandle texture, std::string* error = nullptr);
         [[nodiscard]] bool CreateMaterial(
-            ShaderHandle shader,
-            RenderColor tint,
+            const MaterialDescription& description,
+            MaterialHandle& material,
+            std::string* error = nullptr);
+        [[nodiscard]] bool CreateMaterialFromFile(
+            const std::filesystem::path& materialFile,
             MaterialHandle& material,
             std::string* error = nullptr);
         void DestroyMaterial(MaterialHandle material) noexcept;

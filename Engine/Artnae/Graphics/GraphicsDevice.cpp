@@ -46,6 +46,8 @@ namespace Artnae
             GLint ViewLocation = -1;
             GLint ProjectionLocation = -1;
             GLint TintLocation = -1;
+            GLint TextureLocation = -1;
+            GLint HasTextureLocation = -1;
         };
 
         GLuint CompileShader(GLenum type, const std::string& source, std::string* error)
@@ -125,6 +127,8 @@ namespace Artnae
             result.ViewLocation = glGetUniformLocation(result.Program, "u_View");
             result.ProjectionLocation = glGetUniformLocation(result.Program, "u_Projection");
             result.TintLocation = glGetUniformLocation(result.Program, "u_Tint");
+            result.TextureLocation = glGetUniformLocation(result.Program, "u_Texture");
+            result.HasTextureLocation = glGetUniformLocation(result.Program, "u_HasTexture");
             return true;
         }
     }
@@ -135,6 +139,7 @@ namespace Artnae
         SDL_GLContext Context = nullptr;
         std::unordered_map<std::uint64_t, MeshObjects> Meshes;
         std::unordered_map<std::uint64_t, ShaderObjects> Shaders;
+        std::unordered_map<std::uint64_t, GLuint> Textures;
 
         [[nodiscard]] bool MakeCurrent() const noexcept
         {
@@ -231,6 +236,11 @@ namespace Artnae
                     (void)id;
                     glDeleteProgram(shader.Program);
                 }
+                for (const auto& [id, texture] : m_Impl->Textures)
+                {
+                    (void)id;
+                    glDeleteTextures(1, &texture);
+                }
             }
             SDL_GL_MakeCurrent(nullptr, nullptr);
             SDL_GL_DestroyContext(m_Impl->Context);
@@ -326,6 +336,9 @@ namespace Artnae
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(GraphicsVertex),
             reinterpret_cast<const void*>(offsetof(GraphicsVertex, Color)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(GraphicsVertex),
+            reinterpret_cast<const void*>(offsetof(GraphicsVertex, TexCoord)));
         glBindVertexArray(0);
         if (glGetError() != GL_NO_ERROR)
         {
@@ -422,15 +435,112 @@ namespace Artnae
         return IsReady() && shader && m_Impl->Shaders.contains(shader.Value);
     }
 
+    bool GraphicsDevice::CreateTexture2D(
+        int width,
+        int height,
+        std::span<const std::uint8_t> rgbaPixels,
+        TextureHandle& texture,
+        std::string* error)
+    {
+        texture = {};
+        if (error)
+            error->clear();
+        if (!IsReady() || !m_Impl->MakeCurrent())
+        {
+            if (error)
+                *error = "Graphics device is not initialized.";
+            return false;
+        }
+        if (width <= 0 || height <= 0)
+        {
+            if (error)
+                *error = "Texture dimensions must be positive.";
+            return false;
+        }
+        const auto pixelWidth = static_cast<std::size_t>(width);
+        const auto pixelHeight = static_cast<std::size_t>(height);
+        if (pixelWidth > std::numeric_limits<std::size_t>::max() / pixelHeight / 4 ||
+            rgbaPixels.size() != pixelWidth * pixelHeight * 4)
+        {
+            if (error)
+                *error = "Texture pixel data does not match its RGBA8 dimensions.";
+            return false;
+        }
+
+        GLint maximumSize = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumSize);
+        if (width > maximumSize || height > maximumSize)
+        {
+            if (error)
+                *error = "Texture dimensions exceed the device limit.";
+            return false;
+        }
+
+        ClearGraphicsErrors();
+        GLuint object = 0;
+        glGenTextures(1, &object);
+        if (!object)
+        {
+            if (error)
+                *error = "OpenGL could not allocate a texture.";
+            return false;
+        }
+        glBindTexture(GL_TEXTURE_2D, object);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        if (glGetError() != GL_NO_ERROR)
+        {
+            glDeleteTextures(1, &object);
+            if (error)
+                *error = "OpenGL failed while uploading texture data.";
+            return false;
+        }
+
+        const auto id = NextResourceId();
+        try
+        {
+            m_Impl->Textures.emplace(id, object);
+        }
+        catch (...)
+        {
+            glDeleteTextures(1, &object);
+            throw;
+        }
+        texture.Value = id;
+        return true;
+    }
+
+    void GraphicsDevice::DestroyTexture(TextureHandle texture) noexcept
+    {
+        if (!IsReady() || !texture || !m_Impl->MakeCurrent())
+            return;
+        const auto found = m_Impl->Textures.find(texture.Value);
+        if (found == m_Impl->Textures.end())
+            return;
+        glDeleteTextures(1, &found->second);
+        m_Impl->Textures.erase(found);
+    }
+
+    bool GraphicsDevice::HasTexture(TextureHandle texture) const noexcept
+    {
+        return IsReady() && texture && m_Impl->Textures.contains(texture.Value);
+    }
+
     bool GraphicsDevice::DrawMesh(
         MeshHandle mesh,
         ShaderHandle shader,
+        TextureHandle texture,
         GraphicsColor tint,
         const Math::Matrix4& model,
         const Math::Matrix4& view,
         const Math::Matrix4& projection) noexcept
     {
-        if (!HasMesh(mesh) || !HasShader(shader) || !m_Impl->MakeCurrent())
+        if (!HasMesh(mesh) || !HasShader(shader) || (texture && !HasTexture(texture)) || !m_Impl->MakeCurrent())
             return false;
         ClearGraphicsErrors();
         const auto& meshObjects = m_Impl->Meshes.at(mesh.Value);
@@ -440,9 +550,15 @@ namespace Artnae
         glUniformMatrix4fv(shaderObjects.ViewLocation, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(shaderObjects.ProjectionLocation, 1, GL_FALSE, glm::value_ptr(projection));
         glUniform4f(shaderObjects.TintLocation, tint.R, tint.G, tint.B, tint.A);
+        glUniform1i(shaderObjects.HasTextureLocation, texture ? 1 : 0);
+        glUniform1i(shaderObjects.TextureLocation, 0);
+        glActiveTexture(GL_TEXTURE0);
+        const auto textureFound = texture ? m_Impl->Textures.find(texture.Value) : m_Impl->Textures.end();
+        glBindTexture(GL_TEXTURE_2D, texture ? textureFound->second : 0);
         glBindVertexArray(meshObjects.VertexArray);
         glDrawElements(GL_TRIANGLES, meshObjects.IndexCount, GL_UNSIGNED_INT, nullptr);
         glBindVertexArray(0);
+        glBindTexture(GL_TEXTURE_2D, 0);
         return glGetError() == GL_NO_ERROR;
     }
 }

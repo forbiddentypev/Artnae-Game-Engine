@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,6 +24,7 @@ namespace Artnae
     {
         Math::Vector3 Position{0.0f};
         GraphicsColor Color{};
+        Math::Vector2 TexCoord{0.0f};
     };
 
     struct MeshHandle
@@ -37,6 +39,13 @@ namespace Artnae
         std::uint64_t Value = 0;
         [[nodiscard]] explicit operator bool() const noexcept { return Value != 0; }
         friend bool operator==(ShaderHandle, ShaderHandle) noexcept = default;
+    };
+
+    struct TextureHandle
+    {
+        std::uint64_t Value = 0;
+        [[nodiscard]] explicit operator bool() const noexcept { return Value != 0; }
+        friend bool operator==(TextureHandle, TextureHandle) noexcept = default;
     };
 
     class GraphicsDevice
@@ -72,9 +81,19 @@ namespace Artnae
         void DestroyShader(ShaderHandle shader) noexcept;
         [[nodiscard]] bool HasShader(ShaderHandle shader) const noexcept;
 
+        [[nodiscard]] bool CreateTexture2D(
+            int width,
+            int height,
+            std::span<const std::uint8_t> rgbaPixels,
+            TextureHandle& texture,
+            std::string* error = nullptr);
+        void DestroyTexture(TextureHandle texture) noexcept;
+        [[nodiscard]] bool HasTexture(TextureHandle texture) const noexcept;
+
         [[nodiscard]] bool DrawMesh(
             MeshHandle mesh,
             ShaderHandle shader,
+            TextureHandle texture,
             GraphicsColor tint,
             const Math::Matrix4& model,
             const Math::Matrix4& view,
