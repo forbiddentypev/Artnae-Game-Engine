@@ -4,7 +4,7 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The latest published checkpoint is `4ca4381` (`docs: record scene hierarchy checkpoint`), pushed to `origin/main`. The current Scene lifecycle work adds clear/reset and versioned persistence for built-in Transform values and hierarchy, with validation before replacing a loaded Scene. Arbitrary ECS component serialization remains out of scope until the engine has a component serializer registry.
+The latest published checkpoint is `4a581d1` (`feat: persist scene transforms and hierarchy`), pushed to `origin/main`. Scene lifecycle now includes clear/reset and versioned persistence for built-in Transform values and hierarchy, with validation before replacing a loaded Scene. Arbitrary ECS component serialization remains out of scope until the engine has a component serializer registry.
 
 The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. Scene coverage now checks hierarchy links, reparenting, cycle rejection, nested transform composition, detach, and destruction; the OpenGL graphics smoke test also passes (14 assertions). CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was not visually inspected during this pass.
 
@@ -46,7 +46,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `6b0dcd6` — explicit GraphicsDevice resource ownership and Core/ECS/Math tests.
 - `b854904` — persistent textures, file-backed shaders/materials, textured Sandbox assets, and headless-capable OpenGL smoke-test configuration.
 - `d03da45` — parent-child queries, cycle-safe reparenting, world-transform composition, defined detach/destroy semantics, and Scene tests.
-- Current uncommitted Scene lifecycle milestone — deterministic entity enumeration, clear/reset, versioned Transform/hierarchy file persistence, and load validation tests.
+- `4a581d1` — deterministic entity enumeration, clear/reset, versioned Transform/hierarchy file persistence, and load validation tests.
 
 ## Remaining Work
 
