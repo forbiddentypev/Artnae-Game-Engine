@@ -1,10 +1,14 @@
 #include <Artnae/Engine.h>
 
+#include <array>
+#include <cmath>
+#include <cstdint>
+
 namespace
 {
     struct Velocity
     {
-        Artnae::Math::Vector3 Value{0.3f, 0.0f, 0.0f};
+        float AngularSpeed = 0.8f;
     };
 
     class SandboxApplication final : public Artnae::Application
@@ -15,11 +19,12 @@ namespace
                 .Title = "Artnae Sandbox",
                 .Width = 1280,
                 .Height = 720,
-                .Resizable = true
+                .Resizable = true,
+                .OpenGL = true
             })
         {
             GetInputMapping().BindKey("Exit", Artnae::KeyCode::Escape);
-            m_CameraTransform.Position = {0.0f, 0.0f, 3.0f};
+            m_CameraTransform.Position = {0.0f, 0.0f, 3.5f};
             m_Camera.SetPerspective(45.0f, 16.0f / 9.0f, 0.1f, 100.0f);
             m_Entity = m_Scene.CreateEntity();
             m_Scene.GetRegistry().Emplace<Velocity>(m_Entity);
@@ -47,7 +52,14 @@ namespace
             auto& registry = m_Scene.GetRegistry();
             registry.Each<Artnae::Transform, Velocity>(
                 [deltaTime](Artnae::Entity, Artnae::Transform& transform, Velocity& velocity) {
-                    transform.Position += velocity.Value * deltaTime.GetSeconds();
+                    const float halfAngle = velocity.AngularSpeed * deltaTime.GetSeconds() * 0.5f;
+                    const Artnae::Math::Quaternion rotationStep{
+                        std::cos(halfAngle),
+                        std::sin(halfAngle) * 0.35f,
+                        std::sin(halfAngle),
+                        std::sin(halfAngle) * 0.2f
+                    };
+                    transform.Rotation = glm::normalize(rotationStep * transform.Rotation);
                 });
 
             if (!m_Renderer.BeginFrame({0.035f, 0.055f, 0.09f, 1.0f}))
@@ -62,34 +74,27 @@ namespace
             {
                 m_Camera.SetAspectRatio(static_cast<float>(outputWidth) / static_cast<float>(outputHeight));
                 const auto& transform = registry.Get<Artnae::Transform>(m_Entity);
-                const auto viewProjection = m_Camera.GetProjectionMatrix() *
-                    m_Camera.GetViewMatrix(m_CameraTransform);
-                const auto modelViewProjection = viewProjection * transform.GetMatrix();
-                const std::array<Artnae::Math::Vector3, 3> vertices = {
-                    Artnae::Math::Vector3{-0.6f, -0.5f, 0.0f},
-                    Artnae::Math::Vector3{0.6f, -0.5f, 0.0f},
-                    Artnae::Math::Vector3{0.0f, 0.65f, 0.0f}
+                constexpr std::array<Artnae::RenderVertex, 8> vertices = {{
+                    {{-0.7f, -0.7f, -0.7f}, {0.95f, 0.22f, 0.25f, 1.0f}},
+                    {{ 0.7f, -0.7f, -0.7f}, {0.96f, 0.62f, 0.18f, 1.0f}},
+                    {{ 0.7f,  0.7f, -0.7f}, {0.96f, 0.84f, 0.26f, 1.0f}},
+                    {{-0.7f,  0.7f, -0.7f}, {0.30f, 0.78f, 0.42f, 1.0f}},
+                    {{-0.7f, -0.7f,  0.7f}, {0.15f, 0.65f, 0.92f, 1.0f}},
+                    {{ 0.7f, -0.7f,  0.7f}, {0.40f, 0.35f, 0.90f, 1.0f}},
+                    {{ 0.7f,  0.7f,  0.7f}, {0.82f, 0.35f, 0.78f, 1.0f}},
+                    {{-0.7f,  0.7f,  0.7f}, {0.20f, 0.82f, 0.78f, 1.0f}}
+                }};
+                constexpr std::array<std::uint32_t, 36> indices = {
+                    0, 2, 1, 0, 3, 2,
+                    4, 5, 6, 4, 6, 7,
+                    0, 1, 5, 0, 5, 4,
+                    2, 3, 7, 2, 7, 6,
+                    0, 4, 7, 0, 7, 3,
+                    1, 2, 6, 1, 6, 5
                 };
-                std::array<Artnae::Math::Vector2, 3> screenPoints{};
-                bool visible = true;
-                for (std::size_t index = 0; index < vertices.size(); ++index)
-                {
-                    const auto clip = modelViewProjection * Artnae::Math::Vector4{vertices[index], 1.0f};
-                    if (clip.w <= 0.0f)
-                    {
-                        visible = false;
-                        break;
-                    }
-
-                    const float normalizedX = clip.x / clip.w;
-                    const float normalizedY = clip.y / clip.w;
-                    screenPoints[index] = {
-                        (normalizedX * 0.5f + 0.5f) * static_cast<float>(outputWidth),
-                        (0.5f - normalizedY * 0.5f) * static_cast<float>(outputHeight)
-                    };
-                }
-
-                if (visible && !m_Renderer.DrawTriangle(screenPoints, {0.18f, 0.78f, 0.96f, 1.0f}))
+                if (!m_Renderer.DrawIndexedTriangles(
+                    vertices, indices, transform.GetMatrix(), m_Camera.GetViewMatrix(m_CameraTransform),
+                    m_Camera.GetProjectionMatrix()))
                 {
                     Close();
                     return;

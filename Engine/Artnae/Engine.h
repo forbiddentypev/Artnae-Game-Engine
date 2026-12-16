@@ -4,6 +4,9 @@
 // ECS
 #include "ECS/ECS.h"
 
+// Graphics
+#include "Graphics/Graphics.h"
+
 // Input
 #include "Input/Input.h"
 

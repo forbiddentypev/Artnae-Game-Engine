@@ -4,9 +4,9 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The engine now has a buildable runtime foundation. The latest published checkpoint is `8c17160` (`feat: add read-only ECS iteration`), pushed to `origin/main`. This update adds a visible SDL triangle-rendering path and records its build status below.
+The engine now has a buildable runtime foundation with an initial OpenGL 3.3 core renderer. The previous published checkpoint is `beb9742` (`feat: render animated triangle in sandbox`), pushed to `origin/main`; this OpenGL milestone is verified locally and is ready for its next checkpoint.
 
-The CMake build succeeds with GCC 15.3.0 and CMake 3.31.10. The build includes the SDL3 static library, Artnae, and Sandbox. `git diff --check` passes. Sandbox has not yet been run interactively in a desktop session.
+The CMake build succeeds with GCC 15.3.0 and CMake 3.31.10. It builds the generated GLAD loader, SDL3 static library, Artnae, and Sandbox. The build directory uses `/usr/bin/gcc` and `/usr/bin/g++` directly because this environment's default `ccache` wrapper cannot write to its cache location. Sandbox has not yet been run interactively in a desktop session.
 
 ## Implemented
 
@@ -18,8 +18,9 @@ The CMake build succeeds with GCC 15.3.0 and CMake 3.31.10. The build includes t
 - Aligned allocation, statistics, and an STL-compatible allocator. Event queue storage and ECS component/sparse arrays use `Allocator<T>`. Statistics include allocations made through `MemoryManager` and `Allocator<T>`; they do not count arbitrary standard-library or third-party allocations.
 - Generational entity handles, dense component storage, entity destruction, and mutable or read-only typed iteration over one or multiple component types.
 - GLM-backed vector, matrix, and quaternion aliases; scene-created `Transform` components; perspective and orthographic camera projections.
-- SDL-backed Renderer clear and triangle drawing, including output-size queries.
-- Sandbox creates a scene entity, updates its transform from a velocity component, projects and draws a colored triangle through its Camera, and exits through its named `Exit` action or the window close event.
+- SDL-managed OpenGL 3.3 core context setup and generated GLAD loader.
+- Renderer shader compilation, indexed vertex/color mesh upload, depth testing, camera/model matrix uniforms, and buffer swapping.
+- Sandbox animates and draws a vertex-colored indexed cube through its scene Transform and Camera, and exits through its named `Exit` action or the window close event.
 - Application shutdown hook releases renderer resources before destroying the window.
 - README and architecture documentation updated to distinguish implemented foundations from planned systems.
 
@@ -34,10 +35,11 @@ The CMake build succeeds with GCC 15.3.0 and CMake 3.31.10. The build includes t
 - `75688ce` — named input action mappings.
 - `34b600e` — tracked allocator integration for ECS storage.
 - `8c17160` — read-only multi-component ECS iteration.
+- `beb9742` — visible SDL triangle rendering in the Sandbox.
 
 ## Remaining Work
 
-- Low-level 3D graphics RHI, GPU resources, shaders, and render-graph execution; the current SDL renderer is a simple triangle path.
+- Broader render hardware abstraction, persistent GPU resource management, reusable materials, and render-graph execution.
 - Scene graph hierarchy, serialization, and higher-level scene lifecycle.
 - ECS scheduling and broader query/view support.
 - Audio, physics, animation, scripting, runtime UI, and editor implementations.
@@ -52,4 +54,4 @@ cmake -S . -B build
 cmake --build build --parallel
 ```
 
-On the current Linux build, SDL3 was configured with X11 screensaver and X11 testing support disabled because their development packages are unavailable. SDL also reported missing ALSA and Wayland decoration development packages; the build completed with those optional capabilities unavailable.
+On the current Linux build, SDL3 was configured with X11 screensaver and X11 testing support disabled because their development packages are unavailable. SDL also reported missing ALSA and Wayland decoration development packages; the build completed with those optional capabilities unavailable. Configure the project with CMake and build normally on systems where the default compiler cache is writable.

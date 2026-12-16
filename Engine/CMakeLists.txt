@@ -9,6 +9,7 @@ set(ARTNAE_SOURCES
     Artnae/Core/Logging/Logger.cpp
     Artnae/Core/Memory/MemoryManager.cpp
     Artnae/Input/Input.cpp
+    Artnae/Graphics/GraphicsDevice.cpp
     Artnae/Renderer/Renderer.cpp
     Artnae/Window/Window.cpp
 )
@@ -52,6 +53,10 @@ set(SDL_X11_XTEST OFF CACHE BOOL "Build SDL3 X11 testing support" FORCE)
 add_subdirectory(External/SDL3)
 target_link_libraries(Artnae PUBLIC SDL3::SDL3)
 
+add_subdirectory(External/glad/cmake glad_cmake)
+glad_add_library(glad_gl_core_33 STATIC REPRODUCIBLE API gl:core=3.3 EXTENSIONS NONE)
+target_link_libraries(Artnae PUBLIC glad_gl_core_33)
+
 ######################################
 
 
@@ -67,6 +72,7 @@ if (WIN32)
     )
 
 elseif(UNIX)
+    target_link_libraries(Artnae PUBLIC ${CMAKE_DL_LIBS})
 
     target_compile_definitions(Artnae PRIVATE
         AN_PLATFORM_LINUX

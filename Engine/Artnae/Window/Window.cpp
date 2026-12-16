@@ -127,6 +127,21 @@ namespace Artnae
         SDL_WindowFlags flags = 0;
         if (properties.Resizable)
             flags |= SDL_WINDOW_RESIZABLE;
+        if (properties.OpenGL)
+        {
+            if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
+                !SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||
+                !SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) ||
+                !SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) ||
+                !SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24))
+            {
+                if (error)
+                    *error = SDL_GetError();
+                SDL_QuitSubSystem(SDL_INIT_VIDEO);
+                return false;
+            }
+            flags |= SDL_WINDOW_OPENGL;
+        }
 
         SDL_Window* nativeWindow = SDL_CreateWindow(
             properties.Title.c_str(),

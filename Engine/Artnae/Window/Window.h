@@ -14,6 +14,7 @@ namespace Artnae
         std::uint32_t Width = 1280;
         std::uint32_t Height = 720;
         bool Resizable = true;
+        bool OpenGL = false;
     };
 
     class Window
