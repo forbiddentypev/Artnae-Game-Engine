@@ -174,7 +174,7 @@ Manages worlds, scenes, and object organization.
 - **Transform:** Position, rotation, and scale.
 - **Serialization:** Scene serialization.
 
-Scene integrates with ECS and other engine systems through defined interfaces.
+Scene integrates with ECS and other engine systems through defined interfaces. The current Scene supports parent-child relationships, cycle-safe reparenting, and recursive world-transform evaluation. Reparenting and detaching preserve local transforms; destroying an entity removes only that entity and promotes its direct children to roots while retaining their local transforms. Scene serialization and broader lifecycle management remain future work.
 
 ### 2.12 Audio
 

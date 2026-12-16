@@ -4,9 +4,9 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The latest published checkpoint is `b854904` (`feat: load textures and file-backed materials`), pushed to `origin/main`. This completes the first practical OpenGL rendering slice with persistent GPU textures, file-backed shaders and materials, and an isolated graphics smoke test. The duplicate lowercase ImGui submodule entry remains removed; automated Core/ECS/Math tests continue to pass.
+The latest published checkpoint is `379d477` (`docs: record graphics milestone checkpoint`), pushed to `origin/main`. The current change set adds Scene parent-child hierarchy, cycle-safe reparenting, world-transform evaluation, and explicit detach/destroy behavior. It builds on the existing ECS-backed Transform and keeps the prior graphics resource milestone intact.
 
-The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets, including the OpenGL graphics smoke test (14 assertions). CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was not visually inspected during this pass.
+The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. Scene coverage now checks hierarchy links, reparenting, cycle rejection, nested transform composition, detach, and destruction; the OpenGL graphics smoke test also passes (14 assertions). CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was not visually inspected during this pass.
 
 ## Implemented
 
@@ -19,6 +19,8 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - Generational entity handles, dense component storage, entity destruction, and mutable or read-only typed iteration over one or multiple component types.
 - GLM-backed vector, matrix, and quaternion aliases; scene-created `Transform` components; perspective and orthographic camera projections.
 - SDL-managed OpenGL 3.3 core context setup and generated GLAD loader.
+- Scene parent-child relationships stored as an internal ECS component. Reparenting rejects invalid entities and cycles, and world matrices compose each entity's local Transform from root to leaf.
+- Detaching keeps local Transform values and makes the entity a root. Destroying an entity removes only it; direct children are promoted to roots with their local transforms unchanged, and grandchildren remain attached to those children.
 - Renderer shader compilation, indexed mesh upload with vertex color and UV coordinates, depth testing, texture sampling, camera/model matrix uniforms, and buffer swapping.
 - Sandbox animates and draws a textured indexed cube using file-backed shader and material assets, and exits through its named `Exit` action or the window close event.
 - GraphicsDevice owns persistent indexed mesh buffers, shader programs, and OpenGL textures. Renderer loads GLSL and image files, parses a small `.artmat` material format, retains material dependencies, rejects destroying referenced shader/texture handles, and releases file-material dependencies when the material is destroyed. Device shutdown releases remaining GPU objects before the context is destroyed.
@@ -42,14 +44,15 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `0616fac` — initial OpenGL 3.3 core indexed-mesh rendering.
 - `6b0dcd6` — explicit GraphicsDevice resource ownership and Core/ECS/Math tests.
 - `b854904` — persistent textures, file-backed shaders/materials, textured Sandbox assets, and headless-capable OpenGL smoke-test configuration.
+- Current uncommitted Scene hierarchy milestone — parent-child queries, cycle-safe reparenting, world-transform composition, defined detach/destroy semantics, and Scene tests.
 
 ## Remaining Work
 
-- Scene graph hierarchy with parent-child relationships, cycle prevention, and world-transform evaluation; then scene lifecycle/serialization.
+- Scene serialization and higher-level scene lifecycle, now that hierarchy and world-transform evaluation are available.
 - Render graph and broader backend abstraction only if a second graphics API is needed.
 - ECS scheduling and broader query/view support.
 - Audio, physics, animation, scripting, runtime UI, and editor implementations.
-- CI execution of the OpenGL smoke test and focused tests for input, scene hierarchy, and renderer edge cases.
+- Focused tests for input and renderer edge cases; interactive Sandbox verification.
 
 ## Build Notes
 
