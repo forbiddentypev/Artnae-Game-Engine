@@ -15,6 +15,7 @@ Configure and build the engine and Sandbox:
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
 The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context, renders a rotating indexed cube with depth testing, and closes when Escape is pressed or the window close button is used.
@@ -35,6 +36,8 @@ The default build includes SDL3, GLAD, the static `Artnae` library, and the `San
 - SDL-managed OpenGL 3.3 core context creation and GLAD function loading.
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.
 - Sandbox rendering of a rotating, vertex-colored cube through the indexed mesh path.
+- Renderer-managed persistent mesh and shader resources, plus materials that retain their shader dependency and tint.
+- Catch2 tests for Core timing/events/memory, ECS entity/component behavior, and Math/Transform/Camera behavior. CTest runs the suite locally and GitHub Actions runs it on pushes and pull requests.
 - Core logging through spdlog.
 
 GPU resource management, a broader render hardware abstraction, render graphs, scene graphs, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. The current OpenGL renderer is an initial low-level 3D path with shader and indexed-mesh support; it is not yet a full RHI. ECS currently provides the entity registry and component storage foundation; higher-level scene management remains future work. The presence of a subsystem header does not mean that subsystem is implemented.

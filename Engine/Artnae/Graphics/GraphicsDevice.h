@@ -1,12 +1,44 @@
 #pragma once
 
+#include <Math/Math.h>
 #include <Window/Window.h>
 
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace Artnae
 {
+    struct GraphicsColor
+    {
+        float R = 0.0f;
+        float G = 0.0f;
+        float B = 0.0f;
+        float A = 1.0f;
+    };
+
+    struct GraphicsVertex
+    {
+        Math::Vector3 Position{0.0f};
+        GraphicsColor Color{};
+    };
+
+    struct MeshHandle
+    {
+        std::uint64_t Value = 0;
+        [[nodiscard]] explicit operator bool() const noexcept { return Value != 0; }
+        friend bool operator==(MeshHandle, MeshHandle) noexcept = default;
+    };
+
+    struct ShaderHandle
+    {
+        std::uint64_t Value = 0;
+        [[nodiscard]] explicit operator bool() const noexcept { return Value != 0; }
+        friend bool operator==(ShaderHandle, ShaderHandle) noexcept = default;
+    };
+
     class GraphicsDevice
     {
     public:
@@ -16,11 +48,37 @@ namespace Artnae
         GraphicsDevice(const GraphicsDevice&) = delete;
         GraphicsDevice& operator=(const GraphicsDevice&) = delete;
 
+        // The Window is borrowed and must outlive the device; destroy the device first.
         [[nodiscard]] bool Create(Window& window, std::string* error = nullptr);
         void Destroy() noexcept;
         [[nodiscard]] bool IsReady() const noexcept;
         [[nodiscard]] bool GetDrawableSize(int& width, int& height) const noexcept;
+        [[nodiscard]] bool BeginFrame(GraphicsColor clearColor) noexcept;
         [[nodiscard]] bool Present() noexcept;
+
+        [[nodiscard]] bool CreateMesh(
+            std::span<const GraphicsVertex> vertices,
+            std::span<const std::uint32_t> indices,
+            MeshHandle& mesh,
+            std::string* error = nullptr);
+        void DestroyMesh(MeshHandle mesh) noexcept;
+        [[nodiscard]] bool HasMesh(MeshHandle mesh) const noexcept;
+
+        [[nodiscard]] bool CreateShader(
+            std::string_view vertexSource,
+            std::string_view fragmentSource,
+            ShaderHandle& shader,
+            std::string* error = nullptr);
+        void DestroyShader(ShaderHandle shader) noexcept;
+        [[nodiscard]] bool HasShader(ShaderHandle shader) const noexcept;
+
+        [[nodiscard]] bool DrawMesh(
+            MeshHandle mesh,
+            ShaderHandle shader,
+            GraphicsColor tint,
+            const Math::Matrix4& model,
+            const Math::Matrix4& view,
+            const Math::Matrix4& projection) noexcept;
 
     private:
         struct Impl;

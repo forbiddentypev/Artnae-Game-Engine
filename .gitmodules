@@ -17,10 +17,6 @@
 [submodule "Engine/External/OpenALSoft"]
 	path = Engine/External/OpenALSoft
 	url = https://github.com/kcat/openal-soft.git
-[submodule "Engine/External/imgui"]
-	path = Engine/External/imgui
-	url = https://github.com/ocornut/imgui.git
-	branch = docking
 [submodule "Engine/External/Assimp"]
 	path = Engine/External/Assimp
 	url = https://github.com/assimp/assimp.git
