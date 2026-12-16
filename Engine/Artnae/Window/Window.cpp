@@ -7,6 +7,62 @@
 
 namespace Artnae
 {
+    namespace
+    {
+        KeyCode TranslateKey(SDL_Keycode key) noexcept
+        {
+            if ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z'))
+            {
+                const auto letter = key >= 'a' ? key - 'a' : key - 'A';
+                return static_cast<KeyCode>(static_cast<std::uint16_t>(KeyCode::A) + letter);
+            }
+
+            if (key >= '0' && key <= '9')
+            {
+                return static_cast<KeyCode>(static_cast<std::uint16_t>(KeyCode::Num0) + (key - '0'));
+            }
+
+            if (key >= SDLK_F1 && key <= SDLK_F12)
+            {
+                return static_cast<KeyCode>(static_cast<std::uint16_t>(KeyCode::F1) + (key - SDLK_F1));
+            }
+
+            switch (key)
+            {
+                case SDLK_ESCAPE: return KeyCode::Escape;
+                case SDLK_RETURN:
+                case SDLK_KP_ENTER: return KeyCode::Enter;
+                case SDLK_TAB: return KeyCode::Tab;
+                case SDLK_BACKSPACE: return KeyCode::Backspace;
+                case SDLK_SPACE: return KeyCode::Space;
+                case SDLK_LEFT: return KeyCode::Left;
+                case SDLK_RIGHT: return KeyCode::Right;
+                case SDLK_UP: return KeyCode::Up;
+                case SDLK_DOWN: return KeyCode::Down;
+                case SDLK_LSHIFT:
+                case SDLK_RSHIFT: return KeyCode::Shift;
+                case SDLK_LCTRL:
+                case SDLK_RCTRL: return KeyCode::Control;
+                case SDLK_LALT:
+                case SDLK_RALT: return KeyCode::Alt;
+                default: return KeyCode::Unknown;
+            }
+        }
+
+        MouseButton TranslateMouseButton(std::uint8_t button) noexcept
+        {
+            switch (button)
+            {
+                case SDL_BUTTON_LEFT: return MouseButton::Left;
+                case SDL_BUTTON_MIDDLE: return MouseButton::Middle;
+                case SDL_BUTTON_RIGHT: return MouseButton::Right;
+                case SDL_BUTTON_X1: return MouseButton::Extra1;
+                case SDL_BUTTON_X2: return MouseButton::Extra2;
+                default: return MouseButton::Unknown;
+            }
+        }
+    }
+
     struct Window::Impl
     {
         SDL_Window* NativeWindow = nullptr;
@@ -131,12 +187,12 @@ namespace Artnae
 
                 case SDL_EVENT_KEY_DOWN:
                     eventQueue.Enqueue(std::make_unique<KeyPressedEvent>(
-                        static_cast<std::int32_t>(event.key.key), event.key.repeat));
+                        TranslateKey(event.key.key), event.key.repeat));
                     break;
 
                 case SDL_EVENT_KEY_UP:
                     eventQueue.Enqueue(std::make_unique<KeyReleasedEvent>(
-                        static_cast<std::int32_t>(event.key.key)));
+                        TranslateKey(event.key.key)));
                     break;
 
                 case SDL_EVENT_MOUSE_MOTION:
@@ -146,12 +202,12 @@ namespace Artnae
 
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     eventQueue.Enqueue(std::make_unique<MouseButtonPressedEvent>(
-                        event.button.button, event.button.x, event.button.y));
+                        TranslateMouseButton(event.button.button), event.button.x, event.button.y));
                     break;
 
                 case SDL_EVENT_MOUSE_BUTTON_UP:
                     eventQueue.Enqueue(std::make_unique<MouseButtonReleasedEvent>(
-                        event.button.button, event.button.x, event.button.y));
+                        TranslateMouseButton(event.button.button), event.button.x, event.button.y));
                     break;
 
                 default:

@@ -5,6 +5,28 @@
 
 namespace Artnae
 {
+    enum class KeyCode : std::uint16_t
+    {
+        Unknown = 0,
+        A, B, C, D, E, F, G, H, I, J, K, L, M,
+        N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+        Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
+        Escape, Enter, Tab, Backspace, Space,
+        Left, Right, Up, Down,
+        Shift, Control, Alt,
+        F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12
+    };
+
+    enum class MouseButton : std::uint8_t
+    {
+        Unknown = 0,
+        Left,
+        Middle,
+        Right,
+        Extra1,
+        Extra2
+    };
+
     enum class EventType : std::uint8_t
     {
         None = 0,
@@ -84,7 +106,7 @@ namespace Artnae
     class KeyPressedEvent final : public Event
     {
     public:
-        explicit KeyPressedEvent(std::int32_t keyCode, bool isRepeat = false) noexcept
+        explicit KeyPressedEvent(KeyCode keyCode, bool isRepeat = false) noexcept
             : m_KeyCode(keyCode), m_IsRepeat(isRepeat) {}
 
         [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::KeyPressed; }
@@ -94,18 +116,18 @@ namespace Artnae
         {
             return EventCategory::Input | EventCategory::Keyboard;
         }
-        [[nodiscard]] std::int32_t GetKeyCode() const noexcept { return m_KeyCode; }
+        [[nodiscard]] KeyCode GetKeyCode() const noexcept { return m_KeyCode; }
         [[nodiscard]] bool IsRepeat() const noexcept { return m_IsRepeat; }
 
     private:
-        std::int32_t m_KeyCode;
+        KeyCode m_KeyCode;
         bool m_IsRepeat;
     };
 
     class KeyReleasedEvent final : public Event
     {
     public:
-        explicit KeyReleasedEvent(std::int32_t keyCode) noexcept : m_KeyCode(keyCode) {}
+        explicit KeyReleasedEvent(KeyCode keyCode) noexcept : m_KeyCode(keyCode) {}
 
         [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::KeyReleased; }
         [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
@@ -114,10 +136,10 @@ namespace Artnae
         {
             return EventCategory::Input | EventCategory::Keyboard;
         }
-        [[nodiscard]] std::int32_t GetKeyCode() const noexcept { return m_KeyCode; }
+        [[nodiscard]] KeyCode GetKeyCode() const noexcept { return m_KeyCode; }
 
     private:
-        std::int32_t m_KeyCode;
+        KeyCode m_KeyCode;
     };
 
     class MouseMovedEvent final : public Event
@@ -143,7 +165,7 @@ namespace Artnae
     class MouseButtonPressedEvent final : public Event
     {
     public:
-        MouseButtonPressedEvent(std::uint8_t button, float x, float y) noexcept
+        MouseButtonPressedEvent(MouseButton button, float x, float y) noexcept
             : m_Button(button), m_X(x), m_Y(y) {}
 
         [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::MouseButtonPressed; }
@@ -153,12 +175,12 @@ namespace Artnae
         {
             return EventCategory::Input | EventCategory::Mouse | EventCategory::MouseButton;
         }
-        [[nodiscard]] std::uint8_t GetButton() const noexcept { return m_Button; }
+        [[nodiscard]] MouseButton GetButton() const noexcept { return m_Button; }
         [[nodiscard]] float GetX() const noexcept { return m_X; }
         [[nodiscard]] float GetY() const noexcept { return m_Y; }
 
     private:
-        std::uint8_t m_Button;
+        MouseButton m_Button;
         float m_X;
         float m_Y;
     };
@@ -166,7 +188,7 @@ namespace Artnae
     class MouseButtonReleasedEvent final : public Event
     {
     public:
-        MouseButtonReleasedEvent(std::uint8_t button, float x, float y) noexcept
+        MouseButtonReleasedEvent(MouseButton button, float x, float y) noexcept
             : m_Button(button), m_X(x), m_Y(y) {}
 
         [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::MouseButtonReleased; }
@@ -176,12 +198,12 @@ namespace Artnae
         {
             return EventCategory::Input | EventCategory::Mouse | EventCategory::MouseButton;
         }
-        [[nodiscard]] std::uint8_t GetButton() const noexcept { return m_Button; }
+        [[nodiscard]] MouseButton GetButton() const noexcept { return m_Button; }
         [[nodiscard]] float GetX() const noexcept { return m_X; }
         [[nodiscard]] float GetY() const noexcept { return m_Y; }
 
     private:
-        std::uint8_t m_Button;
+        MouseButton m_Button;
         float m_X;
         float m_Y;
     };

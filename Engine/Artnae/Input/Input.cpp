@@ -8,7 +8,8 @@ namespace Artnae
     {
         EventDispatcher dispatcher(event);
         dispatcher.Dispatch<KeyPressedEvent>([this](KeyPressedEvent& keyEvent) {
-            m_PressedKeys.insert(keyEvent.GetKeyCode());
+            if (keyEvent.GetKeyCode() != KeyCode::Unknown)
+                m_PressedKeys.insert(keyEvent.GetKeyCode());
             return false;
         });
         dispatcher.Dispatch<KeyReleasedEvent>([this](KeyReleasedEvent& keyEvent) {
@@ -21,7 +22,8 @@ namespace Artnae
             return false;
         });
         dispatcher.Dispatch<MouseButtonPressedEvent>([this](MouseButtonPressedEvent& mouseEvent) {
-            m_PressedMouseButtons.insert(mouseEvent.GetButton());
+            if (mouseEvent.GetButton() != MouseButton::Unknown)
+                m_PressedMouseButtons.insert(mouseEvent.GetButton());
             m_MouseX = mouseEvent.GetX();
             m_MouseY = mouseEvent.GetY();
             return false;
@@ -34,12 +36,12 @@ namespace Artnae
         });
     }
 
-    bool Input::IsKeyDown(std::int32_t keyCode) const noexcept
+    bool Input::IsKeyDown(KeyCode keyCode) const noexcept
     {
         return m_PressedKeys.contains(keyCode);
     }
 
-    bool Input::IsMouseButtonDown(std::uint8_t button) const noexcept
+    bool Input::IsMouseButtonDown(MouseButton button) const noexcept
     {
         return m_PressedMouseButtons.contains(button);
     }
