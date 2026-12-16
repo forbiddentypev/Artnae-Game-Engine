@@ -10,6 +10,9 @@
 // Math
 #include "Math/Math.h"
 
+// Renderer
+#include "Renderer/Renderer.h"
+
 // Scene
 #include "Scene/Scene.h"
 
