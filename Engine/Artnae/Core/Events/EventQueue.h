@@ -2,6 +2,8 @@
 
 #include "Event.h"
 
+#include <Core/Memory/Allocator.h>
+
 #include <cstddef>
 #include <deque>
 #include <memory>
@@ -25,6 +27,6 @@ namespace Artnae
 
     private:
         mutable std::mutex m_Mutex;
-        std::deque<std::unique_ptr<Event>> m_Events;
+        std::deque<std::unique_ptr<Event>, Allocator<std::unique_ptr<Event>>> m_Events;
     };
 }
