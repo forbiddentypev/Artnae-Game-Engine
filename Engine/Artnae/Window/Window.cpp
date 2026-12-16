@@ -144,6 +144,16 @@ namespace Artnae
                         event.motion.x, event.motion.y));
                     break;
 
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                    eventQueue.Enqueue(std::make_unique<MouseButtonPressedEvent>(
+                        event.button.button, event.button.x, event.button.y));
+                    break;
+
+                case SDL_EVENT_MOUSE_BUTTON_UP:
+                    eventQueue.Enqueue(std::make_unique<MouseButtonReleasedEvent>(
+                        event.button.button, event.button.x, event.button.y));
+                    break;
+
                 default:
                     break;
             }

@@ -392,7 +392,7 @@ The architecture describes both existing organization and intended future functi
 
 A directory's existence does not mean its subsystem is implemented.
 
-The current foundation includes Core logging, an event base with window and input event types, a thread-safe event queue and typed dispatcher, an SDL-backed window lifecycle with event translation, and an application loop with overridable update and event hooks. The Engine interface, PCH configuration, and CMake targets for the Artnae static library and Sandbox are also in place.
+The current foundation includes Core logging, a thread-safe event queue and typed dispatcher, an SDL-backed window lifecycle with window and input event translation, per-application keyboard and mouse state, and an application loop with overridable update and event hooks. The Engine interface, PCH configuration, and CMake targets for the Artnae static library and Sandbox are also in place.
 
 Not every existing source file is necessarily registered in the build yet. Build configuration and implementation status must be kept synchronized as development progresses.
 

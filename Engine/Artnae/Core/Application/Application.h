@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Core/Events/EventQueue.h>
+#include <Input/Input.h>
 #include <Window/Window.h>
 
 namespace Artnae
@@ -20,6 +21,7 @@ namespace Artnae
 
         [[nodiscard]] Window& GetWindow() noexcept { return m_Window; }
         [[nodiscard]] EventQueue& GetEventQueue() noexcept { return m_EventQueue; }
+        [[nodiscard]] const Input& GetInput() const noexcept { return m_Input; }
 
     protected:
         virtual void OnUpdate(float deltaSeconds);
@@ -30,6 +32,7 @@ namespace Artnae
 
         WindowProperties m_WindowProperties;
         Window m_Window;
+        Input m_Input;
         EventQueue m_EventQueue;
         bool m_Running = false;
         bool m_Shutdown = false;

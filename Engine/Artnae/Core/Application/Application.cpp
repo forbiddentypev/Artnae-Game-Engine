@@ -81,6 +81,7 @@ namespace Artnae
     {
         for (auto& event : m_EventQueue.Drain())
         {
+            m_Input.ProcessEvent(*event);
             OnEvent(*event);
 
             if (!m_Running)

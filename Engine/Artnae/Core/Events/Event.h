@@ -12,7 +12,9 @@ namespace Artnae
         WindowResize,
         KeyPressed,
         KeyReleased,
-        MouseMoved
+        MouseMoved,
+        MouseButtonPressed,
+        MouseButtonReleased
     };
 
     enum class EventCategory : std::uint32_t
@@ -134,6 +136,52 @@ namespace Artnae
         [[nodiscard]] float GetY() const noexcept { return m_Y; }
 
     private:
+        float m_X;
+        float m_Y;
+    };
+
+    class MouseButtonPressedEvent final : public Event
+    {
+    public:
+        MouseButtonPressedEvent(std::uint8_t button, float x, float y) noexcept
+            : m_Button(button), m_X(x), m_Y(y) {}
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::MouseButtonPressed; }
+        [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
+        [[nodiscard]] std::string_view GetName() const noexcept override { return "MouseButtonPressed"; }
+        [[nodiscard]] EventCategory GetCategoryFlags() const noexcept override
+        {
+            return EventCategory::Input | EventCategory::Mouse | EventCategory::MouseButton;
+        }
+        [[nodiscard]] std::uint8_t GetButton() const noexcept { return m_Button; }
+        [[nodiscard]] float GetX() const noexcept { return m_X; }
+        [[nodiscard]] float GetY() const noexcept { return m_Y; }
+
+    private:
+        std::uint8_t m_Button;
+        float m_X;
+        float m_Y;
+    };
+
+    class MouseButtonReleasedEvent final : public Event
+    {
+    public:
+        MouseButtonReleasedEvent(std::uint8_t button, float x, float y) noexcept
+            : m_Button(button), m_X(x), m_Y(y) {}
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::MouseButtonReleased; }
+        [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
+        [[nodiscard]] std::string_view GetName() const noexcept override { return "MouseButtonReleased"; }
+        [[nodiscard]] EventCategory GetCategoryFlags() const noexcept override
+        {
+            return EventCategory::Input | EventCategory::Mouse | EventCategory::MouseButton;
+        }
+        [[nodiscard]] std::uint8_t GetButton() const noexcept { return m_Button; }
+        [[nodiscard]] float GetX() const noexcept { return m_X; }
+        [[nodiscard]] float GetY() const noexcept { return m_Y; }
+
+    private:
+        std::uint8_t m_Button;
         float m_X;
         float m_Y;
     };
