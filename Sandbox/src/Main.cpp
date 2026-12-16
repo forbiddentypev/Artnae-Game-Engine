@@ -18,6 +18,7 @@ namespace
                 .Resizable = true
             })
         {
+            GetInputMapping().BindKey("Exit", Artnae::KeyCode::Escape);
             m_Entity = m_Scene.CreateEntity();
             m_Scene.GetRegistry().Emplace<Velocity>(m_Entity);
         }
@@ -30,7 +31,7 @@ namespace
                     transform.Position += velocity.Value * deltaTime.GetSeconds();
                 });
 
-            if (GetInput().WasKeyPressedThisFrame(Artnae::KeyCode::Escape))
+            if (GetInputMapping().WasActionPressedThisFrame(GetInput(), "Exit"))
             {
                 m_Scene.DestroyEntity(m_Entity);
                 Close();

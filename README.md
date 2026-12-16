@@ -25,6 +25,7 @@ The default build includes SDL3, the static `Artnae` library, and the `Sandbox` 
 - SDL-backed window creation, teardown, and event translation.
 - Typed window, keyboard, mouse, and UTF-8 text events with a thread-safe queue and dispatcher.
 - Per-application keyboard and mouse state, including per-frame transitions and focus-loss recovery.
+- Named input actions bindable to engine keys and mouse buttons.
 - Frame timing through `FrameClock` and `TimeStep`.
 - Aligned allocation with allocation statistics and an STL-compatible allocator.
 - Generational entity handles and dense component storage with single and multi-component iteration.

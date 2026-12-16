@@ -2,8 +2,16 @@
 
 #include <Core/Events/Event.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace Artnae
 {
@@ -35,5 +43,115 @@ namespace Artnae
         float m_MouseY = 0.0f;
         float m_ScrollXDelta = 0.0f;
         float m_ScrollYDelta = 0.0f;
+    };
+
+    class InputMapping
+    {
+    public:
+        void BindKey(std::string actionName, KeyCode keyCode)
+        {
+            ValidateBinding(actionName, keyCode != KeyCode::Unknown);
+            auto& keys = m_Actions[std::move(actionName)].Keys;
+            if (std::find(keys.begin(), keys.end(), keyCode) == keys.end())
+                keys.push_back(keyCode);
+        }
+
+        void BindMouseButton(std::string actionName, MouseButton button)
+        {
+            ValidateBinding(actionName, button != MouseButton::Unknown);
+            auto& buttons = m_Actions[std::move(actionName)].MouseButtons;
+            if (std::find(buttons.begin(), buttons.end(), button) == buttons.end())
+                buttons.push_back(button);
+        }
+
+        void ClearAction(std::string_view actionName)
+        {
+            if (const auto iterator = m_Actions.find(actionName); iterator != m_Actions.end())
+                m_Actions.erase(iterator);
+        }
+
+        void Clear() noexcept { m_Actions.clear(); }
+
+        [[nodiscard]] bool IsActionDown(const Input& input, std::string_view actionName) const noexcept
+        {
+            return Matches(input, actionName, Query::Down);
+        }
+
+        [[nodiscard]] bool WasActionPressedThisFrame(const Input& input, std::string_view actionName) const noexcept
+        {
+            return Matches(input, actionName, Query::Pressed);
+        }
+
+        [[nodiscard]] bool WasActionReleasedThisFrame(const Input& input, std::string_view actionName) const noexcept
+        {
+            return Matches(input, actionName, Query::Released);
+        }
+
+    private:
+        struct TransparentStringHash
+        {
+            using is_transparent = void;
+
+            [[nodiscard]] std::size_t operator()(std::string_view value) const noexcept
+            {
+                return std::hash<std::string_view>{}(value);
+            }
+        };
+
+        struct Bindings
+        {
+            std::vector<KeyCode> Keys;
+            std::vector<MouseButton> MouseButtons;
+        };
+
+        enum class Query
+        {
+            Down,
+            Pressed,
+            Released
+        };
+
+        static void ValidateBinding(const std::string& actionName, bool validCode)
+        {
+            if (actionName.empty())
+                throw std::invalid_argument("Input action names cannot be empty.");
+            if (!validCode)
+                throw std::invalid_argument("Unknown keys and mouse buttons cannot be bound.");
+        }
+
+        [[nodiscard]] bool Matches(
+            const Input& input,
+            std::string_view actionName,
+            Query query) const noexcept
+        {
+            const auto iterator = m_Actions.find(actionName);
+            if (iterator == m_Actions.end())
+                return false;
+
+            for (const auto key : iterator->second.Keys)
+            {
+                const bool matches = query == Query::Down
+                    ? input.IsKeyDown(key)
+                    : query == Query::Pressed
+                        ? input.WasKeyPressedThisFrame(key)
+                        : input.WasKeyReleasedThisFrame(key);
+                if (matches)
+                    return true;
+            }
+
+            for (const auto button : iterator->second.MouseButtons)
+            {
+                const bool matches = query == Query::Down
+                    ? input.IsMouseButtonDown(button)
+                    : query == Query::Pressed
+                        ? input.WasMouseButtonPressedThisFrame(button)
+                        : input.WasMouseButtonReleasedThisFrame(button);
+                if (matches)
+                    return true;
+            }
+            return false;
+        }
+
+        std::unordered_map<std::string, Bindings, TransparentStringHash, std::equal_to<>> m_Actions;
     };
 }

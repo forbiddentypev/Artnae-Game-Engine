@@ -24,6 +24,8 @@ namespace Artnae
         [[nodiscard]] Window& GetWindow() noexcept { return m_Window; }
         [[nodiscard]] EventQueue& GetEventQueue() noexcept { return m_EventQueue; }
         [[nodiscard]] const Input& GetInput() const noexcept { return m_Input; }
+        [[nodiscard]] InputMapping& GetInputMapping() noexcept { return m_InputMapping; }
+        [[nodiscard]] const InputMapping& GetInputMapping() const noexcept { return m_InputMapping; }
 
     protected:
         virtual void OnUpdate(TimeStep deltaTime);
@@ -36,6 +38,7 @@ namespace Artnae
         FrameClock m_FrameClock;
         Window m_Window;
         Input m_Input;
+        InputMapping m_InputMapping;
         EventQueue m_EventQueue;
         bool m_Running = false;
         bool m_Shutdown = false;
