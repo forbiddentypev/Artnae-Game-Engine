@@ -1,7 +1,34 @@
 # Artnae Game Engine
 
-Artnae is a general-purpose, modular game engine built with modern C++, and mostly 3D powerful.
+Artnae is a modular game engine foundation written in C++20. The project aims to provide a flexible, efficient, and maintainable base for game development.
 
-The project aims to provide a flexible, efficient, clean, and maintainable foundation of game development.
+## Build
 
-For detailed design principles, structure, and technical decisions, see [Architecture.md](Docs/Architecture/Architecture.md).
+Requirements:
+
+- CMake 3.20 or newer.
+- A C++20 compiler and a C compiler for the vendored SDL3 build.
+- SDL3 platform development dependencies for the native video backend. On Linux, SDL3 detects the available X11 and Wayland development packages during configuration.
+
+Configure and build the engine and Sandbox:
+
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+```
+
+The default build includes SDL3, the static `Artnae` library, and the `Sandbox` executable. The Sandbox opens a window and closes when Escape is pressed or the window close button is used.
+
+## Implemented foundation
+
+- Application lifecycle with update and event hooks.
+- SDL-backed window creation, teardown, and event translation.
+- Typed window, keyboard, mouse, and UTF-8 text events with a thread-safe queue and dispatcher.
+- Per-application keyboard and mouse state, including per-frame transitions and focus-loss recovery.
+- Frame timing through `FrameClock` and `TimeStep`.
+- Aligned allocation with allocation statistics and an STL-compatible allocator.
+- Core logging through spdlog.
+
+Rendering, ECS, scene management, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. The presence of a subsystem header does not mean that subsystem is implemented.
+
+For detailed design principles, subsystem boundaries, and development status, see [Architecture.md](Docs/Architecture/Architecture.md).
