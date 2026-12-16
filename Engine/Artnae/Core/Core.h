@@ -5,4 +5,5 @@
 #include "Events/EventDispatcher.h"
 #include "Events/EventQueue.h"
 #include "Logging/Logger.h"
+#include "Time/FrameClock.h"
 #include "Time/TimeStep.h"

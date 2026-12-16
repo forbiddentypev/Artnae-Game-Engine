@@ -40,9 +40,7 @@ namespace Artnae
 
         m_Running = true;
         ARTNAE_CORE_INFO("Application started.");
-
-        using Clock = std::chrono::steady_clock;
-        auto previousFrameTime = Clock::now();
+        m_FrameClock.Reset();
 
         while (m_Running)
         {
@@ -53,11 +51,7 @@ namespace Artnae
             if (!m_Running)
                 break;
 
-            const auto currentFrameTime = Clock::now();
-            const std::chrono::duration<float> elapsed = currentFrameTime - previousFrameTime;
-            previousFrameTime = currentFrameTime;
-
-            OnUpdate(TimeStep(elapsed.count()));
+            OnUpdate(m_FrameClock.Tick());
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
 

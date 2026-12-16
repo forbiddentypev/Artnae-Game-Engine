@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Core/Events/EventQueue.h>
+#include <Core/Time/FrameClock.h>
 #include <Core/Time/TimeStep.h>
 #include <Input/Input.h>
 #include <Window/Window.h>
@@ -32,6 +33,7 @@ namespace Artnae
         void ProcessEvents();
 
         WindowProperties m_WindowProperties;
+        FrameClock m_FrameClock;
         Window m_Window;
         Input m_Input;
         EventQueue m_EventQueue;
