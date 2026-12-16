@@ -2,6 +2,8 @@
 
 #include "Entity.h"
 
+#include <Core/Memory/Allocator.h>
+
 #include <atomic>
 #include <cstddef>
 #include <functional>
@@ -125,9 +127,9 @@ namespace Artnae
 
         private:
             static constexpr std::size_t InvalidIndex = std::numeric_limits<std::size_t>::max();
-            std::vector<Entity> m_Entities;
-            std::vector<T> m_Components;
-            std::vector<std::size_t> m_Sparse;
+            std::vector<Entity, Allocator<Entity>> m_Entities;
+            std::vector<T, Allocator<T>> m_Components;
+            std::vector<std::size_t, Allocator<std::size_t>> m_Sparse;
         };
 
     public:

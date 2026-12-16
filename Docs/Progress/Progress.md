@@ -15,7 +15,7 @@ The CMake build succeeds with GCC 15.3.0 and CMake 3.31.10. The build includes t
 - Typed events, category flags, a thread-safe event queue, and type-based dispatch.
 - Per-application input state for held and per-frame key/button transitions, pointer position, and wheel deltas. Focus loss clears held state.
 - Engine-owned key and mouse button codes, plus named action bindings for keys and mouse buttons.
-- Aligned allocation, statistics, and an STL-compatible allocator. Statistics include allocations made through `MemoryManager` and `Allocator<T>`; they do not count arbitrary standard-library or third-party allocations.
+- Aligned allocation, statistics, and an STL-compatible allocator. Event queue storage and ECS component/sparse arrays use `Allocator<T>`. Statistics include allocations made through `MemoryManager` and `Allocator<T>`; they do not count arbitrary standard-library or third-party allocations.
 - Generational entity handles, dense component storage, entity destruction, and typed iteration over one or multiple component types.
 - GLM-backed vector, matrix, and quaternion aliases; scene-created `Transform` components; perspective and orthographic camera projections.
 - Sandbox creates a scene entity, updates its transform from a velocity component, and exits through its named `Exit` action or the window close event.
