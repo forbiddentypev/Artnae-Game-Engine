@@ -57,7 +57,7 @@ namespace Artnae
             const std::chrono::duration<float> elapsed = currentFrameTime - previousFrameTime;
             previousFrameTime = currentFrameTime;
 
-            OnUpdate(elapsed.count());
+            OnUpdate(TimeStep(elapsed.count()));
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
 
@@ -70,7 +70,7 @@ namespace Artnae
         m_Running = false;
     }
 
-    void Application::OnUpdate(float)
+    void Application::OnUpdate(TimeStep)
     {
     }
 

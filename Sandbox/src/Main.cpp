@@ -16,7 +16,7 @@ namespace
         }
 
     protected:
-        void OnUpdate(float) override
+        void OnUpdate(Artnae::TimeStep) override
         {
             if (GetInput().WasKeyPressedThisFrame(Artnae::KeyCode::Escape))
                 Close();

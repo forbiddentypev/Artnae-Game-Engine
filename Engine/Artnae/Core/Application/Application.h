@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Core/Events/EventQueue.h>
+#include <Core/Time/TimeStep.h>
 #include <Input/Input.h>
 #include <Window/Window.h>
 
@@ -24,7 +25,7 @@ namespace Artnae
         [[nodiscard]] const Input& GetInput() const noexcept { return m_Input; }
 
     protected:
-        virtual void OnUpdate(float deltaSeconds);
+        virtual void OnUpdate(TimeStep deltaTime);
         virtual void OnEvent(Event& event);
 
     private:
