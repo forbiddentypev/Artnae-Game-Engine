@@ -4,7 +4,7 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The latest published checkpoint is `379d477` (`docs: record graphics milestone checkpoint`), pushed to `origin/main`. The current change set adds Scene parent-child hierarchy, cycle-safe reparenting, world-transform evaluation, and explicit detach/destroy behavior. It builds on the existing ECS-backed Transform and keeps the prior graphics resource milestone intact.
+The latest published checkpoint is `d03da45` (`feat: add scene entity hierarchy`), pushed to `origin/main`. It adds Scene parent-child hierarchy, cycle-safe reparenting, world-transform evaluation, and explicit detach/destroy behavior. This builds on the existing ECS-backed Transform and keeps the prior graphics resource milestone intact.
 
 The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. Scene coverage now checks hierarchy links, reparenting, cycle rejection, nested transform composition, detach, and destruction; the OpenGL graphics smoke test also passes (14 assertions). CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was not visually inspected during this pass.
 
@@ -44,7 +44,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `0616fac` — initial OpenGL 3.3 core indexed-mesh rendering.
 - `6b0dcd6` — explicit GraphicsDevice resource ownership and Core/ECS/Math tests.
 - `b854904` — persistent textures, file-backed shaders/materials, textured Sandbox assets, and headless-capable OpenGL smoke-test configuration.
-- Current uncommitted Scene hierarchy milestone — parent-child queries, cycle-safe reparenting, world-transform composition, defined detach/destroy semantics, and Scene tests.
+- `d03da45` — parent-child queries, cycle-safe reparenting, world-transform composition, defined detach/destroy semantics, and Scene tests.
 
 ## Remaining Work
 
