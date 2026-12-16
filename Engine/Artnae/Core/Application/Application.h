@@ -30,6 +30,7 @@ namespace Artnae
     protected:
         virtual void OnUpdate(TimeStep deltaTime);
         virtual void OnEvent(Event& event);
+        virtual bool OnNativeEvent(const NativeWindowEvent& event);
         virtual void OnShutdown() noexcept;
 
     private:

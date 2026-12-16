@@ -15,7 +15,7 @@ target_precompile_headers(Sandbox PRIVATE
     ${CMAKE_SOURCE_DIR}/Engine/Artnae/PCH/pch.h
 )
 
-target_link_libraries(Sandbox PRIVATE Artnae)
+target_link_libraries(Sandbox PRIVATE ArtnaeEditor)
 
 target_compile_definitions(Sandbox PRIVATE
     "ARTNAE_SANDBOX_ASSET_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets\""

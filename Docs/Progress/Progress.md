@@ -4,9 +4,9 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The latest published checkpoint is `edd5190` (`feat: add project asset catalog`), pushed to `origin/main`. The AssetCatalog indexes project files with sorted relative paths, basic type detection, and safe lookups. This prepares the project content side for an Editor asset browser while leaving UI and Editor behavior for the user's design instructions.
+The latest published checkpoint is `c32321d` (`docs: record asset catalog checkpoint`), pushed to `origin/main`. The current change set implements the UI foundation first with ImGui docking and SDL3/OpenGL3 backends, then adds the separate Editor target with six modular panels and a Sandbox integration.
 
-The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. The suite covers Core/ECS/Math, Scene hierarchy and persistence, AssetCatalog scanning and failure behavior, and the OpenGL graphics smoke test (14 assertions). CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was not visually inspected during this pass.
+The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. The graphics smoke test initializes the UI layer and runs the Editor panel render path on the OpenGL context. CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was compiled but not visually inspected during this pass.
 
 ## Implemented
 
@@ -23,6 +23,8 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - Detaching keeps local Transform values and makes the entity a root. Destroying an entity removes only it; direct children are promoted to roots with their local transforms unchanged, and grandchildren remain attached to those children.
 - Scene clear/reset invalidates handles for all Scene-created entities. Version 1 scene files save and load entity hierarchy and local Transform values; malformed records and parent cycles are rejected before the current scene is cleared.
 - AssetCatalog scans regular files below a root without following symlinks, returns sorted relative paths and basic extension-based types/sizes, rejects path traversal, and keeps the prior catalog intact if a scan fails.
+- `ArtnaeUI` owns ImGui context and SDL3/OpenGL3 backend lifecycle while borrowing Window and Graphics context ownership. It receives native SDL events through an opaque Window callback, exposes capture state, and renders without swapping the application's buffers.
+- `ArtnaeEditor` is a separate consumer of UI and public engine interfaces, with dedicated Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings panels. The Sandbox demonstrates the dockable panels over the existing scene renderer.
 - Renderer shader compilation, indexed mesh upload with vertex color and UV coordinates, depth testing, texture sampling, camera/model matrix uniforms, and buffer swapping.
 - Sandbox animates and draws a textured indexed cube using file-backed shader and material assets, and exits through its named `Exit` action or the window close event.
 - GraphicsDevice owns persistent indexed mesh buffers, shader programs, and OpenGL textures. Renderer loads GLSL and image files, parses a small `.artmat` material format, retains material dependencies, rejects destroying referenced shader/texture handles, and releases file-material dependencies when the material is destroyed. Device shutdown releases remaining GPU objects before the context is destroyed.
@@ -49,14 +51,16 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `d03da45` — parent-child queries, cycle-safe reparenting, world-transform composition, defined detach/destroy semantics, and Scene tests.
 - `4a581d1` — deterministic entity enumeration, clear/reset, versioned Transform/hierarchy file persistence, and load validation tests.
 - `edd5190` — read-only AssetCatalog indexing and scan/path safety tests.
+- Current uncommitted UI/Editor milestone — ImGui docking UI target, native event/frame integration, separate Editor target, six panels, Sandbox wiring, and OpenGL UI smoke coverage.
 
 ## Remaining Work
 
+- Dedicated Renderer viewport targets, persistent project settings, and richer log capture for the Editor Console.
 - Persistent asset IDs, import metadata, and a generic resource cache/manager.
 - Serialization for arbitrary ECS components and higher-level scene lifecycle.
 - Render graph and broader backend abstraction only if a second graphics API is needed.
 - ECS scheduling and broader query/view support.
-- Audio, physics, animation, scripting, runtime UI, and editor implementations. Pause before UI/Editor implementation for user-provided design instructions.
+- Audio, physics, animation, and scripting implementations; iterate on Editor workflows from user-provided instructions.
 - Focused tests for input and renderer edge cases; interactive Sandbox verification.
 
 ## Build Notes

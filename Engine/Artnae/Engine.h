@@ -7,6 +7,9 @@
 // ECS
 #include "ECS/ECS.h"
 
+// Editor
+#include "Editor/Editor.h"
+
 // Graphics
 #include "Graphics/Graphics.h"
 
@@ -24,4 +27,7 @@
 
 // Window
 #include "Window/Window.h"
+
+// UI
+#include "UI/UI.h"
 

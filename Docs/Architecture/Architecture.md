@@ -227,6 +227,8 @@ Provides runtime user-interface functionality.
 - **Input:** UI interaction.
 - **Rendering:** UI rendering integration.
 
+The `ArtnaeUI` target wraps the existing ImGui docking submodule with the SDL3 platform and OpenGL3 renderer backends. `UI::ImGuiLayer` owns the ImGui context and backend lifecycle, borrows the application's Window and current OpenGL context, accepts native events through the Window callback, and renders draw data without presenting the frame. The application remains responsible for creating Graphics/Renderer first and presenting after UI rendering. UI capture state is exposed to the application; UI does not take ownership of the engine Input or Renderer systems.
+
 ### 2.17 Editor
 
 Provides visual development and engine management tools.
@@ -240,6 +242,8 @@ Provides visual development and engine management tools.
 - **Project:** Project management.
 
 The Editor consumes engine functionality through public interfaces rather than owning engine implementations.
+
+`ArtnaeEditor` is a separate target layered on `ArtnaeUI` and the engine's public Scene and AssetCatalog APIs. Its Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings are separate panel classes. The initial hierarchy panel supports selection and entity create/delete, the Inspector edits local Transform and parent links, and the asset browser filters the indexed catalog. The current Viewport is a transparent overlay onto the application's framebuffer because Renderer does not yet expose a viewport render target. The Console contains Editor-owned diagnostics; project settings are in-memory and not persisted.
 
 ### 2.18 Engine
 

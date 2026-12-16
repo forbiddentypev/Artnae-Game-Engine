@@ -1,7 +1,10 @@
+#include <Editor/Editor.h>
 #include <Renderer/Renderer.h>
+#include <UI/UI.h>
 #include <Window/Window.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <imgui.h>
 
 #include <array>
 #include <cstdint>
@@ -33,6 +36,18 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
 
     Artnae::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
+    Artnae::UI::ImGuiLayer ui;
+    REQUIRE(ui.Initialize(window, {}, &error));
+    REQUIRE(ui.IsInitialized());
+    Artnae::Scene scene;
+    const auto sceneEntity = scene.CreateEntity();
+    REQUIRE(scene.GetRegistry().IsAlive(sceneEntity));
+    Artnae::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    REQUIRE(editor.SetProjectRoot(ARTNAE_TEST_ASSET_DIR, &error));
+    REQUIRE(editor.SetPanelVisible("Viewport", false));
+    REQUIRE(editor.SetPanelVisible("Viewport", true));
+    REQUIRE_FALSE(editor.SetPanelVisible("Unknown Panel", true));
 
     constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
     constexpr std::array<Artnae::RenderVertex, 3> vertices = {{
@@ -64,6 +79,12 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
         Artnae::Math::Matrix4{1.0f}, Artnae::Math::Matrix4{1.0f}));
     REQUIRE(renderer.DrawMesh(mesh, sharedMaterial, Artnae::Math::Matrix4{1.0f},
         Artnae::Math::Matrix4{1.0f}, Artnae::Math::Matrix4{1.0f}));
+    REQUIRE(ui.BeginFrame());
+    ImGui::Begin("UI smoke test");
+    ImGui::TextUnformatted("Artnae UI is rendering through ImGui.");
+    ImGui::End();
+    editor.Render(ui);
+    REQUIRE(ui.EndFrame());
     REQUIRE(renderer.EndFrame());
 
     renderer.DestroyMaterial(fileMaterial);
@@ -71,4 +92,6 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     REQUIRE(renderer.DestroyShader(shader, &error));
     REQUIRE(renderer.DestroyTexture(texture, &error));
     renderer.DestroyMesh(mesh);
+    ui.Shutdown();
+    REQUIRE_FALSE(ui.IsInitialized());
 }

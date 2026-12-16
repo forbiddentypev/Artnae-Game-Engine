@@ -31,8 +31,14 @@ namespace
         }
 
     protected:
+        bool OnNativeEvent(const Artnae::NativeWindowEvent& event) override
+        {
+            return m_UI.ProcessEvent(event);
+        }
+
         void OnShutdown() noexcept override
         {
+            m_UI.Shutdown();
             m_Renderer.DestroyMaterial(m_Material);
             m_Renderer.DestroyMesh(m_Mesh);
             m_Renderer.Destroy();
@@ -55,6 +61,25 @@ namespace
                     Close();
                     return;
                 }
+                m_Editor.SetActiveScene(&m_Scene);
+                if (!m_Editor.SetProjectRoot(ARTNAE_SANDBOX_ASSET_DIR, &error))
+                {
+                    ARTNAE_CORE_ERROR("Failed to index Sandbox assets: {}", error);
+                    Close();
+                    return;
+                }
+                if (!m_UI.Initialize(GetWindow(), {}, &error))
+                {
+                    ARTNAE_CORE_ERROR("Failed to initialize UI: {}", error);
+                    Close();
+                    return;
+                }
+            }
+
+            if (!m_UI.BeginFrame())
+            {
+                Close();
+                return;
             }
 
             auto& registry = m_Scene.GetRegistry();
@@ -91,10 +116,12 @@ namespace
                 }
             }
 
+            m_Editor.Render(m_UI);
+            if (!m_UI.EndFrame())
+                Close();
             if (!m_Renderer.EndFrame())
                 Close();
-
-            if (GetInputMapping().WasActionPressedThisFrame(GetInput(), "Exit"))
+            if (GetInputMapping().WasActionPressedThisFrame(GetInput(), "Exit") && !m_UI.WantCaptureKeyboard())
             {
                 m_Scene.DestroyEntity(m_Entity);
                 Close();
@@ -164,6 +191,8 @@ namespace
         }
 
         Artnae::Renderer m_Renderer;
+        Artnae::UI::ImGuiLayer m_UI;
+        Artnae::Editor::Editor m_Editor;
         Artnae::MeshHandle m_Mesh;
         Artnae::MaterialHandle m_Material;
         Artnae::Camera m_Camera;

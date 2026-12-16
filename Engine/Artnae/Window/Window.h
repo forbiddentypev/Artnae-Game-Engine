@@ -8,6 +8,14 @@
 
 namespace Artnae
 {
+    struct NativeWindowEvent
+    {
+        // Opaque SDL event pointer, valid only while the native event callback runs.
+        const void* Data = nullptr;
+    };
+
+    using NativeWindowEventCallback = bool (*)(const NativeWindowEvent&, void* userData);
+
     struct WindowProperties
     {
         std::string Title = "Artnae";
@@ -38,7 +46,10 @@ namespace Artnae
         [[nodiscard]] void* GetNativeHandle() noexcept;
 
         // Poll once per frame; events from SDL are placed in the shared engine queue.
-        static void PollEvents(EventQueue& eventQueue);
+        static void PollEvents(
+            EventQueue& eventQueue,
+            NativeWindowEventCallback nativeEventCallback = nullptr,
+            void* userData = nullptr);
 
     private:
         struct Impl;

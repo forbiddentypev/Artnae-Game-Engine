@@ -45,7 +45,9 @@ namespace Artnae
         while (m_Running)
         {
             m_Input.BeginFrame();
-            Window::PollEvents(m_EventQueue);
+            Window::PollEvents(m_EventQueue, [](const NativeWindowEvent& event, void* userData) {
+                return static_cast<Application*>(userData)->OnNativeEvent(event);
+            }, this);
             ProcessEvents();
 
             if (!m_Running)
@@ -72,6 +74,11 @@ namespace Artnae
     {
     }
 
+    bool Application::OnNativeEvent(const NativeWindowEvent&)
+    {
+        return false;
+    }
+
     void Application::OnShutdown() noexcept
     {
     }
@@ -80,7 +87,8 @@ namespace Artnae
     {
         for (auto& event : m_EventQueue.Drain())
         {
-            m_Input.ProcessEvent(*event);
+            if (!event->Handled)
+                m_Input.ProcessEvent(*event);
             OnEvent(*event);
 
             if (!m_Running)

@@ -63,6 +63,37 @@ target_link_libraries(Artnae PUBLIC glad_gl_core_33)
 
 ######################################
 
+# ImGui docking and the Engine-owned UI integration layer.
+set(ARTNAE_IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/External/ImGui)
+add_library(ArtnaeImGui STATIC
+    ${ARTNAE_IMGUI_DIR}/imgui.cpp
+    ${ARTNAE_IMGUI_DIR}/imgui_draw.cpp
+    ${ARTNAE_IMGUI_DIR}/imgui_tables.cpp
+    ${ARTNAE_IMGUI_DIR}/imgui_widgets.cpp
+    ${ARTNAE_IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
+    ${ARTNAE_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
+)
+target_include_directories(ArtnaeImGui PUBLIC ${ARTNAE_IMGUI_DIR})
+target_link_libraries(ArtnaeImGui PUBLIC SDL3::SDL3)
+
+add_library(ArtnaeUI STATIC Artnae/UI/ImGuiLayer.cpp)
+target_include_directories(ArtnaeUI PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
+target_precompile_headers(ArtnaeUI PRIVATE Artnae/PCH/pch.h)
+target_link_libraries(ArtnaeUI PUBLIC Artnae ArtnaeImGui)
+
+add_library(ArtnaeEditor STATIC
+    Artnae/Editor/Editor.cpp
+    Artnae/Editor/ViewportPanel.cpp
+    Artnae/Editor/SceneHierarchyPanel.cpp
+    Artnae/Editor/InspectorPanel.cpp
+    Artnae/Editor/AssetsBrowserPanel.cpp
+    Artnae/Editor/ConsolePanel.cpp
+    Artnae/Editor/ProjectSettingsPanel.cpp
+)
+target_include_directories(ArtnaeEditor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
+target_precompile_headers(ArtnaeEditor PRIVATE Artnae/PCH/pch.h)
+target_link_libraries(ArtnaeEditor PUBLIC ArtnaeUI)
+
 
 if (WIN32)
 

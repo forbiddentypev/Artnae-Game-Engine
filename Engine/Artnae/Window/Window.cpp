@@ -211,64 +211,74 @@ namespace Artnae
         return IsOpen() ? static_cast<void*>(m_Impl->NativeWindow) : nullptr;
     }
 
-    void Window::PollEvents(EventQueue& eventQueue)
+    void Window::PollEvents(
+        EventQueue& eventQueue,
+        NativeWindowEventCallback nativeEventCallback,
+        void* userData)
     {
         SDL_Event event{};
         while (SDL_PollEvent(&event))
         {
+            const bool handledByNativeListener = nativeEventCallback &&
+                nativeEventCallback(NativeWindowEvent{&event}, userData);
+            const auto enqueueTranslatedEvent = [&eventQueue, handledByNativeListener](std::unique_ptr<Event> translatedEvent) {
+                translatedEvent->Handled = handledByNativeListener;
+                eventQueue.Enqueue(std::move(translatedEvent));
+            };
+
             switch (event.type)
             {
                 case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                    eventQueue.Enqueue(std::make_unique<WindowCloseEvent>());
+                    enqueueTranslatedEvent(std::make_unique<WindowCloseEvent>());
                     break;
 
                 case SDL_EVENT_WINDOW_RESIZED:
                     if (event.window.data1 > 0 && event.window.data2 > 0)
                     {
-                        eventQueue.Enqueue(std::make_unique<WindowResizeEvent>(
+                        enqueueTranslatedEvent(std::make_unique<WindowResizeEvent>(
                             static_cast<std::uint32_t>(event.window.data1),
                             static_cast<std::uint32_t>(event.window.data2)));
                     }
                     break;
 
                 case SDL_EVENT_WINDOW_FOCUS_LOST:
-                    eventQueue.Enqueue(std::make_unique<WindowFocusLostEvent>());
+                    enqueueTranslatedEvent(std::make_unique<WindowFocusLostEvent>());
                     break;
 
                 case SDL_EVENT_KEY_DOWN:
-                    eventQueue.Enqueue(std::make_unique<KeyPressedEvent>(
+                    enqueueTranslatedEvent(std::make_unique<KeyPressedEvent>(
                         TranslateKey(event.key.key), event.key.repeat));
                     break;
 
                 case SDL_EVENT_KEY_UP:
-                    eventQueue.Enqueue(std::make_unique<KeyReleasedEvent>(
+                    enqueueTranslatedEvent(std::make_unique<KeyReleasedEvent>(
                         TranslateKey(event.key.key)));
                     break;
 
                 case SDL_EVENT_TEXT_INPUT:
-                    eventQueue.Enqueue(std::make_unique<TextInputEvent>(event.text.text));
+                    enqueueTranslatedEvent(std::make_unique<TextInputEvent>(event.text.text));
                     break;
 
                 case SDL_EVENT_MOUSE_MOTION:
-                    eventQueue.Enqueue(std::make_unique<MouseMovedEvent>(
+                    enqueueTranslatedEvent(std::make_unique<MouseMovedEvent>(
                         event.motion.x, event.motion.y));
                     break;
 
                 case SDL_EVENT_MOUSE_WHEEL:
                 {
                     const float direction = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
-                    eventQueue.Enqueue(std::make_unique<MouseScrolledEvent>(
+                    enqueueTranslatedEvent(std::make_unique<MouseScrolledEvent>(
                         event.wheel.x * direction, event.wheel.y * direction));
                     break;
                 }
 
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
-                    eventQueue.Enqueue(std::make_unique<MouseButtonPressedEvent>(
+                    enqueueTranslatedEvent(std::make_unique<MouseButtonPressedEvent>(
                         TranslateMouseButton(event.button.button), event.button.x, event.button.y));
                     break;
 
                 case SDL_EVENT_MOUSE_BUTTON_UP:
-                    eventQueue.Enqueue(std::make_unique<MouseButtonReleasedEvent>(
+                    enqueueTranslatedEvent(std::make_unique<MouseButtonReleasedEvent>(
                         TranslateMouseButton(event.button.button), event.button.x, event.button.y));
                     break;
 
