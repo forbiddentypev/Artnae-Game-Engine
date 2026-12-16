@@ -17,7 +17,7 @@ cmake -S . -B build
 cmake --build build --parallel
 ```
 
-The default build includes SDL3, the static `Artnae` library, and the `Sandbox` executable. The Sandbox opens a window and closes when Escape is pressed or the window close button is used.
+The default build includes SDL3, the static `Artnae` library, and the `Sandbox` executable. The Sandbox opens a window with a moving colored triangle and closes when Escape is pressed or the window close button is used.
 
 ## Implemented foundation
 
@@ -32,8 +32,9 @@ The default build includes SDL3, the static `Artnae` library, and the `Sandbox` 
 - GLM-backed vector, matrix, and quaternion types through the Artnae Math umbrella.
 - Scene entity creation with default transforms and ECS-backed component access.
 - Perspective and orthographic cameras with transform-based view matrices.
+- SDL-backed triangle rendering in the Sandbox using scene transforms and the camera matrices.
 - Core logging through spdlog.
 
-Rendering execution, scene graphs, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. ECS currently provides the entity registry and component storage foundation; higher-level scene management and query features remain future work. The presence of a subsystem header does not mean that subsystem is implemented.
+Low-level 3D graphics APIs and render hardware abstraction, scene graphs, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. The current renderer is an SDL-backed visible rendering path, not the planned low-level 3D RHI. ECS currently provides the entity registry and component storage foundation; higher-level scene management remains future work. The presence of a subsystem header does not mean that subsystem is implemented.
 
 For detailed design principles, subsystem boundaries, and development status, see [Architecture.md](Docs/Architecture/Architecture.md).

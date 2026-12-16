@@ -33,6 +33,8 @@ namespace Artnae
         [[nodiscard]] bool IsOpen() const noexcept;
         [[nodiscard]] bool StartTextInput();
         void StopTextInput() noexcept;
+        // Opaque SDL window handle for backend interop; ownership stays with Window.
+        [[nodiscard]] void* GetNativeHandle() noexcept;
 
         // Poll once per frame; events from SDL are placed in the shared engine queue.
         static void PollEvents(EventQueue& eventQueue);

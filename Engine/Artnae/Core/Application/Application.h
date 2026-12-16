@@ -30,6 +30,7 @@ namespace Artnae
     protected:
         virtual void OnUpdate(TimeStep deltaTime);
         virtual void OnEvent(Event& event);
+        virtual void OnShutdown() noexcept;
 
     private:
         void ProcessEvents();

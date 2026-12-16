@@ -9,6 +9,7 @@ set(ARTNAE_SOURCES
     Artnae/Core/Logging/Logger.cpp
     Artnae/Core/Memory/MemoryManager.cpp
     Artnae/Input/Input.cpp
+    Artnae/Renderer/Renderer.cpp
     Artnae/Window/Window.cpp
 )
 

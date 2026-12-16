@@ -191,6 +191,11 @@ namespace Artnae
         m_Impl->TextInputActive = false;
     }
 
+    void* Window::GetNativeHandle() noexcept
+    {
+        return IsOpen() ? static_cast<void*>(m_Impl->NativeWindow) : nullptr;
+    }
+
     void Window::PollEvents(EventQueue& eventQueue)
     {
         SDL_Event event{};

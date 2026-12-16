@@ -72,6 +72,10 @@ namespace Artnae
     {
     }
 
+    void Application::OnShutdown() noexcept
+    {
+    }
+
     void Application::ProcessEvents()
     {
         for (auto& event : m_EventQueue.Drain())
@@ -101,14 +105,15 @@ namespace Artnae
         if (m_Shutdown)
             return;
 
+        m_Shutdown = true;
         m_Running = false;
+        OnShutdown();
         m_Window.Destroy();
         if (Logger::IsInitialized())
         {
             ARTNAE_CORE_INFO("Application shutting down.");
             Logger::Shutdown();
         }
-        m_Shutdown = true;
     }
 }
 

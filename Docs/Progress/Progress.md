@@ -4,7 +4,7 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The engine now has a buildable runtime foundation. The latest committed code is `75688ce` (`feat: add named input action mappings`), pushed to `origin/main`.
+The engine now has a buildable runtime foundation. The latest published checkpoint is `8c17160` (`feat: add read-only ECS iteration`), pushed to `origin/main`. This update adds a visible SDL triangle-rendering path and records its build status below.
 
 The CMake build succeeds with GCC 15.3.0 and CMake 3.31.10. The build includes the SDL3 static library, Artnae, and Sandbox. `git diff --check` passes. Sandbox has not yet been run interactively in a desktop session.
 
@@ -18,7 +18,9 @@ The CMake build succeeds with GCC 15.3.0 and CMake 3.31.10. The build includes t
 - Aligned allocation, statistics, and an STL-compatible allocator. Event queue storage and ECS component/sparse arrays use `Allocator<T>`. Statistics include allocations made through `MemoryManager` and `Allocator<T>`; they do not count arbitrary standard-library or third-party allocations.
 - Generational entity handles, dense component storage, entity destruction, and mutable or read-only typed iteration over one or multiple component types.
 - GLM-backed vector, matrix, and quaternion aliases; scene-created `Transform` components; perspective and orthographic camera projections.
-- Sandbox creates a scene entity, updates its transform from a velocity component, and exits through its named `Exit` action or the window close event.
+- SDL-backed Renderer clear and triangle drawing, including output-size queries.
+- Sandbox creates a scene entity, updates its transform from a velocity component, projects and draws a colored triangle through its Camera, and exits through its named `Exit` action or the window close event.
+- Application shutdown hook releases renderer resources before destroying the window.
 - README and architecture documentation updated to distinguish implemented foundations from planned systems.
 
 ## Commit Checkpoints
@@ -31,14 +33,15 @@ The CMake build succeeds with GCC 15.3.0 and CMake 3.31.10. The build includes t
 - `70adf59` and `0b2a86a` — camera projections and view-matrix correction.
 - `75688ce` — named input action mappings.
 - `34b600e` — tracked allocator integration for ECS storage.
+- `8c17160` — read-only multi-component ECS iteration.
 
 ## Remaining Work
 
-- Graphics device/context and render execution; Camera currently provides matrices only.
+- Low-level 3D graphics RHI, GPU resources, shaders, and render-graph execution; the current SDL renderer is a simple triangle path.
 - Scene graph hierarchy, serialization, and higher-level scene lifecycle.
 - ECS scheduling and broader query/view support.
 - Audio, physics, animation, scripting, runtime UI, and editor implementations.
-- Interactive Sandbox verification and focused tests for the new Core, input, ECS, scene, and camera behavior.
+- Interactive Sandbox verification and focused tests for the new Core, input, ECS, scene, camera, and renderer behavior.
 
 ## Build Notes
 
