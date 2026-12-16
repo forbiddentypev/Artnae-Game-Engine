@@ -4,7 +4,7 @@ Updated: 2026-12-16
 
 ## Current Status
 
-The latest published checkpoint is `6b0dcd6` (`feat: establish graphics resource ownership and tests`), pushed to `origin/main`. This change set completes the first practical OpenGL rendering slice with persistent GPU textures, file-backed shaders and materials, and an isolated graphics smoke test. The duplicate lowercase ImGui submodule entry remains removed; automated Core/ECS/Math tests continue to pass.
+The latest published checkpoint is `b854904` (`feat: load textures and file-backed materials`), pushed to `origin/main`. This completes the first practical OpenGL rendering slice with persistent GPU textures, file-backed shaders and materials, and an isolated graphics smoke test. The duplicate lowercase ImGui submodule entry remains removed; automated Core/ECS/Math tests continue to pass.
 
 The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets, including the OpenGL graphics smoke test (14 assertions). CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was not visually inspected during this pass.
 
@@ -41,7 +41,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `beb9742` — visible SDL triangle rendering in the Sandbox.
 - `0616fac` — initial OpenGL 3.3 core indexed-mesh rendering.
 - `6b0dcd6` — explicit GraphicsDevice resource ownership and Core/ECS/Math tests.
-- Current uncommitted graphics slice — persistent textures, file-backed shaders/materials, textured Sandbox assets, and headless-capable OpenGL smoke-test configuration.
+- `b854904` — persistent textures, file-backed shaders/materials, textured Sandbox assets, and headless-capable OpenGL smoke-test configuration.
 
 ## Remaining Work
 
