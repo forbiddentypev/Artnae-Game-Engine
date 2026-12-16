@@ -50,6 +50,95 @@ namespace Artnae
             GLint HasTextureLocation = -1;
         };
 
+        struct RenderTargetObjects
+        {
+            GLuint Framebuffer = 0;
+            GLuint ColorTexture = 0;
+            GLuint DepthBuffer = 0;
+            int Width = 0;
+            int Height = 0;
+        };
+
+        void DestroyRenderTargetObjects(RenderTargetObjects& target) noexcept
+        {
+            if (target.DepthBuffer)
+                glDeleteRenderbuffers(1, &target.DepthBuffer);
+            if (target.ColorTexture)
+                glDeleteTextures(1, &target.ColorTexture);
+            if (target.Framebuffer)
+                glDeleteFramebuffers(1, &target.Framebuffer);
+            target = {};
+        }
+
+        bool AllocateRenderTargetObjects(int width, int height, RenderTargetObjects& target, std::string* error)
+        {
+            if (width <= 0 || height <= 0)
+            {
+                if (error)
+                    *error = "Render target dimensions must be positive.";
+                return false;
+            }
+            GLint maximumTextureSize = 0;
+            GLint maximumRenderbufferSize = 0;
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumTextureSize);
+            glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maximumRenderbufferSize);
+            if (width > maximumTextureSize || height > maximumTextureSize ||
+                width > maximumRenderbufferSize || height > maximumRenderbufferSize)
+            {
+                if (error)
+                    *error = "Render target dimensions exceed the OpenGL device limits.";
+                return false;
+            }
+
+            GLint previousFramebuffer = 0;
+            GLint previousTexture = 0;
+            GLint previousRenderbuffer = 0;
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+            glGetIntegerv(GL_RENDERBUFFER_BINDING, &previousRenderbuffer);
+            ClearGraphicsErrors();
+            glGenFramebuffers(1, &target.Framebuffer);
+            glGenTextures(1, &target.ColorTexture);
+            glGenRenderbuffers(1, &target.DepthBuffer);
+            if (!target.Framebuffer || !target.ColorTexture || !target.DepthBuffer)
+            {
+                if (error)
+                    *error = "OpenGL could not allocate render target objects.";
+                DestroyRenderTargetObjects(target);
+                glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFramebuffer));
+                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
+                glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(previousRenderbuffer));
+                return false;
+            }
+
+            glBindTexture(GL_TEXTURE_2D, target.ColorTexture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glBindRenderbuffer(GL_RENDERBUFFER, target.DepthBuffer);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+            glBindFramebuffer(GL_FRAMEBUFFER, target.Framebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target.ColorTexture, 0);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, target.DepthBuffer);
+            const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+                glGetError() == GL_NO_ERROR;
+            glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFramebuffer));
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
+            glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(previousRenderbuffer));
+            if (!complete)
+            {
+                if (error)
+                    *error = "OpenGL could not create a complete color/depth render target.";
+                DestroyRenderTargetObjects(target);
+                return false;
+            }
+            target.Width = width;
+            target.Height = height;
+            return true;
+        }
+
         GLuint CompileShader(GLenum type, const std::string& source, std::string* error)
         {
             const GLuint shader = glCreateShader(type);
@@ -140,6 +229,10 @@ namespace Artnae
         std::unordered_map<std::uint64_t, MeshObjects> Meshes;
         std::unordered_map<std::uint64_t, ShaderObjects> Shaders;
         std::unordered_map<std::uint64_t, GLuint> Textures;
+        std::unordered_map<std::uint64_t, RenderTargetObjects> RenderTargets;
+        std::uint64_t ActiveRenderTarget = 0;
+        GLint PreviousFramebuffer = 0;
+        GLint PreviousViewport[4]{};
 
         [[nodiscard]] bool MakeCurrent() const noexcept
         {
@@ -241,6 +334,11 @@ namespace Artnae
                     (void)id;
                     glDeleteTextures(1, &texture);
                 }
+                for (auto& [id, target] : m_Impl->RenderTargets)
+                {
+                    (void)id;
+                    DestroyRenderTargetObjects(target);
+                }
             }
             SDL_GL_MakeCurrent(nullptr, nullptr);
             SDL_GL_DestroyContext(m_Impl->Context);
@@ -260,13 +358,14 @@ namespace Artnae
 
     bool GraphicsDevice::BeginFrame(GraphicsColor clearColor) noexcept
     {
-        if (!IsReady() || !m_Impl->MakeCurrent())
+        if (!IsReady() || m_Impl->ActiveRenderTarget != 0 || !m_Impl->MakeCurrent())
             return false;
         int width = 0;
         int height = 0;
         if (!GetDrawableSize(width, height))
             return false;
         ClearGraphicsErrors();
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width, height);
         glClearColor(clearColor.R, clearColor.G, clearColor.B, clearColor.A);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -275,9 +374,126 @@ namespace Artnae
 
     bool GraphicsDevice::Present() noexcept
     {
-        if (!IsReady() || !m_Impl->MakeCurrent())
+        if (!IsReady() || m_Impl->ActiveRenderTarget != 0 || !m_Impl->MakeCurrent())
             return false;
         SDL_GL_SwapWindow(m_Impl->NativeWindow);
+        return true;
+    }
+
+    bool GraphicsDevice::CreateRenderTarget(
+        int width, int height, RenderTargetHandle& target, std::string* error)
+    {
+        target = {};
+        if (error)
+            error->clear();
+        if (!IsReady() || !m_Impl->MakeCurrent() || m_Impl->ActiveRenderTarget != 0)
+        {
+            if (error)
+                *error = "Render targets require an idle, initialized graphics device.";
+            return false;
+        }
+        RenderTargetObjects objects;
+        if (!AllocateRenderTargetObjects(width, height, objects, error))
+            return false;
+        const auto id = NextResourceId();
+        try
+        {
+            m_Impl->RenderTargets.emplace(id, objects);
+        }
+        catch (...)
+        {
+            DestroyRenderTargetObjects(objects);
+            throw;
+        }
+        target.Value = id;
+        return true;
+    }
+
+    bool GraphicsDevice::ResizeRenderTarget(
+        RenderTargetHandle target, int width, int height, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (!IsReady() || !target || !m_Impl->MakeCurrent() || m_Impl->ActiveRenderTarget == target.Value)
+        {
+            if (error)
+                *error = "Render target cannot be resized while active or on an uninitialized device.";
+            return false;
+        }
+        const auto found = m_Impl->RenderTargets.find(target.Value);
+        if (found == m_Impl->RenderTargets.end())
+        {
+            if (error)
+                *error = "Render target handle is not valid.";
+            return false;
+        }
+        if (found->second.Width == width && found->second.Height == height)
+            return true;
+        RenderTargetObjects replacement;
+        if (!AllocateRenderTargetObjects(width, height, replacement, error))
+            return false;
+        DestroyRenderTargetObjects(found->second);
+        found->second = replacement;
+        return true;
+    }
+
+    void GraphicsDevice::DestroyRenderTarget(RenderTargetHandle target) noexcept
+    {
+        if (!IsReady() || !target || m_Impl->ActiveRenderTarget == target.Value || !m_Impl->MakeCurrent())
+            return;
+        const auto found = m_Impl->RenderTargets.find(target.Value);
+        if (found == m_Impl->RenderTargets.end())
+            return;
+        DestroyRenderTargetObjects(found->second);
+        m_Impl->RenderTargets.erase(found);
+    }
+
+    bool GraphicsDevice::HasRenderTarget(RenderTargetHandle target) const noexcept
+    {
+        return IsReady() && target && m_Impl->RenderTargets.contains(target.Value);
+    }
+
+    bool GraphicsDevice::BeginRenderTarget(RenderTargetHandle target, GraphicsColor clearColor) noexcept
+    {
+        if (!HasRenderTarget(target) || m_Impl->ActiveRenderTarget != 0 || !m_Impl->MakeCurrent())
+            return false;
+        ClearGraphicsErrors();
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_Impl->PreviousFramebuffer);
+        glGetIntegerv(GL_VIEWPORT, m_Impl->PreviousViewport);
+        const auto& objects = m_Impl->RenderTargets.at(target.Value);
+        glBindFramebuffer(GL_FRAMEBUFFER, objects.Framebuffer);
+        glViewport(0, 0, objects.Width, objects.Height);
+        glClearColor(clearColor.R, clearColor.G, clearColor.B, clearColor.A);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        if (glGetError() != GL_NO_ERROR)
+        {
+            glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_Impl->PreviousFramebuffer));
+            glViewport(m_Impl->PreviousViewport[0], m_Impl->PreviousViewport[1],
+                m_Impl->PreviousViewport[2], m_Impl->PreviousViewport[3]);
+            return false;
+        }
+        m_Impl->ActiveRenderTarget = target.Value;
+        return true;
+    }
+
+    bool GraphicsDevice::EndRenderTarget() noexcept
+    {
+        if (!IsReady() || m_Impl->ActiveRenderTarget == 0 || !m_Impl->MakeCurrent())
+            return false;
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_Impl->PreviousFramebuffer));
+        glViewport(m_Impl->PreviousViewport[0], m_Impl->PreviousViewport[1],
+            m_Impl->PreviousViewport[2], m_Impl->PreviousViewport[3]);
+        m_Impl->ActiveRenderTarget = 0;
+        return glGetError() == GL_NO_ERROR;
+    }
+
+    bool GraphicsDevice::GetRenderTargetView(RenderTargetHandle target, RenderTargetView& view) const noexcept
+    {
+        view = {};
+        if (!HasRenderTarget(target))
+            return false;
+        const auto& objects = m_Impl->RenderTargets.at(target.Value);
+        view = {static_cast<std::uintptr_t>(objects.ColorTexture), objects.Width, objects.Height};
         return true;
     }
 

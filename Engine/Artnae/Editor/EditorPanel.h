@@ -2,6 +2,7 @@
 
 #include <Assets/Assets.h>
 #include <ECS/Entity.h>
+#include <Renderer/Renderer.h>
 #include <Scene/Scene.h>
 
 #include <filesystem>
@@ -11,6 +12,12 @@
 
 namespace Artnae::Editor
 {
+    struct PanelSize
+    {
+        float Width = 0.0f;
+        float Height = 0.0f;
+    };
+
     struct PanelContext
     {
         Scene* ActiveScene = nullptr;
@@ -18,6 +25,8 @@ namespace Artnae::Editor
         std::filesystem::path* ProjectRoot = nullptr;
         Entity* Selection = nullptr;
         std::vector<std::string>* ConsoleMessages = nullptr;
+        RenderTargetView ViewportImage;
+        RenderTargetView GameImage;
     };
 
     class EditorPanel

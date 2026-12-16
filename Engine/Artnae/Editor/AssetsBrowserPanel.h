@@ -7,7 +7,7 @@ namespace Artnae::Editor
     class AssetsBrowserPanel final : public EditorPanel
     {
     public:
-        AssetsBrowserPanel() : EditorPanel("Assets Browser") {}
+        AssetsBrowserPanel() : EditorPanel("Asset Browser") {}
         void Render(PanelContext& context) override;
 
     private:

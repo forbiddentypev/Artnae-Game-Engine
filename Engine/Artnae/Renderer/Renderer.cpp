@@ -229,6 +229,44 @@ namespace Artnae
         return IsReady() && m_Impl->Device.BeginFrame(clearColor);
     }
 
+    bool Renderer::CreateRenderTarget(
+        int width, int height, RenderTargetHandle& target, std::string* error)
+    {
+        return IsReady() && m_Impl->Device.CreateRenderTarget(width, height, target, error);
+    }
+
+    bool Renderer::ResizeRenderTarget(
+        RenderTargetHandle target, int width, int height, std::string* error)
+    {
+        return IsReady() && m_Impl->Device.ResizeRenderTarget(target, width, height, error);
+    }
+
+    void Renderer::DestroyRenderTarget(RenderTargetHandle target) noexcept
+    {
+        if (IsReady())
+            m_Impl->Device.DestroyRenderTarget(target);
+    }
+
+    bool Renderer::HasRenderTarget(RenderTargetHandle target) const noexcept
+    {
+        return IsReady() && m_Impl->Device.HasRenderTarget(target);
+    }
+
+    bool Renderer::BeginRenderTarget(RenderTargetHandle target, RenderColor clearColor) noexcept
+    {
+        return IsReady() && m_Impl->Device.BeginRenderTarget(target, clearColor);
+    }
+
+    bool Renderer::EndRenderTarget() noexcept
+    {
+        return IsReady() && m_Impl->Device.EndRenderTarget();
+    }
+
+    bool Renderer::GetRenderTargetView(RenderTargetHandle target, RenderTargetView& view) const noexcept
+    {
+        return IsReady() && m_Impl->Device.GetRenderTargetView(target, view);
+    }
+
     bool Renderer::CreateMesh(
         std::span<const RenderVertex> vertices,
         std::span<const std::uint32_t> indices,

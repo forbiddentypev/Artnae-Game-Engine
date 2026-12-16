@@ -68,6 +68,8 @@ namespace Artnae::UI
 
         ImGui::SetCurrentContext(implementation->ImGui);
         ImGuiIO& io = ImGui::GetIO();
+        // Editor (or another application layer) may opt into persistence with an owned path.
+        io.IniFilename = nullptr;
         if (configuration.EnableDocking)
             io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         if (configuration.EnableKeyboardNavigation)

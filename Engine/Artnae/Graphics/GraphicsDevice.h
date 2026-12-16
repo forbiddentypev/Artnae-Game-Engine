@@ -48,6 +48,22 @@ namespace Artnae
         friend bool operator==(TextureHandle, TextureHandle) noexcept = default;
     };
 
+    struct RenderTargetHandle
+    {
+        std::uint64_t Value = 0;
+        [[nodiscard]] explicit operator bool() const noexcept { return Value != 0; }
+        friend bool operator==(RenderTargetHandle, RenderTargetHandle) noexcept = default;
+    };
+
+    // Opaque texture token for displaying a Renderer-owned target in a UI backend.
+    struct RenderTargetView
+    {
+        std::uintptr_t Texture = 0;
+        int Width = 0;
+        int Height = 0;
+        [[nodiscard]] explicit operator bool() const noexcept { return Texture != 0; }
+    };
+
     class GraphicsDevice
     {
     public:
@@ -64,6 +80,16 @@ namespace Artnae
         [[nodiscard]] bool GetDrawableSize(int& width, int& height) const noexcept;
         [[nodiscard]] bool BeginFrame(GraphicsColor clearColor) noexcept;
         [[nodiscard]] bool Present() noexcept;
+
+        [[nodiscard]] bool CreateRenderTarget(
+            int width, int height, RenderTargetHandle& target, std::string* error = nullptr);
+        [[nodiscard]] bool ResizeRenderTarget(
+            RenderTargetHandle target, int width, int height, std::string* error = nullptr);
+        void DestroyRenderTarget(RenderTargetHandle target) noexcept;
+        [[nodiscard]] bool HasRenderTarget(RenderTargetHandle target) const noexcept;
+        [[nodiscard]] bool BeginRenderTarget(RenderTargetHandle target, GraphicsColor clearColor) noexcept;
+        [[nodiscard]] bool EndRenderTarget() noexcept;
+        [[nodiscard]] bool GetRenderTargetView(RenderTargetHandle target, RenderTargetView& view) const noexcept;
 
         [[nodiscard]] bool CreateMesh(
             std::span<const GraphicsVertex> vertices,

@@ -48,6 +48,15 @@ namespace Artnae
 
         [[nodiscard]] bool GetOutputSize(int& width, int& height) const noexcept;
         [[nodiscard]] bool BeginFrame(RenderColor clearColor) noexcept;
+        [[nodiscard]] bool CreateRenderTarget(
+            int width, int height, RenderTargetHandle& target, std::string* error = nullptr);
+        [[nodiscard]] bool ResizeRenderTarget(
+            RenderTargetHandle target, int width, int height, std::string* error = nullptr);
+        void DestroyRenderTarget(RenderTargetHandle target) noexcept;
+        [[nodiscard]] bool HasRenderTarget(RenderTargetHandle target) const noexcept;
+        [[nodiscard]] bool BeginRenderTarget(RenderTargetHandle target, RenderColor clearColor) noexcept;
+        [[nodiscard]] bool EndRenderTarget() noexcept;
+        [[nodiscard]] bool GetRenderTargetView(RenderTargetHandle target, RenderTargetView& view) const noexcept;
         [[nodiscard]] bool CreateMesh(
             std::span<const RenderVertex> vertices,
             std::span<const std::uint32_t> indices,

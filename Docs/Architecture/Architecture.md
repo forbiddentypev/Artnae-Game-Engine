@@ -1,4 +1,3 @@
-
 # Artnae Game Engine — Architecture
 
 ## 1. Architectural Overview
@@ -243,7 +242,7 @@ Provides visual development and engine management tools.
 
 The Editor consumes engine functionality through public interfaces rather than owning engine implementations.
 
-`ArtnaeEditor` is a separate target layered on `ArtnaeUI` and the engine's public Scene and AssetCatalog APIs. Its Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings are separate panel classes. The initial hierarchy panel supports selection and entity create/delete, the Inspector edits local Transform and parent links, and the asset browser filters the indexed catalog. The current Viewport is a transparent overlay onto the application's framebuffer because Renderer does not yet expose a viewport render target. The Console contains Editor-owned diagnostics; project settings are in-memory and not persisted.
+`ArtnaeEditor` is a separate target layered on `ArtnaeUI` and the engine's public Scene and AssetCatalog APIs. Its Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings are separate panel classes. The Viewport and Game panels display Renderer-owned off-screen targets; the panels report their content sizes and the application resizes or recreates those targets through `Renderer` without introducing an Editor-specific rendering system. The default dock layout places Hierarchy and Asset Tree on the left, Game/Viewport tabs at the top centre, Console/Asset Browser tabs at the bottom centre, and Inspector across the right. The first launch builds this layout, the Panels menu can reset it, and `SetLayoutFile` makes ImGui load and save customized docking state between sessions.
 
 ### 2.18 Engine
 

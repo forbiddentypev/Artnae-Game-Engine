@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace
 {
@@ -25,6 +26,7 @@ namespace
         {
             GetInputMapping().BindKey("Exit", Artnae::KeyCode::Escape);
             m_CameraTransform.Position = {0.0f, 0.0f, 3.5f};
+            m_EditorCameraTransform.Position = {0.0f, 0.0f, 3.5f};
             m_Camera.SetPerspective(45.0f, 16.0f / 9.0f, 0.1f, 100.0f);
             m_Entity = m_Scene.CreateEntity();
             m_Scene.GetRegistry().Emplace<Velocity>(m_Entity);
@@ -39,6 +41,8 @@ namespace
         void OnShutdown() noexcept override
         {
             m_UI.Shutdown();
+            m_Renderer.DestroyRenderTarget(m_GameTarget);
+            m_Renderer.DestroyRenderTarget(m_ViewportTarget);
             m_Renderer.DestroyMaterial(m_Material);
             m_Renderer.DestroyMesh(m_Mesh);
             m_Renderer.Destroy();
@@ -74,6 +78,12 @@ namespace
                     Close();
                     return;
                 }
+                if (!m_Editor.SetLayoutFile(Artnae::Editor::Editor::GetDefaultLayoutFilePath(), &error))
+                {
+                    ARTNAE_CORE_ERROR("Failed to configure editor layout persistence: {}", error);
+                    Close();
+                    return;
+                }
             }
 
             if (!m_UI.BeginFrame())
@@ -101,22 +111,19 @@ namespace
                 return;
             }
 
-            int outputWidth = 0;
-            int outputHeight = 0;
-            if (m_Renderer.GetOutputSize(outputWidth, outputHeight) && outputWidth > 0 && outputHeight > 0)
+            m_Editor.PrepareFrame(m_UI);
+            Artnae::RenderTargetView gameImage;
+            Artnae::RenderTargetView viewportImage;
+            if (!RenderIntoTarget(m_GameTarget, m_Editor.GetGameRenderSize(),
+                    m_Camera, m_CameraTransform, gameImage) ||
+                !RenderIntoTarget(m_ViewportTarget, m_Editor.GetViewportRenderSize(),
+                    m_EditorCamera, m_EditorCameraTransform, viewportImage))
             {
-                m_Camera.SetAspectRatio(static_cast<float>(outputWidth) / static_cast<float>(outputHeight));
-                const auto& transform = registry.Get<Artnae::Transform>(m_Entity);
-                if (!m_Renderer.DrawMesh(
-                    m_Mesh, m_Material, transform.GetMatrix(), m_Camera.GetViewMatrix(m_CameraTransform),
-                    m_Camera.GetProjectionMatrix()))
-                {
-                    Close();
-                    return;
-                }
+                Close();
+                return;
             }
 
-            m_Editor.Render(m_UI);
+            m_Editor.Render(m_UI, viewportImage, gameImage);
             if (!m_UI.EndFrame())
                 Close();
             if (!m_Renderer.EndFrame())
@@ -129,6 +136,54 @@ namespace
         }
 
     private:
+        bool RenderIntoTarget(
+            Artnae::RenderTargetHandle& target,
+            std::pair<int, int> dimensions,
+            Artnae::Camera& camera,
+            const Artnae::Transform& cameraTransform,
+            Artnae::RenderTargetView& image)
+        {
+            image = {};
+            if (dimensions.first <= 0 || dimensions.second <= 0)
+                return true;
+
+            std::string error;
+            if (!target)
+            {
+                if (!m_Renderer.CreateRenderTarget(dimensions.first, dimensions.second, target, &error))
+                {
+                    ARTNAE_CORE_ERROR("Failed to create editor render target: {}", error);
+                    return false;
+                }
+            }
+            else
+            {
+                Artnae::RenderTargetView current;
+                if (!m_Renderer.GetRenderTargetView(target, current) ||
+                    current.Width != dimensions.first || current.Height != dimensions.second)
+                {
+                    if (!m_Renderer.ResizeRenderTarget(target, dimensions.first, dimensions.second, &error))
+                    {
+                        ARTNAE_CORE_ERROR("Failed to resize editor render target: {}", error);
+                        return false;
+                    }
+                }
+            }
+
+            camera.SetAspectRatio(static_cast<float>(dimensions.first) / static_cast<float>(dimensions.second));
+            if (!m_Renderer.BeginRenderTarget(target, {0.035f, 0.055f, 0.09f, 1.0f}))
+                return false;
+            const auto& registry = m_Scene.GetRegistry();
+            const auto& transform = registry.Get<Artnae::Transform>(m_Entity);
+            const bool drawSucceeded = m_Renderer.DrawMesh(
+                m_Mesh, m_Material, transform.GetMatrix(), camera.GetViewMatrix(cameraTransform),
+                camera.GetProjectionMatrix());
+            const bool endSucceeded = m_Renderer.EndRenderTarget();
+            if (!drawSucceeded || !endSucceeded)
+                return false;
+            return m_Renderer.GetRenderTargetView(target, image);
+        }
+
         bool CreateResources(std::string& error)
         {
             constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
@@ -197,6 +252,10 @@ namespace
         Artnae::MaterialHandle m_Material;
         Artnae::Camera m_Camera;
         Artnae::Transform m_CameraTransform;
+        Artnae::Camera m_EditorCamera;
+        Artnae::Transform m_EditorCameraTransform;
+        Artnae::RenderTargetHandle m_GameTarget;
+        Artnae::RenderTargetHandle m_ViewportTarget;
         Artnae::Scene m_Scene;
         Artnae::Entity m_Entity;
     };

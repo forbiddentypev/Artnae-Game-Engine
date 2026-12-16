@@ -1,21 +1,40 @@
 #include "Editor.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <system_error>
 #include <utility>
 
 namespace Artnae::Editor
 {
+    namespace
+    {
+        constexpr const char* DockspaceName = "ArtnaeEditorDockspace";
+
+        std::filesystem::path EnvironmentPath(const char* variable)
+        {
+            const char* value = std::getenv(variable);
+            return value && *value ? std::filesystem::path{value} : std::filesystem::path{};
+        }
+    }
+
     Editor::Editor()
         : m_Panels{
             &m_ViewportPanel,
+            &m_GamePanel,
             &m_SceneHierarchyPanel,
+            &m_AssetTreePanel,
             &m_InspectorPanel,
             &m_AssetsBrowserPanel,
             &m_ConsolePanel,
             &m_ProjectSettingsPanel
         }
     {
+        m_ProjectSettingsPanel.SetOpen(false);
     }
 
     void Editor::SetActiveScene(Scene* scene) noexcept
@@ -44,6 +63,59 @@ namespace Artnae::Editor
         return true;
     }
 
+    std::filesystem::path Editor::GetDefaultLayoutFilePath()
+    {
+#ifdef _WIN32
+        auto root = EnvironmentPath("APPDATA");
+        if (root.empty())
+            root = std::filesystem::current_path();
+        return root / "Artnae" / "EditorLayout.ini";
+#elif defined(__APPLE__)
+        auto root = EnvironmentPath("HOME");
+        if (root.empty())
+            root = std::filesystem::current_path();
+        return root / "Library" / "Application Support" / "Artnae" / "EditorLayout.ini";
+#else
+        auto root = EnvironmentPath("XDG_CONFIG_HOME");
+        if (root.empty())
+        {
+            root = EnvironmentPath("HOME");
+            if (!root.empty())
+                root /= ".config";
+        }
+        if (root.empty())
+            root = std::filesystem::current_path();
+        return root / "Artnae" / "EditorLayout.ini";
+#endif
+    }
+
+    bool Editor::SetLayoutFile(const std::filesystem::path& path, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (path.empty())
+        {
+            if (error)
+                *error = "Editor layout path cannot be empty.";
+            return false;
+        }
+        std::error_code filesystemError;
+        const auto parent = path.parent_path();
+        if (!parent.empty())
+            std::filesystem::create_directories(parent, filesystemError);
+        if (filesystemError)
+        {
+            if (error)
+                *error = "Could not create the editor configuration directory: " + filesystemError.message();
+            return false;
+        }
+        m_LayoutFile = path;
+        m_LayoutFileUtf8 = m_LayoutFile.string();
+        if (ImGui::GetCurrentContext())
+            ImGui::GetIO().IniFilename = m_LayoutFileUtf8.c_str();
+        return true;
+    }
+
     void Editor::AddConsoleMessage(std::string message)
     {
         constexpr std::size_t MaximumConsoleMessages = 1000;
@@ -52,25 +124,65 @@ namespace Artnae::Editor
         m_ConsoleMessages.push_back(std::move(message));
     }
 
-    void Editor::Render(const UI::ImGuiLayer& ui)
+    std::pair<int, int> Editor::ToPixelSize(PanelSize size) const noexcept
+    {
+        if (!std::isfinite(size.Width) || !std::isfinite(size.Height) || size.Width <= 1.0f || size.Height <= 1.0f)
+            return {};
+        const auto width = std::clamp(std::lround(size.Width * m_FramebufferScaleX), 1L, 16384L);
+        const auto height = std::clamp(std::lround(size.Height * m_FramebufferScaleY), 1L, 16384L);
+        return {static_cast<int>(width), static_cast<int>(height)};
+    }
+
+    std::pair<int, int> Editor::GetViewportRenderSize() const noexcept
+    {
+        return ToPixelSize(m_ViewportContentSize);
+    }
+
+    std::pair<int, int> Editor::GetGameRenderSize() const noexcept
+    {
+        return ToPixelSize(m_GameContentSize);
+    }
+
+    void Editor::PrepareFrame(const UI::ImGuiLayer& ui)
     {
         if (!ui.IsFrameActive())
             return;
         if (m_ActiveScene && !m_ActiveScene->GetRegistry().IsAlive(m_Selection))
             m_Selection = {};
+        if (!m_LayoutFileUtf8.empty())
+            ImGui::GetIO().IniFilename = m_LayoutFileUtf8.c_str();
 
+        const ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
+        m_FramebufferScaleX = framebufferScale.x > 0.0f ? framebufferScale.x : 1.0f;
+        m_FramebufferScaleY = framebufferScale.y > 0.0f ? framebufferScale.y : 1.0f;
         RenderDockspace();
+        m_ViewportContentSize = m_ViewportPanel.MeasureContent();
+        m_GameContentSize = m_GamePanel.MeasureContent();
+    }
+
+    void Editor::Render(
+        const UI::ImGuiLayer& ui,
+        RenderTargetView viewportImage,
+        RenderTargetView gameImage)
+    {
+        if (!ui.IsFrameActive())
+            return;
         PanelContext context{
             .ActiveScene = m_ActiveScene,
             .Assets = &m_Assets,
             .ProjectRoot = &m_ProjectRoot,
             .Selection = &m_Selection,
-            .ConsoleMessages = &m_ConsoleMessages
+            .ConsoleMessages = &m_ConsoleMessages,
+            .ViewportImage = viewportImage,
+            .GameImage = gameImage
         };
+        m_GamePanel.Render(context);
+        m_ViewportPanel.Render(context);
         for (EditorPanel* panel : m_Panels)
         {
-            if (panel->IsOpen())
-                panel->Render(context);
+            if (panel == &m_GamePanel || panel == &m_ViewportPanel || !panel->IsOpen())
+                continue;
+            panel->Render(context);
         }
     }
 
@@ -87,6 +199,46 @@ namespace Artnae::Editor
         return false;
     }
 
+    void Editor::ResetLayout() noexcept
+    {
+        m_ResetLayoutRequested = true;
+    }
+
+    void Editor::BuildDockLayout(bool reset)
+    {
+        const ImGuiID dockspaceId = ImGui::GetID(DockspaceName);
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        if (!reset && ImGui::DockBuilderGetNode(dockspaceId))
+            return;
+
+        ImGui::DockBuilderRemoveNode(dockspaceId);
+        ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
+        ImGui::DockBuilderSetNodePos(dockspaceId, viewport->Pos);
+        ImGui::DockBuilderSetNodeSize(dockspaceId, viewport->Size);
+
+        ImGuiID left = 0;
+        ImGuiID centerRight = 0;
+        ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Left, 0.14f, &left, &centerRight);
+        ImGuiID right = 0;
+        ImGuiID center = 0;
+        ImGui::DockBuilderSplitNode(centerRight, ImGuiDir_Right, 0.17f, &right, &center);
+        ImGuiID leftBottom = 0;
+        ImGuiID leftTop = 0;
+        ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.50f, &leftBottom, &leftTop);
+        ImGuiID centerBottom = 0;
+        ImGuiID centerTop = 0;
+        ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.35f, &centerBottom, &centerTop);
+
+        ImGui::DockBuilderDockWindow("Hierarchy", leftTop);
+        ImGui::DockBuilderDockWindow("Asset Tree", leftBottom);
+        ImGui::DockBuilderDockWindow("Inspector", right);
+        ImGui::DockBuilderDockWindow("Game", centerTop);
+        ImGui::DockBuilderDockWindow("Viewport", centerTop);
+        ImGui::DockBuilderDockWindow("Console", centerBottom);
+        ImGui::DockBuilderDockWindow("Asset Browser", centerBottom);
+        ImGui::DockBuilderFinish(dockspaceId);
+    }
+
     void Editor::RenderDockspace()
     {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -101,10 +253,6 @@ namespace Artnae::Editor
             ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoBackground;
         ImGui::Begin("Artnae Editor Dockspace", nullptr, flags);
         ImGui::PopStyleVar(2);
-
-        if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable)
-            ImGui::DockSpace(ImGui::GetID("ArtnaeEditorDockspace"), ImVec2(0.0f, 0.0f),
-                ImGuiDockNodeFlags_PassthruCentralNode);
 
         if (ImGui::BeginMenuBar())
         {
@@ -127,10 +275,18 @@ namespace Artnae::Editor
                     if (ImGui::MenuItem(panel->GetName(), nullptr, &visible))
                         panel->SetOpen(visible);
                 }
+                if (ImGui::MenuItem("Reset Layout"))
+                    m_ResetLayoutRequested = true;
                 ImGui::EndMenu();
             }
             ImGui::EndMenuBar();
         }
+
+        BuildDockLayout(m_ResetLayoutRequested);
+        m_ResetLayoutRequested = false;
+        if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable)
+            ImGui::DockSpace(ImGui::GetID(DockspaceName), ImVec2(0.0f, 0.0f),
+                ImGuiDockNodeFlags_PassthruCentralNode);
         ImGui::End();
     }
 }
