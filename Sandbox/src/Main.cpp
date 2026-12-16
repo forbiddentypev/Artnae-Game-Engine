@@ -2,11 +2,6 @@
 
 namespace
 {
-    struct Position
-    {
-        Artnae::Math::Vector3 Value{0.0f};
-    };
-
     struct Velocity
     {
         Artnae::Math::Vector3 Value{1.0f, 0.0f, 0.0f};
@@ -23,27 +18,27 @@ namespace
                 .Resizable = true
             })
         {
-            m_Entity = m_Registry.Create();
-            m_Registry.Emplace<Position>(m_Entity);
-            m_Registry.Emplace<Velocity>(m_Entity);
+            m_Entity = m_Scene.CreateEntity();
+            m_Scene.GetRegistry().Emplace<Velocity>(m_Entity);
         }
 
     protected:
         void OnUpdate(Artnae::TimeStep deltaTime) override
         {
-            m_Registry.Each<Position, Velocity>([deltaTime](Artnae::Entity, Position& position, Velocity& velocity) {
-                position.Value += velocity.Value * deltaTime.GetSeconds();
-            });
+            m_Scene.GetRegistry().Each<Artnae::Transform, Velocity>(
+                [deltaTime](Artnae::Entity, Artnae::Transform& transform, Velocity& velocity) {
+                    transform.Position += velocity.Value * deltaTime.GetSeconds();
+                });
 
             if (GetInput().WasKeyPressedThisFrame(Artnae::KeyCode::Escape))
             {
-                m_Registry.Destroy(m_Entity);
+                m_Scene.DestroyEntity(m_Entity);
                 Close();
             }
         }
 
     private:
-        Artnae::Registry m_Registry;
+        Artnae::Scene m_Scene;
         Artnae::Entity m_Entity;
     };
 }

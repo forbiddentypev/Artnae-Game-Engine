@@ -29,8 +29,9 @@ The default build includes SDL3, the static `Artnae` library, and the `Sandbox` 
 - Aligned allocation with allocation statistics and an STL-compatible allocator.
 - Generational entity handles and dense component storage with single and multi-component iteration.
 - GLM-backed vector, matrix, and quaternion types through the Artnae Math umbrella.
+- Scene entity creation with default transforms and ECS-backed component access.
 - Core logging through spdlog.
 
-Rendering, scene management, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. ECS currently provides the entity registry and component storage foundation; higher-level systems and query features remain future work. The presence of a subsystem header does not mean that subsystem is implemented.
+Rendering, scene graphs, audio, physics, animation, scripting, UI, and editor functionality remain planned or in progress. ECS currently provides the entity registry and component storage foundation; higher-level scene management and query features remain future work. The presence of a subsystem header does not mean that subsystem is implemented.
 
 For detailed design principles, subsystem boundaries, and development status, see [Architecture.md](Docs/Architecture/Architecture.md).
