@@ -147,6 +147,7 @@ namespace Artnae::Editor
     {
         if (!ui.IsFrameActive())
             return;
+        ApplyArtnaeTheme();
         if (m_ActiveScene && !m_ActiveScene->GetRegistry().IsAlive(m_Selection))
             m_Selection = {};
         if (!m_LayoutFileUtf8.empty())

@@ -34,7 +34,7 @@ The default build includes SDL3, GLAD, the static `Artnae` library, and the `San
 - Scene entity creation, parent-child hierarchy, cycle-safe reparenting, composed world transforms, clear/reset behavior, and versioned file persistence for built-in transforms and hierarchy.
 - Read-only AssetCatalog scanning with sorted relative paths, common file type detection, size metadata, path-safe lookup, and preservation of the previous catalog if a scan fails.
 - ImGui docking UI infrastructure in the separate `ArtnaeUI` target, with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
-- A separate `ArtnaeEditor` target with modular Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings panels. The Sandbox demonstrates the editor over the rendered cube.
+- A separate `ArtnaeEditor` target with modular Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings panels. Its centralized Artnae theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox demonstrates the editor over the rendered cube.
 - Perspective and orthographic cameras with transform-based view matrices.
 - SDL-managed OpenGL 3.3 core context creation and GLAD function loading.
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.

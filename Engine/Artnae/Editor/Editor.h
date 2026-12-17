@@ -2,6 +2,7 @@
 
 #include "AssetsBrowserPanel.h"
 #include "AssetTreePanel.h"
+#include "ArtnaeTheme.h"
 #include "ConsolePanel.h"
 #include "GamePanel.h"
 #include "InspectorPanel.h"
