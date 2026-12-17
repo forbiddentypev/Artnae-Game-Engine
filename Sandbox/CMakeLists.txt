@@ -1,6 +1,7 @@
 project(Sandbox)
 
 set(SANDBOX_SOURCES
+    src/SandboxApplication.cpp
     src/Main.cpp
 )
 
