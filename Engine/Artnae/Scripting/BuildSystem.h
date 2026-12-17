@@ -25,7 +25,21 @@ namespace Artnae::Scripting
     class BuildSystem
     {
     public:
-        [[nodiscard]] BuildResult Build(const std::filesystem::path& buildDirectory, const std::filesystem::path& cmakeSourceDirectory = {});
+        [[nodiscard]] BuildResult Configure(
+            const std::filesystem::path& cmakeSourceDirectory,
+            const std::filesystem::path& buildDirectory);
+
+        [[nodiscard]] BuildResult Build(
+            const std::filesystem::path& buildDirectory,
+            const std::filesystem::path& cmakeSourceDirectory = {});
+
+        [[nodiscard]] BuildResult RunHeaderTool(
+            const std::filesystem::path& headerToolExecutable,
+            const std::filesystem::path& header,
+            const std::filesystem::path& outputDirectory,
+            const std::vector<std::filesystem::path>& includeDirectories = {},
+            const std::filesystem::path& outputFile = {});
+
         [[nodiscard]] static std::vector<BuildDiagnostic> ParseDiagnostics(const std::string& output);
     };
 }

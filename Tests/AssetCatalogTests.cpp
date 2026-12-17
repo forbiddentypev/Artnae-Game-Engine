@@ -29,20 +29,23 @@ TEST_CASE("Asset catalog scans files in deterministic order and classifies commo
     WriteFile(root / "textures/brick.PNG", "texture");
     WriteFile(root / "materials/paint.artmat", "material");
     WriteFile(root / "notes/readme.txt", "unknown");
+    WriteFile(root / "scripts/GameMode.cpp", "int main() { return 0; }");
 
     Artnae::AssetCatalog catalog;
     std::string error;
     REQUIRE(catalog.Scan(root, &error));
     REQUIRE(error.empty());
     REQUIRE(catalog.GetRoot() == std::filesystem::canonical(root));
-    REQUIRE(catalog.GetAssets().size() == 3);
+    REQUIRE(catalog.GetAssets().size() == 4);
     REQUIRE(catalog.GetAssets()[0].RelativePath.generic_string() == "materials/paint.artmat");
     REQUIRE(catalog.GetAssets()[1].RelativePath.generic_string() == "notes/readme.txt");
-    REQUIRE(catalog.GetAssets()[2].RelativePath.generic_string() == "textures/brick.PNG");
+    REQUIRE(catalog.GetAssets()[2].RelativePath.generic_string() == "scripts/GameMode.cpp");
+    REQUIRE(catalog.GetAssets()[3].RelativePath.generic_string() == "textures/brick.PNG");
     REQUIRE(catalog.GetAssets()[0].Type == Artnae::AssetType::Material);
     REQUIRE(catalog.GetAssets()[1].Type == Artnae::AssetType::Unknown);
-    REQUIRE(catalog.GetAssets()[2].Type == Artnae::AssetType::Texture);
-    REQUIRE(catalog.GetAssets()[2].Size == 7);
+    REQUIRE(catalog.GetAssets()[2].Type == Artnae::AssetType::Script);
+    REQUIRE(catalog.GetAssets()[3].Type == Artnae::AssetType::Texture);
+    REQUIRE(catalog.GetAssets()[3].Size == 7);
 
     const auto* found = catalog.Find("textures/./brick.PNG");
     REQUIRE(found != nullptr);

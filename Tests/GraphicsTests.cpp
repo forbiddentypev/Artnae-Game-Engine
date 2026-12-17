@@ -10,7 +10,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
+#include <system_error>
 
 TEST_CASE("OpenGL device loads material assets, draws, and releases resource dependencies")
 {
@@ -80,12 +82,83 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     REQUIRE(renderer.DrawMesh(mesh, sharedMaterial, Artnae::Math::Matrix4{1.0f},
         Artnae::Math::Matrix4{1.0f}, Artnae::Math::Matrix4{1.0f}));
     REQUIRE(ui.BeginFrame());
+    editor.PrepareFrame(ui);
     ImGui::Begin("UI smoke test");
     ImGui::TextUnformatted("Artnae UI is rendering through ImGui.");
     ImGui::End();
     editor.Render(ui);
     REQUIRE(ui.EndFrame());
     REQUIRE(renderer.EndFrame());
+
+    // CodeEditorPanel multi-file, duplicate-open, save, unsaved-warning, and ImGui render verification
+    const std::filesystem::path codeTestDir =
+        std::filesystem::temp_directory_path() / "artnae_code_editor_tests";
+    std::error_code fsError;
+    std::filesystem::remove_all(codeTestDir, fsError);
+    std::filesystem::create_directories(codeTestDir, fsError);
+
+    const std::filesystem::path headerPath = codeTestDir / "Player.h";
+    const std::filesystem::path sourcePath = codeTestDir / "Player.cpp";
+    {
+        std::ofstream hOut(headerPath, std::ios::binary);
+        hOut << "#pragma once\nclass Player { public: void Move(float dt); };\n";
+        std::ofstream cOut(sourcePath, std::ios::binary);
+        cOut << "#include \"Player.h\"\nvoid Player::Move(float dt) {}\n";
+    }
+
+    auto& codeEditor = editor.GetCodeEditorPanel();
+    REQUIRE_FALSE(codeEditor.OpenSource(codeTestDir / "Missing.cpp"));
+    REQUIRE_FALSE(codeEditor.OpenSource(assets / "materials/checker.artmat", &error));
+    REQUIRE_FALSE(error.empty());
+
+    REQUIRE(codeEditor.OpenSource(headerPath, &error));
+    REQUIRE(error.empty());
+    REQUIRE(codeEditor.OpenSource(sourcePath, &error));
+    REQUIRE(codeEditor.GetOpenDocumentCount() == 2);
+
+    // Re-opening an already open file must activate it rather than creating a duplicate.
+    REQUIRE(codeEditor.OpenSource(headerPath, &error));
+    REQUIRE(codeEditor.GetOpenDocumentCount() == 2);
+    REQUIRE(codeEditor.GetActivePath() == std::filesystem::weakly_canonical(headerPath));
+
+    auto* doc = codeEditor.GetDocument(headerPath);
+    REQUIRE(doc != nullptr);
+    const std::string updatedHeader = "#pragma once\nclass Player {\npublic:\n    void Move(float dt);\n};\n";
+    doc->EditBuffer.assign(updatedHeader.begin(), updatedHeader.end());
+    doc->EditBuffer.push_back('\0');
+    doc->EditBuffer.resize(4096, '\0');
+
+    // Render with active open code editor windows (including dockable C++ syntax view)
+    REQUIRE(renderer.BeginFrame({0.02f, 0.03f, 0.05f, 1.0f}));
+    REQUIRE(ui.BeginFrame());
+    editor.PrepareFrame(ui);
+    editor.Render(ui);
+    REQUIRE(ui.EndFrame());
+    REQUIRE(renderer.EndFrame());
+
+    REQUIRE(doc->Unsaved);
+    REQUIRE_FALSE(codeEditor.CloseDocument(headerPath, false, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(codeEditor.GetOpenDocumentCount() == 2);
+
+    REQUIRE(codeEditor.SaveDocument(headerPath, &error));
+    REQUIRE_FALSE(doc->Unsaved);
+    {
+        std::ifstream verifyStream(headerPath, std::ios::binary);
+        std::string diskContents((std::istreambuf_iterator<char>(verifyStream)), std::istreambuf_iterator<char>());
+        REQUIRE(diskContents == updatedHeader);
+    }
+
+    REQUIRE(codeEditor.OpenAtLocation(sourcePath, 2, 6, &error));
+    auto* cppDoc = codeEditor.GetDocument(sourcePath);
+    REQUIRE(cppDoc != nullptr);
+    REQUIRE(cppDoc->PendingGotoLine == 2);
+    REQUIRE(cppDoc->PendingGotoColumn == 6);
+
+    REQUIRE(codeEditor.CloseDocument(headerPath, false, &error));
+    REQUIRE(codeEditor.CloseDocument(sourcePath, true, &error));
+    REQUIRE(codeEditor.GetOpenDocumentCount() == 0);
+    std::filesystem::remove_all(codeTestDir, fsError);
 
     renderer.DestroyMaterial(fileMaterial);
     renderer.DestroyMaterial(sharedMaterial);

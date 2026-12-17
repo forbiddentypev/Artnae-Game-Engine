@@ -1,13 +1,13 @@
 #pragma once
 
 #include <Assets/Assets.h>
-#include <ECS/Entity.h>
+#include <ECS/ECS.h>
 #include <Renderer/Renderer.h>
 #include <Scene/Scene.h>
+#include <Scripting/Scripting.h>
 
 #include <filesystem>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace Artnae::Editor
@@ -27,6 +27,7 @@ namespace Artnae::Editor
         std::filesystem::path* ProjectRoot = nullptr;
         Entity* Selection = nullptr;
         std::vector<std::string>* ConsoleMessages = nullptr;
+        const std::vector<Scripting::BuildDiagnostic>* BuildDiagnostics = nullptr;
         CodeEditorPanel* CodeEditor = nullptr;
         RenderTargetView ViewportImage;
         RenderTargetView GameImage;

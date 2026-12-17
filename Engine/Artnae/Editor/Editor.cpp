@@ -4,13 +4,12 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <system_error>
 #include <sstream>
 #include <utility>
-
-#include <Scripting/Scripting.h>
 
 namespace Artnae::Editor
 {
@@ -147,10 +146,44 @@ namespace Artnae::Editor
         return ToPixelSize(m_GameContentSize);
     }
 
+    void Editor::TriggerProjectBuild()
+    {
+        if (m_ProjectRoot.empty() || m_BuildInProgress)
+            return;
+
+        m_BuildDiagnostics.clear();
+        AddConsoleMessage("Starting project build...");
+        Scripting::ScriptEngine engine(m_ProjectRoot);
+        m_ActiveBuild = engine.BuildCurrentProjectAsync();
+        m_BuildInProgress = true;
+    }
+
+    void Editor::PollBuildCompletion()
+    {
+        if (!m_BuildInProgress || !m_ActiveBuild.valid())
+            return;
+        if (m_ActiveBuild.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+            return;
+
+        Scripting::BuildResult result = m_ActiveBuild.get();
+        m_BuildInProgress = false;
+        m_BuildDiagnostics = std::move(result.Diagnostics);
+
+        AddConsoleMessage(result.Success ? "Build succeeded." : "Build failed.");
+        if (!result.Output.empty())
+        {
+            std::istringstream stream(result.Output);
+            std::string line;
+            while (std::getline(stream, line))
+                AddConsoleMessage(line);
+        }
+    }
+
     void Editor::PrepareFrame(const UI::ImGuiLayer& ui)
     {
         if (!ui.IsFrameActive())
             return;
+        PollBuildCompletion();
         ApplyArtnaeTheme();
         if (m_ActiveScene && !m_ActiveScene->GetRegistry().IsAlive(m_Selection))
             m_Selection = {};
@@ -178,6 +211,7 @@ namespace Artnae::Editor
             .ProjectRoot = &m_ProjectRoot,
             .Selection = &m_Selection,
             .ConsoleMessages = &m_ConsoleMessages,
+            .BuildDiagnostics = &m_BuildDiagnostics,
             .CodeEditor = &m_CodeEditorPanel,
             .ViewportImage = viewportImage,
             .GameImage = gameImage
@@ -243,6 +277,7 @@ namespace Artnae::Editor
         ImGui::DockBuilderDockWindow("Console", centerBottom);
         ImGui::DockBuilderDockWindow("Asset Browser", centerBottom);
         ImGui::DockBuilderDockWindow("C++ Editor", centerBottom);
+        m_CodeEditorPanel.SetDefaultDockId(centerBottom);
         ImGui::DockBuilderFinish(dockspaceId);
     }
 
@@ -276,11 +311,18 @@ namespace Artnae::Editor
             }
             if (ImGui::BeginMenu("Build"))
             {
-                if (ImGui::MenuItem("Build Current Project") && !m_ProjectRoot.empty())
+                const char* buildLabel = m_BuildInProgress ? "Building Project..." : "Build Current Project";
+                if (ImGui::MenuItem(buildLabel, nullptr, false, !m_ProjectRoot.empty() && !m_BuildInProgress))
+                    TriggerProjectBuild();
+
+                if (ImGui::MenuItem("Generate Reflection Metadata", nullptr, false, !m_ProjectRoot.empty() && !m_BuildInProgress))
                 {
-                    Artnae::Scripting::ScriptEngine engine(m_ProjectRoot);
-                    const auto result = engine.BuildCurrentProject();
-                    AddConsoleMessage(result.Success ? "Build succeeded." : "Build failed.");
+                    Scripting::ScriptEngine engine(m_ProjectRoot);
+                    const auto result = engine.GenerateProjectReflection(m_ProjectRoot);
+                    m_BuildDiagnostics = result.Diagnostics;
+                    AddConsoleMessage(result.Success
+                        ? "Reflection metadata generation succeeded."
+                        : "Reflection metadata generation failed.");
                     if (!result.Output.empty())
                     {
                         std::istringstream stream(result.Output);
@@ -288,9 +330,6 @@ namespace Artnae::Editor
                         while (std::getline(stream, line))
                             AddConsoleMessage(line);
                     }
-                    for (const auto& diagnostic : result.Diagnostics)
-                        AddConsoleMessage(diagnostic.File + ":" + std::to_string(diagnostic.Line) + ":" +
-                            std::to_string(diagnostic.Column) + ": " + diagnostic.Severity + ": " + diagnostic.Message);
                 }
                 ImGui::EndMenu();
             }

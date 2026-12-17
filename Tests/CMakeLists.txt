@@ -8,8 +8,20 @@ add_executable(ArtnaeTests
     ReflectionTests.cpp
 )
 
+if(ARTNAE_CLANG_EXECUTABLE)
+    artnae_generate_reflection(ArtnaeTests HEADERS ReflectedFixture.h)
+    target_compile_definitions(ArtnaeTests PRIVATE ARTNAE_HAS_GENERATED_REFLECTION=1)
+endif()
+
 target_link_libraries(ArtnaeTests PRIVATE Artnae Catch2::Catch2WithMain)
-target_include_directories(ArtnaeTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Artnae)
+target_include_directories(ArtnaeTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/Engine/Artnae
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_compile_definitions(ArtnaeTests PRIVATE
+    "ARTNAE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+    "ARTNAE_HEADER_TOOL_EXE=\"$<TARGET_FILE:ArtnaeHeaderTool>\""
+)
 add_test(NAME ArtnaeTests COMMAND ArtnaeTests)
 
 add_executable(ArtnaeGraphicsTests GraphicsTests.cpp)

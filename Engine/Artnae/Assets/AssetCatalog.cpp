@@ -29,7 +29,9 @@ namespace Artnae
                 return AssetType::Model;
             if (extension == ".wav" || extension == ".ogg" || extension == ".mp3") return AssetType::Audio;
             if (extension == ".ttf" || extension == ".otf") return AssetType::Font;
-            if (extension == ".lua" || extension == ".js" || extension == ".py") return AssetType::Script;
+            if (extension == ".cpp" || extension == ".cxx" || extension == ".cc" ||
+                extension == ".c" || extension == ".h" || extension == ".hpp" ||
+                extension == ".hh" || extension == ".inl") return AssetType::Script;
             return AssetType::Unknown;
         }
 

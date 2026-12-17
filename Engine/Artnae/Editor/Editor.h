@@ -12,10 +12,12 @@
 #include "ViewportPanel.h"
 
 #include <UI/UI.h>
+#include <Scripting/Scripting.h>
 
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,6 +44,13 @@ namespace Artnae::Editor
 
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
         [[nodiscard]] const AssetCatalog& GetAssetCatalog() const noexcept { return m_Assets; }
+        [[nodiscard]] CodeEditorPanel& GetCodeEditorPanel() noexcept { return m_CodeEditorPanel; }
+        [[nodiscard]] const std::vector<Scripting::BuildDiagnostic>& GetBuildDiagnostics() const noexcept
+        {
+            return m_BuildDiagnostics;
+        }
+        [[nodiscard]] bool IsBuildInProgress() const noexcept { return m_BuildInProgress; }
+        void TriggerProjectBuild();
         [[nodiscard]] bool SetPanelVisible(std::string_view panelName, bool visible) noexcept;
         void ResetLayout() noexcept;
         [[nodiscard]] std::pair<int, int> GetViewportRenderSize() const noexcept;
@@ -49,6 +58,7 @@ namespace Artnae::Editor
 
     private:
         void RenderDockspace();
+        void PollBuildCompletion();
         void BuildDockLayout(bool reset);
         [[nodiscard]] std::pair<int, int> ToPixelSize(PanelSize size) const noexcept;
 
@@ -59,6 +69,9 @@ namespace Artnae::Editor
         std::string m_LayoutFileUtf8;
         AssetCatalog m_Assets;
         std::vector<std::string> m_ConsoleMessages;
+        std::vector<Scripting::BuildDiagnostic> m_BuildDiagnostics;
+        std::future<Scripting::BuildResult> m_ActiveBuild;
+        bool m_BuildInProgress = false;
 
         ViewportPanel m_ViewportPanel;
         GamePanel m_GamePanel;
