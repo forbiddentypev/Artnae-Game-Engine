@@ -207,14 +207,17 @@ Provides animation infrastructure.
 - **BlendTree:** Animation blending.
 - **Controllers:** Animation state and control.
 
-### 2.15 Scripting
+### 2.15 Scripting and Reflection
 
-Integrates scripting capabilities into the engine.
+Keeps reflection metadata, C++ project builds, and editor workflows separate.
 
-- **Runtime:** Script execution environment.
-- **Bindings:** Engine API bindings.
-- **Script:** Script representation and lifecycle.
-- **Integration:** Communication between scripts and engine systems.
+- **Reflection:** `NObject`, type registry, class inheritance, property metadata/access, function metadata/invocation, struct/enum descriptors, and object identities are independent of UI.
+- **Header Tool:** `ArtnaeHeaderTool` is a standalone build executable that uses Clang parsing and emits generated output outside handwritten sources.
+- **BuildSystem:** Runs CMake builds and captures/parses compiler output.
+- **ScriptEngine:** Coordinates C++ project build operations.
+- **CodeEditorPanel:** Provides dockable, per-file source editing and unsaved-document state inside the Editor.
+
+Ordinary C++ classes do not inherit `NObject`. Reflected classes explicitly use `NCLASS()` and reflected infrastructure.
 
 ### 2.16 UI
 
@@ -394,26 +397,5 @@ The architecture describes both existing organization and intended future functi
 
 A directory's existence does not mean its subsystem is implemented.
 
-The current foundation includes Core logging and aligned allocation with statistics, a thread-safe event queue and typed dispatcher, a reusable frame clock and explicit time-step value, GLM-backed vector, matrix, and quaternion aliases, a generational entity registry with dense component storage and multi-component iteration, a Scene wrapper that creates entities with Transform components, perspective and orthographic camera projections, an SDL-backed window lifecycle with window and input event translation, engine-owned key and mouse button codes, per-application keyboard and mouse held/edge state with focus-loss recovery, named input actions, per-frame mouse wheel deltas, and opt-in UTF-8 text input events. The Graphics system creates an SDL-managed OpenGL 3.3 core context and loads entry points through generated GLAD. GraphicsDevice contains the OpenGL calls and owns the context, mesh buffers, and shader programs. Renderer uses device-neutral resource handles and manages material-to-shader dependencies. Mesh buffers are uploaded once and released explicitly or when the device shuts down. The Sandbox animates a cube through its scene Transform and Camera. Catch2 suites exercise Core, ECS, and Math through CTest and GitHub Actions. A larger backend abstraction, render graph, scene graphs, and scene serialization remain future work. The application loop has overridable update, event, and shutdown hooks. The Engine interface, PCH configuration, and CMake targets for the Artnae static library and Sandbox are also in place.
-
-Not every existing source file is necessarily registered in the build yet. Build configuration and implementation status must be kept synchronized as development progresses.
-
-The architecture should be updated whenever significant structural decisions are made.
-
-## 8. Architectural Constraints
-
-1. Do not implement functionality merely to populate directories.
-2. Avoid unnecessary abstractions and premature complexity.
-3. Prevent circular dependencies.
-4. Keep public interfaces separate from private implementations.
-5. Keep Sandbox independent of engine implementation.
-6. Avoid unnecessary coupling to third-party libraries.
-7. Justify dependencies between systems.
-8. Keep platform-specific code isolated.
-9. Document significant architectural decisions.
-10. Prioritize engineering clarity over architectural complexity.
-
----
-
-**Artnae's objective is to become a modular, maintainable, and extensible game engine built around clearly defined systems, deliberate dependencies, and sound engineering principles.**
+The current foundation includes Core logging and aligned allocation with statistics, a thread-safe event queue and typed dispatcher, a reusable frame clock and explicit time-step value, GLM-backed vector, matrix, and quaternion aliases, a generational entity registry with dense component storage and multi-
 

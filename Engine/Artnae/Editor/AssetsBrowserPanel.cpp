@@ -1,4 +1,5 @@
 #include "AssetsBrowserPanel.h"
+#include "CodeEditorPanel.h"
 
 #include <imgui.h>
 
@@ -61,6 +62,12 @@ namespace Artnae::Editor
                 continue;
             ImGui::PushID(relativePath.c_str());
             ImGui::Selectable(relativePath.c_str());
+            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && context.CodeEditor && context.ProjectRoot)
+            {
+                std::string error;
+                if (!context.CodeEditor->OpenSource(*context.ProjectRoot / relativePath, &error) && context.ConsoleMessages)
+                    context.ConsoleMessages->push_back(error);
+            }
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s | %llu bytes", TypeName(asset.Type),
                     static_cast<unsigned long long>(asset.Size));

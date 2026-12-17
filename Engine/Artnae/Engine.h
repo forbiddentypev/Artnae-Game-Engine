@@ -25,6 +25,12 @@
 // Scene
 #include "Scene/Scene.h"
 
+// Reflection
+#include "Reflection/Reflection.h"
+
+// Scripting
+#include "Scripting/Scripting.h"
+
 // Window
 #include "Window/Window.h"
 

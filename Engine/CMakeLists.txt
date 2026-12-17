@@ -15,6 +15,9 @@ set(ARTNAE_SOURCES
     Artnae/Renderer/Renderer.cpp
     Artnae/Renderer/StbImage.cpp
     Artnae/Scene/Scene.cpp
+    Artnae/Reflection/Reflection.cpp
+    Artnae/Scripting/BuildSystem.cpp
+    Artnae/Scripting/ScriptEngine.cpp
     Artnae/Window/Window.cpp
 )
 
@@ -91,6 +94,7 @@ add_library(ArtnaeEditor STATIC
     Artnae/Editor/InspectorPanel.cpp
     Artnae/Editor/AssetsBrowserPanel.cpp
     Artnae/Editor/ConsolePanel.cpp
+    Artnae/Editor/CodeEditorPanel.cpp
     Artnae/Editor/ProjectSettingsPanel.cpp
 )
 target_include_directories(ArtnaeEditor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)

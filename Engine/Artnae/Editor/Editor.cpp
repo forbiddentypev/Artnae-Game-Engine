@@ -7,7 +7,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <system_error>
+#include <sstream>
 #include <utility>
+
+#include <Scripting/Scripting.h>
 
 namespace Artnae::Editor
 {
@@ -31,7 +34,8 @@ namespace Artnae::Editor
             &m_InspectorPanel,
             &m_AssetsBrowserPanel,
             &m_ConsolePanel,
-            &m_ProjectSettingsPanel
+            &m_ProjectSettingsPanel,
+            &m_CodeEditorPanel
         }
     {
         m_ProjectSettingsPanel.SetOpen(false);
@@ -174,6 +178,7 @@ namespace Artnae::Editor
             .ProjectRoot = &m_ProjectRoot,
             .Selection = &m_Selection,
             .ConsoleMessages = &m_ConsoleMessages,
+            .CodeEditor = &m_CodeEditorPanel,
             .ViewportImage = viewportImage,
             .GameImage = gameImage
         };
@@ -237,6 +242,7 @@ namespace Artnae::Editor
         ImGui::DockBuilderDockWindow("Viewport", centerTop);
         ImGui::DockBuilderDockWindow("Console", centerBottom);
         ImGui::DockBuilderDockWindow("Asset Browser", centerBottom);
+        ImGui::DockBuilderDockWindow("C++ Editor", centerBottom);
         ImGui::DockBuilderFinish(dockspaceId);
     }
 
@@ -265,6 +271,26 @@ namespace Artnae::Editor
                 {
                     m_ActiveScene->DestroyEntity(m_Selection);
                     m_Selection = {};
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Build"))
+            {
+                if (ImGui::MenuItem("Build Current Project") && !m_ProjectRoot.empty())
+                {
+                    Artnae::Scripting::ScriptEngine engine(m_ProjectRoot);
+                    const auto result = engine.BuildCurrentProject();
+                    AddConsoleMessage(result.Success ? "Build succeeded." : "Build failed.");
+                    if (!result.Output.empty())
+                    {
+                        std::istringstream stream(result.Output);
+                        std::string line;
+                        while (std::getline(stream, line))
+                            AddConsoleMessage(line);
+                    }
+                    for (const auto& diagnostic : result.Diagnostics)
+                        AddConsoleMessage(diagnostic.File + ":" + std::to_string(diagnostic.Line) + ":" +
+                            std::to_string(diagnostic.Column) + ": " + diagnostic.Severity + ": " + diagnostic.Message);
                 }
                 ImGui::EndMenu();
             }

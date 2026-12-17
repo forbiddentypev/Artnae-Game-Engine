@@ -15,6 +15,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE})
 
 # Add subdirectories
 add_subdirectory(Engine)
+add_subdirectory(Tools/ArtnaeHeaderTool)
 add_subdirectory(Sandbox)
 
 if(BUILD_TESTING)

@@ -1,6 +1,6 @@
 # Artnae Development Progress
 
-Updated: 2026-12-16
+Updated: 2026-12-17
 
 ## Current Status
 
@@ -32,6 +32,11 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `.gitmodules` retains the canonical `Engine/External/ImGui` submodule and no longer registers a duplicate lowercase `imgui` path.
 - Application shutdown hook releases renderer resources before destroying the window.
 - README and architecture documentation updated to distinguish implemented foundations from planned systems.
+- Runtime reflection with `NObject`, `NType`, `NClass`, `NProperty`, `NFunction`, `NRegistry`, reflection macros, inheritance lookup, and safe property/function access.
+- `ArtnaeHeaderTool` as an independent executable that invokes Clang for syntax/AST validation and emits generated reflection output separately from handwritten sources.
+- `BuildSystem` and `ScriptEngine` for CMake builds, captured compiler output, accurate success/failure reporting, and GCC/MSVC diagnostic parsing.
+- A dockable code-editor panel with file tabs, duplicate-path activation, disk loading/saving, unsaved indicators, discard handling, and Asset Browser opening.
+- Reflection tests for registry lookup, inheritance, ordinary C++ members, property access, and function invocation.
 
 ## Commit Checkpoints
 
@@ -52,6 +57,11 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `4a581d1` — deterministic entity enumeration, clear/reset, versioned Transform/hierarchy file persistence, and load validation tests.
 - `edd5190` — read-only AssetCatalog indexing and scan/path safety tests.
 - `27fedf6` — ImGui docking UI target, native event/frame integration, separate Editor target, six panels, Sandbox wiring, and OpenGL UI smoke coverage.
+- `NObject`, `NType`, `NClass`, `NProperty`, `NFunction`, `NRegistry` reflection macros, inheritance lookup, and safe property/function access.
+- `ArtnaeHeaderTool` executable for syntax/AST validation and reflection output.
+- `BuildSystem` and `ScriptEngine` for CMake builds, compiler output capture, and diagnostic parsing.
+- Dockable code-editor panel with file tabs, disk loading/saving, and Asset Browser opening.
+- Reflection tests for registry lookup, inheritance, C++ members, property access, and function invocation.
 
 ## Remaining Work
 
@@ -74,3 +84,39 @@ ctest --test-dir build --output-on-failure
 ```
 
 On the current Linux build, SDL3 was configured with X11 screensaver and X11 testing support disabled because their development packages are unavailable. SDL also reported missing ALSA and Wayland decoration development packages; the build completed with those optional capabilities unavailable. The graphics smoke test passed using SDL's offscreen OpenGL driver. Local execution skips the test only if no usable display is available; CI runs it under Xvfb with the display marked as required. Configure the project with CMake and build normally on systems where the default compiler cache is writable.
+
+## Reflection, Scripting, and Code Editor Checkpoint — 2026-12-17
+
+### Summary
+
+- Added runtime reflection with `NObject`, `NType`, `NClass`, `NProperty`, `NFunction`, `NRegistry`, reflection macros, inheritance lookup, and safe property/function access.
+- Added `ArtnaeHeaderTool` as an independent executable that invokes Clang for syntax/AST validation and emits generated reflection output separately from handwritten sources.
+- Added `BuildSystem` and `ScriptEngine` for CMake builds, captured compiler output, accurate success/failure reporting, and GCC/MSVC diagnostic parsing.
+- Added a dockable code-editor panel with file tabs, duplicate-path activation, disk loading/saving, unsaved indicators, discard handling, and Asset Browser opening.
+- Added reflection tests for registry lookup, inheritance, ordinary C++ members, property access, and function invocation.
+
+### Files and directories created or modified
+
+- Created `Engine/Artnae/Reflection/*`.
+- Created `Engine/Artnae/Editor/CodeEditorPanel.{h,cpp}`.
+- Created `Engine/Artnae/Scripting/BuildSystem.{h,cpp}` and `ScriptEngine.{h,cpp}`.
+- Created `Tools/ArtnaeHeaderTool/*`.
+- Modified public Engine/Scripting umbrellas, Editor assembly/context, Asset Browser, CMake configuration, and test registration.
+- Added `Tests/ReflectionTests.cpp`.
+
+### Verification
+
+- Full configure and parallel build succeeds.
+- CTest passes both `ArtnaeTests` and `ArtnaeGraphicsTests` (2/2).
+- The Header Tool was smoke-executed successfully against a C++ header.
+
+### Known limitations
+
+- AHT validates with Clang but does not yet emit complete per-class/property/function registration metadata.
+- Runtime reflection descriptors are explicit; generated descriptors are future work.
+- The editor is an ImGui multiline text buffer without semantic C++ highlighting, line numbers, or autocomplete.
+- Unsaved close currently uses an in-panel discard confirmation rather than a native modal.
+- Build diagnostics are parsed but the Editor does not yet select source locations from a diagnostic panel.
+- Reflection invocation is currently strongest for no-argument methods; overload and parameter metadata remain future work.
+
+## Remaining Work

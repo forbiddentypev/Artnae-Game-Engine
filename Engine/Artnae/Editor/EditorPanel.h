@@ -12,6 +12,8 @@
 
 namespace Artnae::Editor
 {
+    class CodeEditorPanel;
+
     struct PanelSize
     {
         float Width = 0.0f;
@@ -25,6 +27,7 @@ namespace Artnae::Editor
         std::filesystem::path* ProjectRoot = nullptr;
         Entity* Selection = nullptr;
         std::vector<std::string>* ConsoleMessages = nullptr;
+        CodeEditorPanel* CodeEditor = nullptr;
         RenderTargetView ViewportImage;
         RenderTargetView GameImage;
     };

@@ -4,6 +4,7 @@
 #include "AssetTreePanel.h"
 #include "ArtnaeTheme.h"
 #include "ConsolePanel.h"
+#include "CodeEditorPanel.h"
 #include "GamePanel.h"
 #include "InspectorPanel.h"
 #include "ProjectSettingsPanel.h"
@@ -67,7 +68,8 @@ namespace Artnae::Editor
         AssetsBrowserPanel m_AssetsBrowserPanel;
         ConsolePanel m_ConsolePanel;
         ProjectSettingsPanel m_ProjectSettingsPanel;
-        std::array<EditorPanel*, 8> m_Panels;
+        CodeEditorPanel m_CodeEditorPanel;
+        std::array<EditorPanel*, 9> m_Panels;
         PanelSize m_ViewportContentSize;
         PanelSize m_GameContentSize;
         float m_FramebufferScaleX = 1.0f;
