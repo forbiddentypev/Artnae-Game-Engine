@@ -120,3 +120,35 @@ On the current Linux build, SDL3 was configured with X11 screensaver and X11 tes
 - Reflection invocation is currently strongest for no-argument methods; overload and parameter metadata remain future work.
 
 ## Remaining Work
+
+## Stage 0 Checkpoint — Baseline Build and Test Run (2026-12-18)
+
+### Summary
+
+- Established a known-good baseline before implementing the Project Management and Asset System plan in `Agents/Stages.md`.
+- Configured the workspace with CMake and confirmed the existing build is up to date.
+- Ran the full test suite with the offscreen SDL driver and required graphics smoke test.
+
+### Commands and Verification
+
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+- CMake configure succeeded. SDL3 reported optional unavailable dependencies (ALSA, JACK, PipeWire, PulseAudio, sndio, fribidi, libthai, gbm, libdecor, dbus, ibus, libusb) and configured with the available dummy/offscreen/X11/Wayland paths.
+- `cmake --build build --parallel` completed with no work required (`ninja: no work to do`), confirming the baseline was already built.
+- CTest passed 2/2:
+  - `ArtnaeTests` — Passed (30.94 s)
+  - `ArtnaeGraphicsTests` — Passed (10.28 s)
+
+### Files and directories created or modified
+
+- None; Stage 0 is verification-only.
+- Recorded this checkpoint in `Docs/Progress/Progress.md`.
+
+### Known limitations
+
+- No code changes were made in Stage 0. Baseline warnings/errors were not recompiled from clean; a clean rebuild will be performed in later stages if source changes require it.
+- The optional SDL3 backend dependencies listed above remain unavailable on this system, consistent with the existing build notes.
