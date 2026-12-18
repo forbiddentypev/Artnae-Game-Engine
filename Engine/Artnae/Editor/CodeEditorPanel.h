@@ -3,6 +3,7 @@
 #include "EditorPanel.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -18,6 +19,7 @@ namespace Artnae::Editor
         std::string DiskText;
         bool Unsaved = false;
         std::string Warning;
+        std::string ExternalWarning;
         bool CloseConfirmPending = false;
         bool FocusRequested = false;
         bool NeedsInitialDock = true;
@@ -27,6 +29,8 @@ namespace Artnae::Editor
         int PendingGotoLine = 0;
         int PendingGotoColumn = 1;
         int GoToLineInput = 1;
+        std::filesystem::file_time_type ObservedWriteTime{};
+        std::uintmax_t ObservedFileSize = 0;
     };
 
     class CodeEditorPanel final : public EditorPanel
@@ -45,6 +49,14 @@ namespace Artnae::Editor
         [[nodiscard]] const std::filesystem::path& GetActivePath() const noexcept { return m_ActiveDocumentPath; }
         [[nodiscard]] bool SaveDocument(const std::filesystem::path& path, std::string* error = nullptr);
         [[nodiscard]] bool SaveActive(std::string* error = nullptr);
+        // Updates an open document's path/key after a project asset rename or move; preserves unsaved edits.
+        [[nodiscard]] bool HandlePathMoved(
+            const std::filesystem::path& oldPath,
+            const std::filesystem::path& newPath,
+            std::string* error = nullptr);
+        // Detects files rewritten, removed, or replaced on disk while open and sets ExternalWarning.
+        [[nodiscard]] bool RefreshExternalChanges();
+        [[nodiscard]] bool ReloadDocument(const std::filesystem::path& path, std::string* error = nullptr);
         [[nodiscard]] bool CloseDocument(
             const std::filesystem::path& path,
             bool forceDiscard = false,

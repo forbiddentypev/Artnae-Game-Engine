@@ -46,7 +46,20 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     REQUIRE(scene.GetRegistry().IsAlive(sceneEntity));
     Artnae::Editor::Editor editor;
     editor.SetActiveScene(&scene);
-    REQUIRE(editor.SetProjectRoot(ARTNAE_TEST_ASSET_DIR, &error));
+    const std::filesystem::path projectDir =
+        std::filesystem::temp_directory_path() / "artnae_graphics_project_tests";
+    std::error_code projectError;
+    std::filesystem::remove_all(projectDir, projectError);
+    std::filesystem::create_directories(projectDir, projectError);
+    REQUIRE(editor.CreateProject(projectDir, "Graphics Smoke Project", &error));
+    REQUIRE(editor.GetActiveProject() != nullptr);
+    REQUIRE(editor.GetAssetRegistry() != nullptr);
+    {
+        std::ofstream assetOut(projectDir / "assets/smoke.txt", std::ios::binary);
+        assetOut << "smoke";
+    }
+    REQUIRE(editor.GetAssetRegistry()->Scan(&error));
+    REQUIRE(editor.GetAssetRegistry()->Save(&error));
     REQUIRE(editor.SetPanelVisible("Viewport", false));
     REQUIRE(editor.SetPanelVisible("Viewport", true));
     REQUIRE_FALSE(editor.SetPanelVisible("Unknown Panel", true));
@@ -159,6 +172,7 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     REQUIRE(codeEditor.CloseDocument(sourcePath, true, &error));
     REQUIRE(codeEditor.GetOpenDocumentCount() == 0);
     std::filesystem::remove_all(codeTestDir, fsError);
+    std::filesystem::remove_all(projectDir, fsError);
 
     renderer.DestroyMaterial(fileMaterial);
     renderer.DestroyMaterial(sharedMaterial);

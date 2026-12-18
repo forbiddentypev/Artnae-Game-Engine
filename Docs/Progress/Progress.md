@@ -347,3 +347,55 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Import uses the default `.artnae/assets.artdb` location and `0.1.0` version; templates and custom settings UI arrive in later stages.
 - Editor/UI integration and Project Hub remain Stage 5 and Stage 6 work.
 
+## Stage 5 Checkpoint — Editor Integration (2026-12-19)
+
+### Summary
+
+- Replaced the Editor's raw `AssetCatalog`/`ProjectRoot` panel contract with `Project*` and `AssetRegistry*` in `PanelContext`.
+- `Editor` now owns a `ProjectManager` and a transient `AssetRegistry` compatibility mode:
+  - Added `CreateProject`, `OpenProject`, `ImportFolder`, `CloseProject`, and active project/registry/root accessors.
+  - Preserved `SetProjectRoot` as an in-memory, no-`.art`, no-`.artnae` transient root mode for tests and tools.
+  - Console logging now records project creation/open/import events and project/registry warnings, including missing dependencies.
+- Updated panels:
+  - **ProjectSettingsPanel**: shows real project name, version, ID, `.art` path, root, startup scene, database path/state/file presence, indexed asset count, rescan with save-when-dirty, and project/registry warnings. Removed the "not persisted" placeholder.
+  - **AssetsBrowserPanel**: lists registry records with paths, GUIDs, type/size tooltips, double-click source opening, and safe rename/move actions for saved projects; re-keys open code documents and logs warnings after moves.
+  - **AssetTreePanel**: shows registry-backed assets grouped by directory with GUIDs and filter support.
+  - **ConsolePanel**: continues to surface warnings through the existing console message flow.
+- Updated **CodeEditorPanel**:
+  - `HandlePathMoved` re-keys open documents after asset rename/move while preserving unsaved edits.
+  - `RefreshExternalChanges` detects externally rewritten, removed, or replaced open files and shows an external-change warning with a "Reload from disk" action.
+  - `ReloadDocument` refreshes text and clears the warning.
+- Added the Scripting build guard: `ScriptEngine::BuildCurrentProject` now fails clearly when the active project root has no `CMakeLists.txt` instead of walking up and building the Artnae workspace.
+- Added `ProjectManager.h` to the `Project.h` umbrella so Editor consumes the Project system through its umbrella header.
+
+### Files and directories created or modified
+
+- Modified `Engine/Artnae/Editor/EditorPanel.h`, `Editor.h`, `Editor.cpp`.
+- Modified `Engine/Artnae/Editor/ProjectSettingsPanel.cpp`.
+- Modified `Engine/Artnae/Editor/AssetsBrowserPanel.h`, `AssetsBrowserPanel.cpp`.
+- Modified `Engine/Artnae/Editor/AssetTreePanel.cpp`.
+- Modified `Engine/Artnae/Editor/CodeEditorPanel.h`, `CodeEditorPanel.cpp`.
+- Modified `Engine/Artnae/Project/Project.h` (umbrella now exports `ProjectManager`).
+- Modified `Engine/Artnae/Scripting/ScriptEngine.cpp` (build guard).
+- Created `Tests/EditorTests.cpp`; registered `ArtnaeEditorTests` in `Tests/CMakeLists.txt`.
+- Updated `Tests/GraphicsTests.cpp` to use the Editor project creation flow while keeping render and code-editor smoke coverage.
+
+### Verification
+
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+- Configure and parallel build succeeded.
+- Added 4 Editor-level test cases (72 assertions) covering transient root mode, create/open/import and dependency warning logging, code-editor document re-keying/external rewrite warnings/reload, and the Scripting build guard.
+- Full CTest passed 3/3 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`).
+
+### Known limitations
+
+- External file changes are detected on refresh/frame checks rather than through a background file watcher.
+- Panel rename/move actions are disabled in transient project-root mode to avoid writing `.artnae` metadata without a project.
+- Project Hub UI, native file/folder dialogs, Project menu, and Sandbox `.art` CLI startup remain Stage 6 work.
+- Editor panels still use ImGui rendering; headless tests cover Editor/Project/CodeEditor logic without constructing an ImGui frame.
+

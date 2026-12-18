@@ -149,6 +149,14 @@ namespace Artnae::Scripting
 
     BuildResult ScriptEngine::BuildCurrentProject()
     {
+        std::error_code error;
+        const std::filesystem::path cmakeFile = m_ProjectDirectory / "CMakeLists.txt";
+        if (m_ProjectDirectory.empty() || !std::filesystem::is_regular_file(cmakeFile, error))
+        {
+            return {false, "Cannot build current project: no CMakeLists.txt found at " +
+                cmakeFile.string() + ".", {}};
+        }
+
         BuildResult reflectionResult = GenerateProjectReflection(m_ProjectDirectory);
         if (!reflectionResult.Success)
             return reflectionResult;

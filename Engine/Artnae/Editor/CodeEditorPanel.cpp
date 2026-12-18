@@ -61,6 +61,25 @@ namespace Artnae::Editor
             return true;
         }
 
+        bool ReadFileStamp(
+            const std::filesystem::path& path,
+            std::filesystem::file_time_type& outWriteTime,
+            std::uintmax_t& outSize)
+        {
+            std::error_code fsError;
+            if (!std::filesystem::is_regular_file(path, fsError) || fsError)
+                return false;
+            const auto writeTime = std::filesystem::last_write_time(path, fsError);
+            if (fsError)
+                return false;
+            const auto size = std::filesystem::file_size(path, fsError);
+            if (fsError)
+                return false;
+            outWriteTime = writeTime;
+            outSize = size;
+            return true;
+        }
+
         bool IsSourceExtension(const std::filesystem::path& path)
         {
             std::string extension = path.extension().string();
@@ -482,6 +501,7 @@ namespace Artnae::Editor
         document.Unsaved = false;
         document.FocusRequested = true;
         document.NeedsInitialDock = true;
+        ReadFileStamp(document.Path, document.ObservedWriteTime, document.ObservedFileSize);
         SyncBufferFromText(document);
 
         m_Documents.emplace(key, std::move(document));
@@ -542,7 +562,9 @@ namespace Artnae::Editor
         it->second.DiskText = it->second.Text;
         it->second.Unsaved = false;
         it->second.Warning.clear();
+        it->second.ExternalWarning.clear();
         it->second.CloseConfirmPending = false;
+        ReadFileStamp(it->second.Path, it->second.ObservedWriteTime, it->second.ObservedFileSize);
         return true;
     }
 
@@ -556,6 +578,128 @@ namespace Artnae::Editor
             return false;
         }
         return SaveDocument(it->second.Path, error);
+    }
+
+    bool CodeEditorPanel::HandlePathMoved(
+        const std::filesystem::path& oldPath,
+        const std::filesystem::path& newPath,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        const std::string oldKey = NormalizeKey(oldPath);
+        const std::string newKey = NormalizeKey(newPath);
+        if (oldKey == newKey)
+        {
+            if (auto it = m_Documents.find(oldKey); it != m_Documents.end())
+            {
+                const std::filesystem::path normalizedNew =
+                    std::filesystem::absolute(newPath).lexically_normal();
+                it->second.Path = normalizedNew;
+                m_ActiveDocumentPath = it->second.Path;
+            }
+            return true;
+        }
+
+        auto it = m_Documents.find(oldKey);
+        if (it == m_Documents.end())
+            return true;
+        if (m_Documents.contains(newKey))
+        {
+            if (error)
+                *error = "A source document is already open at the destination path: " + newPath.string();
+            return false;
+        }
+
+        auto node = m_Documents.extract(it);
+        node.key() = newKey;
+        node.mapped().Path = std::filesystem::absolute(newPath).lexically_normal();
+        ReadFileStamp(node.mapped().Path, node.mapped().ObservedWriteTime, node.mapped().ObservedFileSize);
+        auto inserted = m_Documents.insert(std::move(node));
+        if (oldKey == m_ActiveKey)
+        {
+            m_ActiveKey = newKey;
+            m_ActiveDocumentPath = inserted.position->second.Path;
+        }
+        return true;
+    }
+
+    bool CodeEditorPanel::RefreshExternalChanges()
+    {
+        bool anyChanged = false;
+        for (auto& [key, document] : m_Documents)
+        {
+            (void)key;
+            std::error_code fsError;
+            if (!std::filesystem::is_regular_file(document.Path, fsError) || fsError)
+            {
+                const std::string warning = "Source file no longer exists on disk: " + document.Path.string();
+                if (document.ExternalWarning != warning)
+                {
+                    document.ExternalWarning = warning;
+                    anyChanged = true;
+                }
+                continue;
+            }
+
+            std::filesystem::file_time_type writeTime{};
+            std::uintmax_t fileSize = 0;
+            if (!ReadFileStamp(document.Path, writeTime, fileSize))
+                continue;
+            if (writeTime == document.ObservedWriteTime && fileSize == document.ObservedFileSize)
+                continue;
+
+            document.ObservedWriteTime = writeTime;
+            document.ObservedFileSize = fileSize;
+            std::string diskText;
+            std::string readError;
+            if (!ReadText(document.Path, diskText, &readError))
+            {
+                document.ExternalWarning = "Could not read source file from disk: " + readError;
+                anyChanged = true;
+                continue;
+            }
+
+            if (diskText != document.DiskText)
+            {
+                document.ExternalWarning = document.Unsaved
+                    ? "Source file was rewritten on disk while unsaved changes are open."
+                    : "Source file was changed externally on disk. Reload from disk or save to overwrite.";
+                anyChanged = true;
+            }
+            else if (!document.ExternalWarning.empty())
+            {
+                document.ExternalWarning.clear();
+                anyChanged = true;
+            }
+        }
+        return anyChanged;
+    }
+
+    bool CodeEditorPanel::ReloadDocument(const std::filesystem::path& path, std::string* error)
+    {
+        if (error)
+            error->clear();
+        const std::string key = NormalizeKey(path);
+        auto it = m_Documents.find(key);
+        if (it == m_Documents.end())
+        {
+            if (error)
+                *error = "Source document is not open.";
+            return false;
+        }
+        std::string text;
+        if (!ReadText(it->second.Path, text, error))
+            return false;
+        it->second.DiskText = text;
+        it->second.Text = std::move(text);
+        SyncBufferFromText(it->second);
+        it->second.Unsaved = false;
+        it->second.Warning.clear();
+        it->second.ExternalWarning.clear();
+        it->second.CloseConfirmPending = false;
+        ReadFileStamp(it->second.Path, it->second.ObservedWriteTime, it->second.ObservedFileSize);
+        return true;
     }
 
     bool CodeEditorPanel::CloseDocument(
@@ -769,6 +913,17 @@ namespace Artnae::Editor
                 SyncBufferFromText(document);
                 document.Unsaved = false;
                 document.Warning.clear();
+            }
+        }
+
+        if (!document.ExternalWarning.empty())
+        {
+            ImGui::TextColored(ImVec4(0.95f, 0.65f, 0.3f, 1.0f), "%s", document.ExternalWarning.c_str());
+            if (ImGui::SmallButton("Reload from disk"))
+            {
+                std::string error;
+                if (!ReloadDocument(document.Path, &error) && context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back(error);
             }
         }
 
@@ -1009,6 +1164,8 @@ namespace Artnae::Editor
     {
         if (!IsOpen())
             return;
+
+        RefreshExternalChanges();
 
         if (m_Documents.empty())
         {

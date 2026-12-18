@@ -2,11 +2,11 @@
 
 #include <Assets/Assets.h>
 #include <ECS/ECS.h>
+#include <Project/Project.h>
 #include <Renderer/Renderer.h>
 #include <Scene/Scene.h>
 #include <Scripting/Scripting.h>
 
-#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -23,8 +23,8 @@ namespace Artnae::Editor
     struct PanelContext
     {
         Scene* ActiveScene = nullptr;
-        AssetCatalog* Assets = nullptr;
-        std::filesystem::path* ProjectRoot = nullptr;
+        Project* ActiveProject = nullptr;
+        AssetRegistry* Assets = nullptr;
         Entity* Selection = nullptr;
         std::vector<std::string>* ConsoleMessages = nullptr;
         const std::vector<Scripting::BuildDiagnostic>* BuildDiagnostics = nullptr;

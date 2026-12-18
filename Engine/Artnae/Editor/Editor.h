@@ -11,6 +11,7 @@
 #include "SceneHierarchyPanel.h"
 #include "ViewportPanel.h"
 
+#include <Project/Project.h>
 #include <UI/UI.h>
 #include <Scripting/Scripting.h>
 
@@ -32,7 +33,27 @@ namespace Artnae::Editor
         Editor();
 
         void SetActiveScene(Scene* scene) noexcept;
+        // Transient no-.art asset root mode for tests and tools.
         [[nodiscard]] bool SetProjectRoot(const std::filesystem::path& root, std::string* error = nullptr);
+        [[nodiscard]] bool CreateProject(
+            const std::filesystem::path& location,
+            std::string_view projectName,
+            std::string* error = nullptr);
+        [[nodiscard]] bool OpenProject(
+            const std::filesystem::path& projectFile,
+            std::string* error = nullptr);
+        [[nodiscard]] bool ImportFolder(
+            const std::filesystem::path& folder,
+            std::string_view projectName = {},
+            std::string* error = nullptr);
+        void CloseProject();
+        [[nodiscard]] bool HasActiveProject() const noexcept;
+        [[nodiscard]] bool IsTransientProjectRoot() const noexcept;
+        [[nodiscard]] Project* GetActiveProject() noexcept;
+        [[nodiscard]] const Project* GetActiveProject() const noexcept;
+        [[nodiscard]] AssetRegistry* GetAssetRegistry() noexcept;
+        [[nodiscard]] const AssetRegistry* GetAssetRegistry() const noexcept;
+        [[nodiscard]] std::filesystem::path GetProjectRoot() const;
         [[nodiscard]] bool SetLayoutFile(const std::filesystem::path& path, std::string* error = nullptr);
         [[nodiscard]] static std::filesystem::path GetDefaultLayoutFilePath();
         void AddConsoleMessage(std::string message);
@@ -43,7 +64,10 @@ namespace Artnae::Editor
             RenderTargetView gameImage = {});
 
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
-        [[nodiscard]] const AssetCatalog& GetAssetCatalog() const noexcept { return m_Assets; }
+        [[nodiscard]] const std::vector<std::string>& GetConsoleMessages() const noexcept
+        {
+            return m_ConsoleMessages;
+        }
         [[nodiscard]] CodeEditorPanel& GetCodeEditorPanel() noexcept { return m_CodeEditorPanel; }
         [[nodiscard]] const std::vector<Scripting::BuildDiagnostic>& GetBuildDiagnostics() const noexcept
         {
@@ -61,13 +85,14 @@ namespace Artnae::Editor
         void PollBuildCompletion();
         void BuildDockLayout(bool reset);
         [[nodiscard]] std::pair<int, int> ToPixelSize(PanelSize size) const noexcept;
+        void LogProjectWarnings(const Project& project);
 
         Scene* m_ActiveScene = nullptr;
         Entity m_Selection;
-        std::filesystem::path m_ProjectRoot;
         std::filesystem::path m_LayoutFile;
         std::string m_LayoutFileUtf8;
-        AssetCatalog m_Assets;
+        ProjectManager m_ProjectManager;
+        AssetRegistry m_TransientRegistry;
         std::vector<std::string> m_ConsoleMessages;
         std::vector<Scripting::BuildDiagnostic> m_BuildDiagnostics;
         std::future<Scripting::BuildResult> m_ActiveBuild;

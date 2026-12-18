@@ -43,3 +43,5 @@ namespace Artnae
         std::vector<std::string> m_Warnings;
     };
 }
+
+#include "ProjectManager.h"

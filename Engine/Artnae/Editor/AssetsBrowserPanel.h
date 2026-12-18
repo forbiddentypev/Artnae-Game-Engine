@@ -12,5 +12,9 @@ namespace Artnae::Editor
 
     private:
         char m_Filter[128]{};
+        AssetId m_SelectedAsset;
+        AssetId m_BufferAsset;
+        char m_RenameBuffer[256]{};
+        char m_MoveBuffer[256]{};
     };
 }

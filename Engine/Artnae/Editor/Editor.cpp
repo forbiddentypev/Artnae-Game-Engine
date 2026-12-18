@@ -48,22 +48,148 @@ namespace Artnae::Editor
 
     bool Editor::SetProjectRoot(const std::filesystem::path& root, std::string* error)
     {
+        if (error)
+            error->clear();
         if (root.empty())
         {
-            m_ProjectRoot.clear();
-            m_Assets.Clear();
-            if (error)
-                error->clear();
+            m_ProjectManager.CloseProject();
+            m_TransientRegistry.Clear();
             return true;
         }
 
-        AssetCatalog replacement;
-        if (!replacement.Scan(root, error))
+        AssetRegistry replacement;
+        std::string scanError;
+        if (!replacement.Initialize(root, ".artnae/assets.artdb", &scanError) ||
+            !replacement.Scan(&scanError))
+        {
+            if (error)
+                *error = scanError;
             return false;
-        m_ProjectRoot = replacement.GetRoot();
-        m_Assets = std::move(replacement);
-        AddConsoleMessage("Project asset root loaded: " + m_ProjectRoot.string());
+        }
+        m_ProjectManager.CloseProject();
+        m_TransientRegistry = std::move(replacement);
+        AddConsoleMessage("Transient project asset root loaded: " + m_TransientRegistry.GetRoot().string());
+        for (const std::string& warning : m_TransientRegistry.GetWarnings())
+            AddConsoleMessage(warning);
         return true;
+    }
+
+    void Editor::LogProjectWarnings(const Project& project)
+    {
+        for (const std::string& warning : project.GetWarnings())
+            AddConsoleMessage(warning);
+    }
+
+    bool Editor::CreateProject(
+        const std::filesystem::path& location,
+        std::string_view projectName,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        std::string message;
+        if (!m_ProjectManager.CreateProject(location, projectName, &message))
+        {
+            if (error)
+                *error = message;
+            return false;
+        }
+        m_TransientRegistry.Clear();
+        const Project* project = m_ProjectManager.GetActiveProject();
+        AddConsoleMessage("Created project: " + project->GetSettings().Name + " (" +
+            project->GetProjectFilePath().string() + ")");
+        LogProjectWarnings(*project);
+        return true;
+    }
+
+    bool Editor::OpenProject(const std::filesystem::path& projectFile, std::string* error)
+    {
+        if (error)
+            error->clear();
+        std::string message;
+        if (!m_ProjectManager.OpenProject(projectFile, &message))
+        {
+            if (error)
+                *error = message;
+            return false;
+        }
+        m_TransientRegistry.Clear();
+        const Project* project = m_ProjectManager.GetActiveProject();
+        AddConsoleMessage("Opened project: " + project->GetSettings().Name + " (" +
+            project->GetProjectFilePath().string() + ")");
+        LogProjectWarnings(*project);
+        return true;
+    }
+
+    bool Editor::ImportFolder(
+        const std::filesystem::path& folder,
+        std::string_view projectName,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        std::string message;
+        if (!m_ProjectManager.ImportFolder(folder, projectName, &message))
+        {
+            if (error)
+                *error = message;
+            return false;
+        }
+        m_TransientRegistry.Clear();
+        const Project* project = m_ProjectManager.GetActiveProject();
+        AddConsoleMessage("Imported project folder: " + project->GetRoot().string() + " as " +
+            project->GetSettings().Name);
+        LogProjectWarnings(*project);
+        return true;
+    }
+
+    void Editor::CloseProject()
+    {
+        const bool hadProject = HasActiveProject() || IsTransientProjectRoot();
+        m_ProjectManager.CloseProject();
+        m_TransientRegistry.Clear();
+        if (hadProject)
+            AddConsoleMessage("Closed project.");
+    }
+
+    bool Editor::HasActiveProject() const noexcept
+    {
+        return m_ProjectManager.HasActiveProject();
+    }
+
+    bool Editor::IsTransientProjectRoot() const noexcept
+    {
+        return m_TransientRegistry.IsInitialized();
+    }
+
+    Project* Editor::GetActiveProject() noexcept
+    {
+        return m_ProjectManager.GetActiveProject();
+    }
+
+    const Project* Editor::GetActiveProject() const noexcept
+    {
+        return m_ProjectManager.GetActiveProject();
+    }
+
+    AssetRegistry* Editor::GetAssetRegistry() noexcept
+    {
+        if (Project* project = m_ProjectManager.GetActiveProject())
+            return &project->GetAssetRegistry();
+        return m_TransientRegistry.IsInitialized() ? &m_TransientRegistry : nullptr;
+    }
+
+    const AssetRegistry* Editor::GetAssetRegistry() const noexcept
+    {
+        if (const Project* project = m_ProjectManager.GetActiveProject())
+            return &project->GetAssetRegistry();
+        return m_TransientRegistry.IsInitialized() ? &m_TransientRegistry : nullptr;
+    }
+
+    std::filesystem::path Editor::GetProjectRoot() const
+    {
+        const AssetRegistry* registry = GetAssetRegistry();
+        return registry ? registry->GetRoot() : std::filesystem::path{};
     }
 
     std::filesystem::path Editor::GetDefaultLayoutFilePath()
@@ -148,12 +274,13 @@ namespace Artnae::Editor
 
     void Editor::TriggerProjectBuild()
     {
-        if (m_ProjectRoot.empty() || m_BuildInProgress)
+        const std::filesystem::path root = GetProjectRoot();
+        if (root.empty() || m_BuildInProgress)
             return;
 
         m_BuildDiagnostics.clear();
         AddConsoleMessage("Starting project build...");
-        Scripting::ScriptEngine engine(m_ProjectRoot);
+        Scripting::ScriptEngine engine(root);
         m_ActiveBuild = engine.BuildCurrentProjectAsync();
         m_BuildInProgress = true;
     }
@@ -207,8 +334,8 @@ namespace Artnae::Editor
             return;
         PanelContext context{
             .ActiveScene = m_ActiveScene,
-            .Assets = &m_Assets,
-            .ProjectRoot = &m_ProjectRoot,
+            .ActiveProject = GetActiveProject(),
+            .Assets = GetAssetRegistry(),
             .Selection = &m_Selection,
             .ConsoleMessages = &m_ConsoleMessages,
             .BuildDiagnostics = &m_BuildDiagnostics,
@@ -311,14 +438,15 @@ namespace Artnae::Editor
             }
             if (ImGui::BeginMenu("Build"))
             {
+                const std::filesystem::path projectRoot = GetProjectRoot();
                 const char* buildLabel = m_BuildInProgress ? "Building Project..." : "Build Current Project";
-                if (ImGui::MenuItem(buildLabel, nullptr, false, !m_ProjectRoot.empty() && !m_BuildInProgress))
+                if (ImGui::MenuItem(buildLabel, nullptr, false, !projectRoot.empty() && !m_BuildInProgress))
                     TriggerProjectBuild();
 
-                if (ImGui::MenuItem("Generate Reflection Metadata", nullptr, false, !m_ProjectRoot.empty() && !m_BuildInProgress))
+                if (ImGui::MenuItem("Generate Reflection Metadata", nullptr, false, !projectRoot.empty() && !m_BuildInProgress))
                 {
-                    Scripting::ScriptEngine engine(m_ProjectRoot);
-                    const auto result = engine.GenerateProjectReflection(m_ProjectRoot);
+                    Scripting::ScriptEngine engine(projectRoot);
+                    const auto result = engine.GenerateProjectReflection(projectRoot);
                     m_BuildDiagnostics = result.Diagnostics;
                     AddConsoleMessage(result.Success
                         ? "Reflection metadata generation succeeded."
