@@ -95,6 +95,9 @@ namespace Artnae
         std::vector<AssetId> Dependencies;
     };
 
+    // Classifies common asset extensions case-insensitively. Unknown extensions map to AssetType::Unknown.
+    [[nodiscard]] AssetType ClassifyAssetType(const std::filesystem::path& path);
+
     // Rejects absolute paths, drive/root names, traversal (".."), empty paths, and line-breaking characters.
     [[nodiscard]] bool ValidateAssetRelativePath(
         const std::filesystem::path& relativePath,

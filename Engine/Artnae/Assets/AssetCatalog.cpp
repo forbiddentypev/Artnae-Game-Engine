@@ -2,47 +2,61 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 #include <system_error>
 
 namespace Artnae
 {
     namespace
     {
-        std::string LowercaseExtension(const std::filesystem::path& path)
-        {
-            std::string extension = path.extension().string();
-            std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char character) {
-                return static_cast<char>(std::tolower(character));
-            });
-            return extension;
-        }
-
-        AssetType Classify(const std::filesystem::path& path)
-        {
-            const std::string extension = LowercaseExtension(path);
-            if (extension == ".scene") return AssetType::Scene;
-            if (extension == ".vert" || extension == ".frag" || extension == ".glsl") return AssetType::Shader;
-            if (extension == ".artmat") return AssetType::Material;
-            if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
-                extension == ".bmp" || extension == ".tga" || extension == ".ppm") return AssetType::Texture;
-            if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" || extension == ".glb")
-                return AssetType::Model;
-            if (extension == ".wav" || extension == ".ogg" || extension == ".mp3") return AssetType::Audio;
-            if (extension == ".ttf" || extension == ".otf") return AssetType::Font;
-            if (extension == ".cpp" || extension == ".cxx" || extension == ".cc" ||
-                extension == ".c" || extension == ".h" || extension == ".hpp" ||
-                extension == ".hh" || extension == ".inl") return AssetType::Script;
-            return AssetType::Unknown;
-        }
-
         std::string PathKey(const std::filesystem::path& path)
         {
             return path.generic_string();
+        }
+
+        bool EqualsIgnoreCase(std::string_view left, std::string_view right) noexcept
+        {
+            if (left.size() != right.size())
+                return false;
+            for (std::size_t index = 0; index < left.size(); ++index)
+            {
+                const auto leftCharacter = static_cast<unsigned char>(left[index]);
+                const auto rightCharacter = static_cast<unsigned char>(right[index]);
+                if (std::tolower(leftCharacter) != std::tolower(rightCharacter))
+                    return false;
+            }
+            return true;
+        }
+
+        bool IsHiddenName(std::string_view name) noexcept
+        {
+            return !name.empty() && name.front() == '.';
+        }
+
+        bool IsIgnoredDirectory(std::string_view name, const AssetIgnoreRules& rules) noexcept
+        {
+            for (const std::string& ignored : rules.IgnoredDirectoryNames)
+            {
+                if (EqualsIgnoreCase(name, ignored))
+                    return true;
+            }
+            return false;
         }
     }
 
     bool AssetCatalog::Scan(const std::filesystem::path& root, std::string* error)
     {
+        return Scan(root, m_IgnoreRules, error);
+    }
+
+    bool AssetCatalog::Scan(
+        const std::filesystem::path& root,
+        const AssetIgnoreRules& ignoreRules,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+
         std::error_code filesystemError;
         const auto canonicalRoot = std::filesystem::canonical(root, filesystemError);
         if (filesystemError || !std::filesystem::is_directory(canonicalRoot, filesystemError) || filesystemError)
@@ -80,7 +94,24 @@ namespace Artnae
                     *error = "Could not inspect asset: " + entryPath.string();
                 return false;
             }
-            if (std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status))
+            if (std::filesystem::is_symlink(status))
+                continue;
+
+            const bool isDirectory = std::filesystem::is_directory(status);
+            const std::string name = entryPath.filename().string();
+            if (ignoreRules.IgnoreHiddenEntries && IsHiddenName(name))
+            {
+                if (isDirectory)
+                    iterator.disable_recursion_pending();
+                continue;
+            }
+            if (isDirectory)
+            {
+                if (IsIgnoredDirectory(name, ignoreRules))
+                    iterator.disable_recursion_pending();
+                continue;
+            }
+            if (!std::filesystem::is_regular_file(status))
                 continue;
 
             const auto size = std::filesystem::file_size(entryPath, filesystemError);
@@ -92,7 +123,7 @@ namespace Artnae
             }
             scannedAssets.push_back(AssetInfo{
                 .RelativePath = entryPath.lexically_relative(canonicalRoot),
-                .Type = Classify(entryPath),
+                .Type = ClassifyAssetType(entryPath),
                 .Size = size
             });
         }
@@ -108,6 +139,7 @@ namespace Artnae
         });
         m_Root = canonicalRoot;
         m_Assets = std::move(scannedAssets);
+        m_IgnoreRules = ignoreRules;
         if (error)
             error->clear();
         return true;

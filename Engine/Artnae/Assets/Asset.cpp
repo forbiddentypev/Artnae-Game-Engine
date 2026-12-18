@@ -134,6 +134,27 @@ namespace Artnae
         return static_cast<std::size_t>(hash);
     }
 
+    AssetType ClassifyAssetType(const std::filesystem::path& path)
+    {
+        std::string extension = path.extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char character) {
+            return static_cast<char>(std::tolower(character));
+        });
+        if (extension == ".scene") return AssetType::Scene;
+        if (extension == ".vert" || extension == ".frag" || extension == ".glsl") return AssetType::Shader;
+        if (extension == ".artmat") return AssetType::Material;
+        if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
+            extension == ".bmp" || extension == ".tga" || extension == ".ppm") return AssetType::Texture;
+        if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" || extension == ".glb")
+            return AssetType::Model;
+        if (extension == ".wav" || extension == ".ogg" || extension == ".mp3") return AssetType::Audio;
+        if (extension == ".ttf" || extension == ".otf") return AssetType::Font;
+        if (extension == ".cpp" || extension == ".cxx" || extension == ".cc" ||
+            extension == ".c" || extension == ".h" || extension == ".hpp" ||
+            extension == ".hh" || extension == ".inl") return AssetType::Script;
+        return AssetType::Unknown;
+    }
+
     bool ValidateAssetRelativePath(const std::filesystem::path& relativePath, std::string* error)
     {
         if (error)

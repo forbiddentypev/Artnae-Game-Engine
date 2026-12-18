@@ -200,3 +200,60 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Corrupt-file backup is a copy; the original corrupt file remains in place until a rebuild scan saves over it.
 - Path comparison is lexical/case-sensitive in v1; case-insensitive Windows matching remains future work.
 
+## Stage 2 Checkpoint — Asset Registry, Importers, and Safe File Operations (2026-12-18)
+
+### Summary
+
+- Kept `AssetCatalog` as the raw file scanner and added configurable ignore rules:
+  - Default ignored directory names (case-insensitive): `.artnae`, `.git`, `.svn`, `.hg`, `build`, `bin`, `obj`.
+  - Hidden entries (names starting with `.`) ignored by default; both defaults can be overridden with `AssetIgnoreRules`.
+  - Symlinks skipped; results normalized and deterministically sorted.
+  - Shared `ClassifyAssetType` extension classification with common scene/shader/material/texture/model/audio/font/script extensions.
+- Added `AssetRegistry` as a live project-scoped index over `AssetCatalog`, `AssetDatabase`, and `AssetImporter`:
+  - `Initialize` (empty database) and `Load` (load existing or start empty when missing, preserve prior state on malformed/unsupported database).
+  - `Scan` reconciles files with stored records transactionally:
+    - Existing paths keep their GUID; stored content hashes are reused when size and last-write marker are unchanged.
+    - External moves are recovered only for an unambiguous one-to-one match on `(size, content hash)`; ambiguous or content-changed moves get new GUIDs.
+    - Deleted files drop out of the database; new files receive fresh GUIDs in deterministic order.
+    - Imports all assets, stores material dependency paths as GUID edges, reports missing dependencies and self-reference warnings.
+    - On any catalog/import/hash/database failure, the previous records, warnings, and dirty flag stay untouched.
+  - `Save` persists the database and clears the dirty flag on success.
+  - `GetDependents` provides reverse dependency lookups.
+- Added `AssetImporter`:
+  - Extracts `.artmat` `vertex`, `fragment`, and optional `texture` references, resolving them relative to the material file and rejecting traversal/absolute paths.
+  - Validates required vertex/fragment keys, duplicate keys, unknown keys, malformed `tint` values, empty values, and IO failures.
+  - Other asset types currently produce no extracted dependencies.
+- Added safe `MoveAsset` / `RenameAsset`:
+  - Rejects traversal, absolute paths, multi-component rename names, database path collisions, and existing target files without overwriting.
+  - Preserves GUID and dependency edges, updates path/type/write marker, creates destination directories, warns about dependents and cross-directory material moves, and saves the updated database.
+  - Rolls the filesystem move back if updating/saving the database fails.
+
+### Files and directories created or modified
+
+- Created `Engine/Artnae/Assets/AssetImporter.h`, `AssetImporter.cpp`.
+- Created `Engine/Artnae/Assets/AssetRegistry.h`, `AssetRegistry.cpp`.
+- Modified `Engine/Artnae/Assets/Asset.h`, `Asset.cpp` (shared type classification).
+- Modified `Engine/Artnae/Assets/AssetCatalog.h`, `AssetCatalog.cpp` (ignore rules, APIs).
+- Modified `Engine/Artnae/Assets/Assets.h` umbrella to expose importer and registry.
+- Modified `Engine/CMakeLists.txt` to compile the new Asset sources.
+- Created `Tests/AssetRegistryTests.cpp`; registered it in `Tests/CMakeLists.txt`.
+
+### Verification
+
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+- Configure and parallel build succeeded.
+- New tests cover empty-root scans, deterministic ordering, ignore rules, stable GUIDs, hash reuse across rescans, deletion, unique external move recovery, ambiguous move rejection, material dependency extraction/errors, GUID dependency edges, reverse lookups, missing-dependency warnings, safe rename/move validation, rollback on save failure, and transactional failed rescans.
+- CTest passed 2/2 (`ArtnaeTests`, `ArtnaeGraphicsTests`).
+
+### Known limitations
+
+- Dependency extraction is implemented for `.artmat` materials only; scene/model/audio metadata importers remain minimal.
+- Cross-directory material moves do not rewrite `.artmat` relative paths; a warning is emitted and the next scan revalidates dependencies.
+- `.artmat` parsing rejects unknown keys, matching the current Renderer material format; additions such as normal maps will need importer updates.
+- Path comparison remains lexical/case-sensitive in v1.
+

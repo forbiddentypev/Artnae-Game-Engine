@@ -1,6 +1,7 @@
 add_executable(ArtnaeTests
     AssetCatalogTests.cpp
     AssetDatabaseTests.cpp
+    AssetRegistryTests.cpp
     CoreTests.cpp
     ECSTests.cpp
     MathTests.cpp

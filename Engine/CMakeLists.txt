@@ -8,6 +8,8 @@ set(ARTNAE_SOURCES
     Artnae/Assets/AssetCatalog.cpp
     Artnae/Assets/AssetDatabase.cpp
     Artnae/Assets/AssetHash.cpp
+    Artnae/Assets/AssetImporter.cpp
+    Artnae/Assets/AssetRegistry.cpp
 # Core
     Artnae/Core/Application/Application.cpp
     Artnae/Core/Events/Event.cpp

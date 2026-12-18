@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Artnae
@@ -17,12 +18,37 @@ namespace Artnae
         std::uintmax_t Size = 0;
     };
 
+    struct AssetIgnoreRules
+    {
+        // Directory names compared case-insensitively at any depth below the scan root.
+        std::vector<std::string> IgnoredDirectoryNames{
+            ".artnae",
+            ".git",
+            ".svn",
+            ".hg",
+            "build",
+            "bin",
+            "obj"
+        };
+        bool IgnoreHiddenEntries = true;
+    };
+
     // A read-only index of files below a project asset root. Returned paths are relative to that root.
     class AssetCatalog
     {
     public:
+        AssetCatalog() = default;
+        explicit AssetCatalog(AssetIgnoreRules ignoreRules) : m_IgnoreRules(std::move(ignoreRules)) {}
+
         [[nodiscard]] bool Scan(const std::filesystem::path& root, std::string* error = nullptr);
+        [[nodiscard]] bool Scan(
+            const std::filesystem::path& root,
+            const AssetIgnoreRules& ignoreRules,
+            std::string* error = nullptr);
         void Clear() noexcept;
+
+        void SetIgnoreRules(AssetIgnoreRules ignoreRules) noexcept { m_IgnoreRules = std::move(ignoreRules); }
+        [[nodiscard]] const AssetIgnoreRules& GetIgnoreRules() const noexcept { return m_IgnoreRules; }
 
         [[nodiscard]] const std::filesystem::path& GetRoot() const noexcept { return m_Root; }
         [[nodiscard]] std::span<const AssetInfo> GetAssets() const noexcept { return m_Assets; }
@@ -31,5 +57,6 @@ namespace Artnae
     private:
         std::filesystem::path m_Root;
         std::vector<AssetInfo> m_Assets;
+        AssetIgnoreRules m_IgnoreRules{};
     };
 }
