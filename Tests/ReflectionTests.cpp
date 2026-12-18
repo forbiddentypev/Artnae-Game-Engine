@@ -127,7 +127,6 @@ TEST_CASE("ArtnaeHeaderTool generated reflection registers classes, structs, enu
 TEST_CASE("Reflection registry registers, looks up, and instantiates types with inheritance")
 {
     auto& registry = Artnae::Reflection::NRegistry::Get();
-    registry.ClearForTests();
 
     auto* baseDescriptor = registry.RegisterClass<TestBase>("TestBase");
     baseDescriptor->AddProperty(Artnae::Reflection::NProperty::FromMember("BaseId", &TestBase::BaseId));
@@ -164,7 +163,6 @@ TEST_CASE("NProperty and NFunction provide safe dynamic access and parameter val
 {
     TestObject object;
     auto& registry = Artnae::Reflection::NRegistry::Get();
-    registry.ClearForTests();
 
     auto* classDescriptor = registry.RegisterClass<TestObject>("TestObject");
     classDescriptor->AddProperty(Artnae::Reflection::NProperty::FromMember("Level", &TestObject::Level));

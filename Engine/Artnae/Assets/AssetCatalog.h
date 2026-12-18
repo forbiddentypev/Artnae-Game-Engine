@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Asset.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <span>
@@ -8,19 +10,6 @@
 
 namespace Artnae
 {
-    enum class AssetType
-    {
-        Unknown,
-        Scene,
-        Shader,
-        Material,
-        Texture,
-        Model,
-        Audio,
-        Font,
-        Script
-    };
-
     struct AssetInfo
     {
         std::filesystem::path RelativePath;

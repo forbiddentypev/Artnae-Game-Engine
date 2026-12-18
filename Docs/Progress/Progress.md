@@ -152,3 +152,51 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 - No code changes were made in Stage 0. Baseline warnings/errors were not recompiled from clean; a clean rebuild will be performed in later stages if source changes require it.
 - The optional SDL3 backend dependencies listed above remain unavailable on this system, consistent with the existing build notes.
+
+## Stage 1 Checkpoint — Asset Identity and Persistent Database (2026-12-18)
+
+### Summary
+
+- Moved `AssetType` into a shared public `Assets/Asset.h` header (with string parsing/formatting helpers); `AssetCatalog` now consumes it and existing behavior/tests remain unchanged.
+- Added `AssetId` as a 128-bit UUID with generation, strict parsing, canonical formatting, validity checks, ordering, and hash support.
+- Added FNV-1a 64-bit content hashing (`ContentHasher`, `HashBytes`, `HashFile`, hash format/parse helpers) for move detection. Documented as non-cryptographic.
+- Added `AssetRecord` metadata model: ID, relative path, type, size, content hash, last-write marker, dependency GUIDs.
+- Added relative-path validation/normalization rejecting empty paths, absolute/rooted paths, `..` traversal, and line-breaking characters.
+- Added `AssetDatabase` persistent `.artdb` format (`artnae_assets 1`):
+  - `asset <guid> <type> <size> <hash> <last-write-marker> <path>`
+  - `dep <guid> <dependency-guid>`
+  - Deterministic save ordering by relative path, strict load validation, duplicate ID/path/edge rejection, dependency validation, add/set dependency APIs.
+  - Atomic save through `<file>.tmp` with existing file copied to `<file>.bak` before replacement.
+  - Failed loads preserve previous in-memory state; missing files and unsupported versions are rejected without backup; malformed/corrupt files are copied to a unique `<file>.corrupt[.N]` backup and reported for rebuild.
+- Fixed pre-existing reflection test isolation flakiness: manual reflection tests no longer call `NRegistry::ClearForTests()`, which could wipe generated reflection registrations when Catch2 ran tests in a different order.
+
+### Files and directories created or modified
+
+- Created `Engine/Artnae/Assets/Asset.h`, `Asset.cpp`.
+- Created `Engine/Artnae/Assets/AssetHash.h`, `AssetHash.cpp`.
+- Created `Engine/Artnae/Assets/AssetDatabase.h`, `AssetDatabase.cpp`.
+- Modified `Engine/Artnae/Assets/AssetCatalog.h` (removed local `AssetType`, includes `Asset.h`).
+- Modified `Engine/Artnae/Assets/Assets.h` umbrella to expose the new headers.
+- Modified `Engine/CMakeLists.txt` to compile the new Asset sources.
+- Created `Tests/AssetDatabaseTests.cpp`; registered it in `Tests/CMakeLists.txt`.
+- Modified `Tests/ReflectionTests.cpp` to keep global reflection registry entries test-order independent.
+
+### Verification
+
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+- Configure and parallel build succeeded.
+- New tests cover GUID generation/parse/uniqueness, FNV-1a vectors/file hashing, `.artdb` save/load round-trips with paths containing spaces and dependencies, `.bak` recovery copies, empty databases, invalid record/dependency mutations, missing/unsupported/malformed database handling, corrupt backup creation and unique backup naming, and preservation of previous state on failed loads.
+- CTest passed 2/2 (`ArtnaeTests`, `ArtnaeGraphicsTests`).
+
+### Known limitations
+
+- Asset records are not yet populated by scanning or importing; `AssetRegistry` and `AssetImporter` arrive in Stage 2.
+- The `.artdb` `asset` line includes the persisted last-write marker between content hash and path so later rescans can reuse stored hashes; this extends the minimal example in `Process.md`.
+- Corrupt-file backup is a copy; the original corrupt file remains in place until a rebuild scan saves over it.
+- Path comparison is lexical/case-sensitive in v1; case-insensitive Windows matching remains future work.
+

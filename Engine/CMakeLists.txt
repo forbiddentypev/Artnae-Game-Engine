@@ -4,7 +4,10 @@ set(ARTNAE_SOURCES
 # PCH
     Artnae/PCH/pch.cpp
 # Assets
+    Artnae/Assets/Asset.cpp
     Artnae/Assets/AssetCatalog.cpp
+    Artnae/Assets/AssetDatabase.cpp
+    Artnae/Assets/AssetHash.cpp
 # Core
     Artnae/Core/Application/Application.cpp
     Artnae/Core/Events/Event.cpp
