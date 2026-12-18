@@ -15,14 +15,15 @@ namespace
     class SandboxApplication final : public Artnae::Application
     {
     public:
-        SandboxApplication()
+        explicit SandboxApplication(std::filesystem::path startupProjectFile = {})
             : Application(Artnae::WindowProperties{
                 .Title = "Artnae Sandbox",
                 .Width = 1280,
                 .Height = 720,
                 .Resizable = true,
                 .OpenGL = true
-            })
+            }),
+              m_StartupProjectFile(std::move(startupProjectFile))
         {
             GetInputMapping().BindKey("Exit", Artnae::KeyCode::Escape);
             m_CameraTransform.Position = {0.0f, 0.0f, 3.5f};
@@ -66,12 +67,7 @@ namespace
                     return;
                 }
                 m_Editor.SetActiveScene(&m_Scene);
-                if (!m_Editor.SetProjectRoot(ARTNAE_SANDBOX_ASSET_DIR, &error))
-                {
-                    ARTNAE_CORE_ERROR("Failed to index Sandbox assets: {}", error);
-                    Close();
-                    return;
-                }
+                m_Editor.SetNativeWindowHandle(GetWindow().GetNativeHandle());
                 if (!m_UI.Initialize(GetWindow(), {}, &error))
                 {
                     ARTNAE_CORE_ERROR("Failed to initialize UI: {}", error);
@@ -83,6 +79,26 @@ namespace
                     ARTNAE_CORE_ERROR("Failed to configure editor layout persistence: {}", error);
                     Close();
                     return;
+                }
+                if (!m_StartupProjectFile.empty())
+                {
+                    std::string projectError;
+                    if (!m_Editor.OpenProject(m_StartupProjectFile, &projectError))
+                    {
+                        ARTNAE_CORE_ERROR("Failed to open project '{}': {}",
+                            m_StartupProjectFile.string(), projectError);
+                        m_Editor.AddConsoleMessage("Failed to open project: " + projectError);
+                        m_Editor.GetProjectHub().SetOpenProjectPath(m_StartupProjectFile);
+                        m_Editor.ShowProjectHub(true);
+                    }
+                    else
+                    {
+                        m_Editor.ShowProjectHub(false);
+                    }
+                }
+                else
+                {
+                    m_Editor.ShowProjectHub(true);
                 }
             }
 
@@ -248,6 +264,7 @@ namespace
         Artnae::Renderer m_Renderer;
         Artnae::UI::ImGuiLayer m_UI;
         Artnae::Editor::Editor m_Editor;
+        std::filesystem::path m_StartupProjectFile;
         Artnae::MeshHandle m_Mesh;
         Artnae::MaterialHandle m_Material;
         Artnae::Camera m_Camera;

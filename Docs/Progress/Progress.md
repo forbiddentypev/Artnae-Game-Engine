@@ -399,3 +399,56 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Project Hub UI, native file/folder dialogs, Project menu, and Sandbox `.art` CLI startup remain Stage 6 work.
 - Editor panels still use ImGui rendering; headless tests cover Editor/Project/CodeEditor logic without constructing an ImGui frame.
 
+## Stage 6 Checkpoint — Project Hub, Project Menu, Sandbox/CLI (2026-12-19)
+
+### Summary
+
+- Added `ProjectHub` (`ProjectHub.h/.cpp`) to `ArtnaeEditor`:
+  - Tabbed Create / Open / Import window with inline validation and error messages.
+  - Create tab fields for Project Name and Location, derived `.art` filename preview, and native folder Browse.
+  - Open tab with `.art` file Browse and text field.
+  - Import tab with folder Browse, optional project name, and text fields.
+  - Native SDL3 open-file/folder dialogs via `SDL_ShowOpenFileDialog`/`SDL_ShowOpenFolderDialog` with `.art` filter, disabled when no native window handle is available (including offscreen/dummy video drivers), falling back to manual path entry.
+  - Dialog callbacks write results under a mutex and never touch ImGui; completed results are polled and applied on the main thread.
+  - Headless-testable `SubmitCreate`/`SubmitOpen`/`SubmitImport` entry points.
+- Updated `Editor`:
+  - Owns `ProjectHub`, exposes visibility/native window handle/project hub accessors.
+  - Added Project menu with New Project, Open Project, Import Folder, Project Hub toggle, and Close Project.
+  - Renders the hub through the Editor frame flow, including when a project fails to open at startup.
+- Updated `Sandbox`:
+  - `Main.cpp` accepts an optional first argument `.art` path and passes it to `SandboxApplication`.
+  - Removed hardcoded `Sandbox/assets` as the Editor project root; demo cube resources still load separately from `ARTNAE_SANDBOX_ASSET_DIR`.
+  - With a valid `.art` argument the project opens and the hub is hidden; with no argument the Project Hub is shown over the working cube scene; failed opens log an error and show the hub prefilled with the failed path.
+- Documented project usage and command-line `.art` launching/OS association caveat in `README.md` (CLI invocation only, no installer or registry changes).
+- Added `ProjectHub.cpp` to `Engine/CMakeLists.txt` (`ArtnaeEditor`).
+
+### Files and directories created or modified
+
+- Created `Engine/Artnae/Editor/ProjectHub.h`, `ProjectHub.cpp`.
+- Modified `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`.
+- Modified `Sandbox/src/Main.cpp`, `SandboxApplication.cpp`.
+- Modified `Engine/CMakeLists.txt`.
+- Modified `Tests/EditorTests.cpp` (added ProjectHub create/open/import and inline error test).
+- Modified `Tests/GraphicsTests.cpp` (exercises ProjectHub rendering in the offscreen frame and project startup flow).
+- Modified `README.md` (project hub and `.art` CLI/association notes).
+
+### Verification
+
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+- Configure and parallel build succeeded.
+- Editor tests passed 5 cases (110 assertions), including ProjectHub create/open/import submission, spaces-to-`-` `.art` naming, invalid name/location inline errors, existing `.art` open, import preserving existing files and bytes, and failed operations preserving the active project.
+- Full CTest passed 3/3 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`).
+- CLI smoke: `SDL_VIDEODRIVER=offscreen ./build/bin/Sandbox /tmp/artnae_smoke_project/Smoke.art` started the application, opened the project, and wrote `.artnae/assets.artdb` containing the indexed `assets/smoke.txt` record. Interactive manual dialog clicking was not available in this headless environment.
+
+### Known limitations
+
+- Native SDL3 dialogs are unavailable under offscreen/dummy video drivers; the hub falls back to text fields.
+- OS double-click `.art` association requires the user to configure an association that invokes `Sandbox` with the `.art` path; no installer or registry changes are performed.
+- Project Hub fields are simple single-line text fields (no recent-project list or templates yet).
+- User-project building with no `CMakeLists.txt` still fails with the Stage 5 guard rather than generating one.
+

@@ -104,6 +104,7 @@ add_library(ArtnaeEditor STATIC
     Artnae/Editor/AssetsBrowserPanel.cpp
     Artnae/Editor/ConsolePanel.cpp
     Artnae/Editor/CodeEditorPanel.cpp
+    Artnae/Editor/ProjectHub.cpp
     Artnae/Editor/ProjectSettingsPanel.cpp
 )
 target_include_directories(ArtnaeEditor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)

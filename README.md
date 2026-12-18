@@ -20,6 +20,18 @@ ctest --test-dir build --output-on-failure
 
 The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context, renders a rotating indexed cube with depth testing, and closes when Escape is pressed or the window close button is used.
 
+## Projects
+
+Artnae projects store human-readable settings in a `.art` file at the project root and generated asset metadata in `.artnae/`. In the Editor, open the **Project** menu or **Project Hub** to create a project, open an existing `.art` file, or import an existing folder without moving, overwriting, or deleting its files. Native SDL3 file/folder dialogs are used when available; otherwise the same flow works through the text fields.
+
+Launch the Sandbox directly into an existing project:
+
+```sh
+./build/bin/Sandbox path/to/Project.art
+```
+
+The `.art` path can also come from an operating-system file association that launches the executable with the project path as its first argument. Artnae only supports this command-line invocation; it does not register OS file associations or install an association handler. With no project argument, the Sandbox opens the Project Hub over the demo cube scene.
+
 ## Implemented foundation
 
 - Application lifecycle with update and event hooks.

@@ -54,6 +54,9 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     REQUIRE(editor.CreateProject(projectDir, "Graphics Smoke Project", &error));
     REQUIRE(editor.GetActiveProject() != nullptr);
     REQUIRE(editor.GetAssetRegistry() != nullptr);
+    editor.ShowProjectHub(true);
+    REQUIRE(editor.IsProjectHubVisible());
+    editor.GetProjectHub().SetCreateName("Graphics Hub Preview");
     {
         std::ofstream assetOut(projectDir / "assets/smoke.txt", std::ios::binary);
         assetOut << "smoke";
@@ -102,6 +105,7 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     editor.Render(ui);
     REQUIRE(ui.EndFrame());
     REQUIRE(renderer.EndFrame());
+    editor.ShowProjectHub(false);
 
     // CodeEditorPanel multi-file, duplicate-open, save, unsaved-warning, and ImGui render verification
     const std::filesystem::path codeTestDir =

@@ -195,6 +195,91 @@ TEST_CASE("CodeEditorPanel rekeys moved documents and warns about external rewri
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("ProjectHub submits create, open, and import flows with inline validation errors")
+{
+    const auto base = EditorTestRoot("project_hub");
+    ResetDirectory(base);
+    const auto createLocation = base / "new_project";
+    std::filesystem::create_directories(createLocation);
+
+    Artnae::Editor::Editor editor;
+    auto& hub = editor.GetProjectHub();
+    REQUIRE_FALSE(hub.IsVisible());
+    REQUIRE(hub.GetActiveTab() == Artnae::Editor::ProjectHubTab::Create);
+
+    hub.ShowCreateTab();
+    hub.SetVisible(true);
+    hub.SetCreateName("Spaces Project");
+    hub.SetCreateLocation(createLocation);
+    std::string error;
+    REQUIRE(hub.SubmitCreate(editor, &error));
+    REQUIRE(error.empty());
+    REQUIRE_FALSE(hub.IsVisible());
+    REQUIRE(editor.GetActiveProject() != nullptr);
+    REQUIRE(editor.GetActiveProject()->GetSettings().Name == "Spaces Project");
+    REQUIRE(std::filesystem::is_regular_file(createLocation / "Spaces-Project.art"));
+
+    // Invalid create keeps the previous project active and reports an inline error.
+    const auto otherLocation = base / "other_location";
+    std::filesystem::create_directories(otherLocation);
+    hub.SetVisible(true);
+    hub.SetCreateName("Bad/Name");
+    hub.SetCreateLocation(otherLocation);
+    REQUIRE_FALSE(hub.SubmitCreate(editor, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(hub.GetCreateError().empty());
+    REQUIRE(hub.IsVisible());
+    REQUIRE(editor.GetActiveProject()->GetSettings().Name == "Spaces Project");
+    REQUIRE_FALSE(std::filesystem::exists(otherLocation / "Bad"));
+
+    hub.ShowOpenTab();
+    hub.SetOpenProjectPath(createLocation / "Spaces-Project.art");
+    REQUIRE(hub.SubmitOpen(editor, &error));
+    REQUIRE(error.empty());
+    REQUIRE_FALSE(hub.IsVisible());
+    REQUIRE(editor.GetActiveProject()->GetRoot() == std::filesystem::canonical(createLocation));
+
+    const auto badProject = base / "bad.art";
+    WriteText(badProject, "not_a_project 1\n");
+    hub.SetVisible(true);
+    hub.SetOpenProjectPath(badProject);
+    REQUIRE_FALSE(hub.SubmitOpen(editor, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(hub.GetOpenError().empty());
+    REQUIRE(hub.IsVisible());
+    REQUIRE(editor.GetActiveProject()->GetRoot() == std::filesystem::canonical(createLocation));
+
+    const auto importFolder = base / "existing_project";
+    ResetDirectory(importFolder);
+    WriteText(importFolder / "notes.txt", "keep these bytes");
+    hub.ShowImportTab();
+    hub.SetImportFolder(importFolder);
+    hub.SetImportName("");
+    REQUIRE(hub.SubmitImport(editor, &error));
+    REQUIRE(error.empty());
+    REQUIRE_FALSE(hub.IsVisible());
+    REQUIRE(editor.GetActiveProject() != nullptr);
+    REQUIRE(editor.GetActiveProject()->GetSettings().Name == "existing_project");
+    REQUIRE(editor.GetActiveProject()->GetRoot() == std::filesystem::canonical(importFolder));
+    REQUIRE(ReadText(importFolder / "notes.txt") == "keep these bytes");
+    REQUIRE(std::filesystem::is_regular_file(importFolder / "existing_project.art"));
+    REQUIRE_FALSE(std::filesystem::exists(importFolder / "assets"));
+
+    hub.SetVisible(true);
+    hub.SetImportFolder(base / "missing_folder");
+    hub.SetImportName("Missing");
+    REQUIRE_FALSE(hub.SubmitImport(editor, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(hub.GetImportError().empty());
+    REQUIRE(hub.IsVisible());
+    REQUIRE(editor.GetActiveProject()->GetSettings().Name == "existing_project");
+
+    editor.ShowProjectHub(false);
+    REQUIRE_FALSE(editor.IsProjectHubVisible());
+
+    std::filesystem::remove_all(base);
+}
+
 TEST_CASE("ScriptEngine build refuses projects without CMakeLists instead of walking up")
 {
     const auto workspace = EditorTestRoot("build_guard");

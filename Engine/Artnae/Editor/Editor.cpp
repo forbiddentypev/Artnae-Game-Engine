@@ -152,6 +152,21 @@ namespace Artnae::Editor
             AddConsoleMessage("Closed project.");
     }
 
+    void Editor::ShowProjectHub(bool visible) noexcept
+    {
+        m_ProjectHub.SetVisible(visible);
+    }
+
+    bool Editor::IsProjectHubVisible() const noexcept
+    {
+        return m_ProjectHub.IsVisible();
+    }
+
+    void Editor::SetNativeWindowHandle(void* handle) noexcept
+    {
+        m_ProjectHub.SetNativeWindowHandle(handle);
+    }
+
     bool Editor::HasActiveProject() const noexcept
     {
         return m_ProjectManager.HasActiveProject();
@@ -311,6 +326,7 @@ namespace Artnae::Editor
         if (!ui.IsFrameActive())
             return;
         PollBuildCompletion();
+        m_ProjectHub.PollNativeDialog();
         ApplyArtnaeTheme();
         if (m_ActiveScene && !m_ActiveScene->GetRegistry().IsAlive(m_Selection))
             m_Selection = {};
@@ -351,6 +367,7 @@ namespace Artnae::Editor
                 continue;
             panel->Render(context);
         }
+        m_ProjectHub.Render(*this);
     }
 
     bool Editor::SetPanelVisible(std::string_view panelName, bool visible) noexcept
@@ -425,6 +442,34 @@ namespace Artnae::Editor
 
         if (ImGui::BeginMenuBar())
         {
+            if (ImGui::BeginMenu("Project"))
+            {
+                if (ImGui::MenuItem("New Project..."))
+                {
+                    m_ProjectHub.ShowCreateTab();
+                    m_ProjectHub.SetVisible(true);
+                }
+                if (ImGui::MenuItem("Open Project..."))
+                {
+                    m_ProjectHub.ShowOpenTab();
+                    m_ProjectHub.SetVisible(true);
+                }
+                if (ImGui::MenuItem("Import Folder..."))
+                {
+                    m_ProjectHub.ShowImportTab();
+                    m_ProjectHub.SetVisible(true);
+                }
+                ImGui::Separator();
+                bool hubVisible = m_ProjectHub.IsVisible();
+                if (ImGui::MenuItem("Project Hub", nullptr, &hubVisible))
+                    m_ProjectHub.SetVisible(hubVisible);
+                if (ImGui::MenuItem("Close Project", nullptr, false,
+                        HasActiveProject() || IsTransientProjectRoot()))
+                {
+                    CloseProject();
+                }
+                ImGui::EndMenu();
+            }
             if (ImGui::BeginMenu("Scene"))
             {
                 if (ImGui::MenuItem("Create Entity") && m_ActiveScene)

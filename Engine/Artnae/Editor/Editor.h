@@ -7,6 +7,7 @@
 #include "CodeEditorPanel.h"
 #include "GamePanel.h"
 #include "InspectorPanel.h"
+#include "ProjectHub.h"
 #include "ProjectSettingsPanel.h"
 #include "SceneHierarchyPanel.h"
 #include "ViewportPanel.h"
@@ -47,6 +48,11 @@ namespace Artnae::Editor
             std::string_view projectName = {},
             std::string* error = nullptr);
         void CloseProject();
+        void ShowProjectHub(bool visible = true) noexcept;
+        [[nodiscard]] bool IsProjectHubVisible() const noexcept;
+        void SetNativeWindowHandle(void* handle) noexcept;
+        [[nodiscard]] ProjectHub& GetProjectHub() noexcept { return m_ProjectHub; }
+        [[nodiscard]] const ProjectHub& GetProjectHub() const noexcept { return m_ProjectHub; }
         [[nodiscard]] bool HasActiveProject() const noexcept;
         [[nodiscard]] bool IsTransientProjectRoot() const noexcept;
         [[nodiscard]] Project* GetActiveProject() noexcept;
@@ -93,6 +99,7 @@ namespace Artnae::Editor
         std::string m_LayoutFileUtf8;
         ProjectManager m_ProjectManager;
         AssetRegistry m_TransientRegistry;
+        ProjectHub m_ProjectHub;
         std::vector<std::string> m_ConsoleMessages;
         std::vector<Scripting::BuildDiagnostic> m_BuildDiagnostics;
         std::future<Scripting::BuildResult> m_ActiveBuild;
