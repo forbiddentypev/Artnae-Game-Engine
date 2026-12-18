@@ -1,0 +1,446 @@
+#include "ProjectManager.h"
+
+#include "ProjectFile.h"
+
+#include <algorithm>
+#include <cctype>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace Artnae
+{
+    namespace
+    {
+        void AssignError(std::string* error, std::string message)
+        {
+            if (error)
+                *error = std::move(message);
+        }
+
+        bool EqualsIgnoreCase(std::string_view left, std::string_view right) noexcept
+        {
+            if (left.size() != right.size())
+                return false;
+            for (std::size_t index = 0; index < left.size(); ++index)
+            {
+                const auto leftCharacter = static_cast<unsigned char>(left[index]);
+                const auto rightCharacter = static_cast<unsigned char>(right[index]);
+                if (std::tolower(leftCharacter) != std::tolower(rightCharacter))
+                    return false;
+            }
+            return true;
+        }
+
+        bool HasArtExtension(const std::filesystem::path& path)
+        {
+            return EqualsIgnoreCase(path.extension().string(), ".art");
+        }
+
+        bool ValidateExistingDirectory(
+            const std::filesystem::path& folder,
+            std::filesystem::path& outCanonical,
+            std::string* error)
+        {
+            if (folder.empty())
+            {
+                AssignError(error, "Project folder cannot be empty.");
+                return false;
+            }
+            std::error_code filesystemError;
+            const auto canonical = std::filesystem::canonical(folder, filesystemError);
+            if (filesystemError)
+            {
+                AssignError(error, "Project folder does not exist or is inaccessible: " + folder.string());
+                return false;
+            }
+            const bool isDirectory = std::filesystem::is_directory(canonical, filesystemError);
+            if (filesystemError || !isDirectory)
+            {
+                AssignError(error, "Project folder is not a directory: " + folder.string());
+                return false;
+            }
+            outCanonical = canonical;
+            return true;
+        }
+
+        bool FindProjectFiles(
+            const std::filesystem::path& folder,
+            std::vector<std::filesystem::path>& outFiles,
+            std::string* error)
+        {
+            outFiles.clear();
+            std::error_code filesystemError;
+            std::filesystem::directory_iterator iterator(folder, filesystemError);
+            if (filesystemError)
+            {
+                AssignError(error, "Could not inspect project folder: " + filesystemError.message());
+                return false;
+            }
+            const std::filesystem::directory_iterator end;
+            for (; iterator != end; iterator.increment(filesystemError))
+            {
+                if (filesystemError)
+                {
+                    AssignError(error, "Could not continue inspecting project folder: " +
+                        filesystemError.message());
+                    return false;
+                }
+                const auto& entry = *iterator;
+                const bool isRegularFile = entry.is_regular_file(filesystemError);
+                if (filesystemError)
+                {
+                    AssignError(error, "Could not inspect folder entry: " + filesystemError.message());
+                    return false;
+                }
+                if (isRegularFile && HasArtExtension(entry.path()))
+                    outFiles.push_back(entry.path());
+            }
+            if (filesystemError)
+            {
+                AssignError(error, "Could not finish inspecting project folder: " + filesystemError.message());
+                return false;
+            }
+            std::sort(outFiles.begin(), outFiles.end(), [](const auto& left, const auto& right) {
+                return left.generic_string() < right.generic_string();
+            });
+            return true;
+        }
+
+        std::string DeriveNameFromFolder(const std::filesystem::path& canonicalFolder)
+        {
+            std::string name = canonicalFolder.filename().string();
+            for (char& character : name)
+            {
+                const bool allowed =
+                    (character >= 'A' && character <= 'Z') ||
+                    (character >= 'a' && character <= 'z') ||
+                    (character >= '0' && character <= '9') ||
+                    character == ' ' || character == '_' || character == '-';
+                if (!allowed)
+                    character = '-';
+            }
+            if (name.empty())
+                name = "Project";
+            return name;
+        }
+
+        bool CreateDirectoryChecked(const std::filesystem::path& path, std::string* error)
+        {
+            std::error_code filesystemError;
+            std::filesystem::create_directories(path, filesystemError);
+            if (filesystemError)
+            {
+                AssignError(error, "Could not create directory " + path.string() + ": " +
+                    filesystemError.message());
+                return false;
+            }
+            const bool isDirectory = std::filesystem::is_directory(path, filesystemError);
+            if (filesystemError || !isDirectory)
+            {
+                AssignError(error, "Path is not an accessible directory: " + path.string());
+                return false;
+            }
+            return true;
+        }
+    }
+
+    bool ProjectManager::CreateProject(
+        const std::filesystem::path& location,
+        std::string_view projectName,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+
+        std::string message;
+        if (!ProjectFile::ValidateProjectName(projectName, &message))
+        {
+            AssignError(error, message);
+            return false;
+        }
+        if (!ProjectFile::ValidateNewProjectLocation(location, &message))
+        {
+            AssignError(error, message);
+            return false;
+        }
+
+        std::error_code filesystemError;
+        const auto canonicalRoot = std::filesystem::canonical(location, filesystemError);
+        if (filesystemError)
+        {
+            AssignError(error, "Could not resolve project location: " + filesystemError.message());
+            return false;
+        }
+
+        const std::filesystem::path projectFilePath =
+            canonicalRoot / ProjectFile::DeriveProjectFileName(projectName);
+        const bool projectFileExists = std::filesystem::exists(projectFilePath, filesystemError);
+        if (filesystemError || projectFileExists)
+        {
+            AssignError(error, "A project file already exists at: " + projectFilePath.string());
+            return false;
+        }
+
+        const std::filesystem::path directories[] = {
+            canonicalRoot / "assets",
+            canonicalRoot / "scenes",
+            canonicalRoot / "scripts",
+            canonicalRoot / ".artnae"
+        };
+
+        auto rollback = [&]() {
+            std::error_code removeError;
+            std::filesystem::remove(projectFilePath, removeError);
+            for (const auto& directory : directories)
+                std::filesystem::remove_all(directory, removeError);
+        };
+
+        for (const auto& directory : directories)
+        {
+            if (!CreateDirectoryChecked(directory, &message))
+            {
+                rollback();
+                AssignError(error, message);
+                return false;
+            }
+        }
+
+        ProjectSettings settings{
+            .Id = AssetId::Generate(),
+            .Name = std::string{projectName},
+            .Version = "0.1.0",
+            .StartupScene = {},
+            .AssetDatabase = ".artnae/assets.artdb"
+        };
+        if (!ProjectFile::Save(projectFilePath, settings, &message))
+        {
+            rollback();
+            AssignError(error, message);
+            return false;
+        }
+
+        AssetRegistry registry;
+        if (!registry.Initialize(canonicalRoot, settings.AssetDatabase, &message) ||
+            !registry.Scan(&message) ||
+            !registry.Save(&message))
+        {
+            rollback();
+            AssignError(error, message);
+            return false;
+        }
+
+        Project candidate;
+        candidate.m_Settings = std::move(settings);
+        candidate.m_ProjectFilePath = projectFilePath;
+        candidate.m_Root = canonicalRoot;
+        candidate.m_Registry = std::move(registry);
+        candidate.m_Warnings.clear();
+        m_ActiveProject = std::move(candidate);
+        return true;
+    }
+
+    bool ProjectManager::OpenProject(
+        const std::filesystem::path& projectFile,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+
+        ProjectFileData fileData;
+        std::string message;
+        if (!ProjectFile::Load(projectFile, fileData, &message))
+        {
+            AssignError(error, message);
+            return false;
+        }
+
+        AssetRegistry registry;
+        AssetRegistryLoadStatus loadStatus = AssetRegistryLoadStatus::Error;
+        std::vector<std::string> projectWarnings;
+        if (!registry.Load(fileData.Root, fileData.Settings.AssetDatabase, &message, &loadStatus))
+        {
+            if (loadStatus != AssetRegistryLoadStatus::CorruptDatabase)
+            {
+                AssignError(error, message);
+                return false;
+            }
+
+            projectWarnings.push_back(
+                "Asset database was corrupt and has been rebuilt from a scan; asset GUIDs may change. " +
+                message);
+            std::string rebuildError;
+            if (!registry.Initialize(fileData.Root, fileData.Settings.AssetDatabase, &rebuildError))
+            {
+                AssignError(error, "Failed to rebuild corrupt asset database: " + rebuildError);
+                return false;
+            }
+            if (!registry.Scan(&rebuildError))
+            {
+                AssignError(error, "Failed to rescan project after database corruption: " + rebuildError);
+                return false;
+            }
+            if (!registry.Save(&rebuildError))
+            {
+                AssignError(error, "Failed to save rebuilt asset database: " + rebuildError);
+                return false;
+            }
+        }
+        else
+        {
+            if (!registry.Scan(&message))
+            {
+                AssignError(error, message);
+                return false;
+            }
+            if (registry.IsDirty())
+            {
+                if (!registry.Save(&message))
+                {
+                    AssignError(error, message);
+                    return false;
+                }
+            }
+        }
+
+        Project candidate;
+        candidate.m_Settings = fileData.Settings;
+        candidate.m_ProjectFilePath = fileData.FilePath;
+        candidate.m_Root = fileData.Root;
+        candidate.m_Registry = std::move(registry);
+        candidate.m_Warnings = std::move(projectWarnings);
+        m_ActiveProject = std::move(candidate);
+        return true;
+    }
+
+    bool ProjectManager::ImportFolder(
+        const std::filesystem::path& folder,
+        std::string_view projectName,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+
+        std::filesystem::path canonicalRoot;
+        std::string message;
+        if (!ValidateExistingDirectory(folder, canonicalRoot, &message))
+        {
+            AssignError(error, message);
+            return false;
+        }
+
+        std::vector<std::filesystem::path> projectFiles;
+        if (!FindProjectFiles(canonicalRoot, projectFiles, &message))
+        {
+            AssignError(error, message);
+            return false;
+        }
+        if (projectFiles.size() > 1)
+        {
+            AssignError(error, "Folder contains multiple .art project files: " + canonicalRoot.string());
+            return false;
+        }
+        if (projectFiles.size() == 1)
+            return OpenProject(projectFiles.front(), error);
+
+        std::string resolvedName;
+        if (!projectName.empty())
+        {
+            if (!ProjectFile::ValidateProjectName(projectName, &message))
+            {
+                AssignError(error, message);
+                return false;
+            }
+            resolvedName = std::string{projectName};
+        }
+        else
+        {
+            resolvedName = DeriveNameFromFolder(canonicalRoot);
+            if (!ProjectFile::ValidateProjectName(resolvedName, &message))
+            {
+                AssignError(error, message);
+                return false;
+            }
+        }
+
+        const std::filesystem::path projectFilePath =
+            canonicalRoot / ProjectFile::DeriveProjectFileName(resolvedName);
+        std::error_code filesystemError;
+        const bool projectFileExists = std::filesystem::exists(projectFilePath, filesystemError);
+        if (filesystemError || projectFileExists)
+        {
+            AssignError(error, "A project file already exists at: " + projectFilePath.string());
+            return false;
+        }
+
+        const std::filesystem::path artnaeDirectory = canonicalRoot / ".artnae";
+        const std::filesystem::path databasePath = artnaeDirectory / "assets.artdb";
+        const bool artnaeExisted = std::filesystem::exists(artnaeDirectory, filesystemError);
+        if (filesystemError)
+        {
+            AssignError(error, "Could not inspect .artnae directory: " + filesystemError.message());
+            return false;
+        }
+        filesystemError.clear();
+        const bool databaseExisted = std::filesystem::exists(databasePath, filesystemError);
+        if (filesystemError)
+        {
+            AssignError(error, "Could not inspect asset database path: " + filesystemError.message());
+            return false;
+        }
+
+        auto rollback = [&]() {
+            std::error_code removeError;
+            std::filesystem::remove(projectFilePath, removeError);
+            if (!artnaeExisted)
+                std::filesystem::remove_all(artnaeDirectory, removeError);
+            else if (!databaseExisted)
+                std::filesystem::remove(databasePath, removeError);
+        };
+
+        if (!CreateDirectoryChecked(artnaeDirectory, &message))
+        {
+            rollback();
+            AssignError(error, message);
+            return false;
+        }
+
+        ProjectSettings settings{
+            .Id = AssetId::Generate(),
+            .Name = resolvedName,
+            .Version = "0.1.0",
+            .StartupScene = {},
+            .AssetDatabase = ".artnae/assets.artdb"
+        };
+        if (!ProjectFile::Save(projectFilePath, settings, &message))
+        {
+            rollback();
+            AssignError(error, message);
+            return false;
+        }
+
+        AssetRegistry registry;
+        if (!registry.Initialize(canonicalRoot, settings.AssetDatabase, &message) ||
+            !registry.Scan(&message) ||
+            !registry.Save(&message))
+        {
+            rollback();
+            AssignError(error, message);
+            return false;
+        }
+
+        Project candidate;
+        candidate.m_Settings = std::move(settings);
+        candidate.m_ProjectFilePath = projectFilePath;
+        candidate.m_Root = canonicalRoot;
+        candidate.m_Registry = std::move(registry);
+        candidate.m_Warnings.clear();
+        m_ActiveProject = std::move(candidate);
+        return true;
+    }
+
+    bool ProjectManager::ImportFolder(const std::filesystem::path& folder, std::string* error)
+    {
+        return ImportFolder(folder, std::string_view{}, error);
+    }
+}

@@ -12,6 +12,14 @@
 
 namespace Artnae
 {
+    enum class AssetDatabaseLoadStatus
+    {
+        Success,
+        UnsupportedVersion,
+        Corrupt,
+        Error
+    };
+
     // Versioned, line-oriented persistent asset metadata. Writes are atomic and keep a .bak recovery copy.
     class AssetDatabase
     {
@@ -23,7 +31,11 @@ namespace Artnae
         // Loads and validates the database. On any failure the current in-memory records remain unchanged.
         // Missing files and unsupported format versions are reported without creating a backup.
         // Malformed/corrupt files are copied to a unique .corrupt backup path before returning false.
-        [[nodiscard]] bool Load(const std::filesystem::path& filePath, std::string* error = nullptr);
+        // outStatus, when provided, reports the failure category (also distinguishes corrupt vs unsupported).
+        [[nodiscard]] bool Load(
+            const std::filesystem::path& filePath,
+            std::string* error = nullptr,
+            AssetDatabaseLoadStatus* outStatus = nullptr);
 
         // Writes the database atomically: a temporary file is flushed first, an existing valid file is kept
         // as <filePath>.bak, and the temporary file replaces the target only after both steps succeed.
@@ -52,6 +64,7 @@ namespace Artnae
             const std::filesystem::path& filePath,
             std::vector<AssetRecord>& outRecords,
             bool& outCorrupt,
+            bool& outUnsupportedVersion,
             std::string& outError) const;
         [[nodiscard]] static bool ValidateRecord(const AssetRecord& record, std::string* error);
 

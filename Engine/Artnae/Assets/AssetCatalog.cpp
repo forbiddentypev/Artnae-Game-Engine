@@ -42,6 +42,17 @@ namespace Artnae
             }
             return false;
         }
+
+        bool IsIgnoredFile(const std::filesystem::path& path, const AssetIgnoreRules& rules) noexcept
+        {
+            const std::string extension = path.extension().string();
+            for (const std::string& ignored : rules.IgnoredFileExtensions)
+            {
+                if (EqualsIgnoreCase(extension, ignored))
+                    return true;
+            }
+            return false;
+        }
     }
 
     bool AssetCatalog::Scan(const std::filesystem::path& root, std::string* error)
@@ -112,6 +123,8 @@ namespace Artnae
                 continue;
             }
             if (!std::filesystem::is_regular_file(status))
+                continue;
+            if (IsIgnoredFile(entryPath, ignoreRules))
                 continue;
 
             const auto size = std::filesystem::file_size(entryPath, filesystemError);

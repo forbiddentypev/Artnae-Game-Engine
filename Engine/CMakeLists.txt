@@ -11,7 +11,9 @@ set(ARTNAE_SOURCES
     Artnae/Assets/AssetImporter.cpp
     Artnae/Assets/AssetRegistry.cpp
 # Project
+    Artnae/Project/Project.cpp
     Artnae/Project/ProjectFile.cpp
+    Artnae/Project/ProjectManager.cpp
 # Core
     Artnae/Core/Application/Application.cpp
     Artnae/Core/Events/Event.cpp

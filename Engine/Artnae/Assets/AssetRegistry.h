@@ -13,6 +13,14 @@
 
 namespace Artnae
 {
+    enum class AssetRegistryLoadStatus
+    {
+        Success,
+        CorruptDatabase,
+        UnsupportedDatabaseVersion,
+        Error
+    };
+
     // Live, persistent index of assets below a project root. Independent of Editor, UI, and OpenGL.
     class AssetRegistry
     {
@@ -28,10 +36,12 @@ namespace Artnae
 
         // Sets the project root/database path and loads an existing database when present.
         // A missing database starts empty; malformed/unsupported databases are rejected without changing state.
+        // outStatus, when provided, reports the failure category (corrupt vs unsupported vs other error).
         [[nodiscard]] bool Load(
             const std::filesystem::path& projectRoot,
             const std::filesystem::path& databasePath,
-            std::string* error = nullptr);
+            std::string* error = nullptr,
+            AssetRegistryLoadStatus* outStatus = nullptr);
 
         // Scans the project root, reconciles assets with existing records, extracts dependencies, and rebuilds
         // warnings. Transactional: on failure the previous index, warnings, and dirty state remain unchanged.

@@ -69,16 +69,28 @@ namespace Artnae
         }
     }
 
-    bool AssetDatabase::Load(const std::filesystem::path& filePath, std::string* error)
+    bool AssetDatabase::Load(
+        const std::filesystem::path& filePath,
+        std::string* error,
+        AssetDatabaseLoadStatus* outStatus)
     {
         if (error)
             error->clear();
+        if (outStatus)
+            *outStatus = AssetDatabaseLoadStatus::Error;
 
         std::vector<AssetRecord> loadedRecords;
         bool corrupt = false;
+        bool unsupportedVersion = false;
         std::string parseError;
-        if (!ParseFile(filePath, loadedRecords, corrupt, parseError))
+        if (!ParseFile(filePath, loadedRecords, corrupt, unsupportedVersion, parseError))
         {
+            if (outStatus)
+            {
+                *outStatus = unsupportedVersion
+                    ? AssetDatabaseLoadStatus::UnsupportedVersion
+                    : (corrupt ? AssetDatabaseLoadStatus::Corrupt : AssetDatabaseLoadStatus::Error);
+            }
             if (corrupt)
             {
                 const std::filesystem::path backupPath = UniqueBackupPath(filePath);
@@ -105,6 +117,8 @@ namespace Artnae
         }
 
         m_Records = std::move(loadedRecords);
+        if (outStatus)
+            *outStatus = AssetDatabaseLoadStatus::Success;
         return true;
     }
 
@@ -411,9 +425,11 @@ namespace Artnae
         const std::filesystem::path& filePath,
         std::vector<AssetRecord>& outRecords,
         bool& outCorrupt,
+        bool& outUnsupportedVersion,
         std::string& outError) const
     {
         outCorrupt = false;
+        outUnsupportedVersion = false;
         outRecords.clear();
 
         std::ifstream stream(filePath, std::ios::binary);
@@ -441,6 +457,7 @@ namespace Artnae
                     version != FormatVersion)
                 {
                     outCorrupt = false;
+                    outUnsupportedVersion = true;
                     outError = "Unsupported asset database format version: " + std::to_string(version);
                     return false;
                 }

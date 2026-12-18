@@ -110,6 +110,7 @@ TEST_CASE("Asset catalog honors default ignore rules and custom rules")
     WriteText(root / "sub/build/nested.cpp", "nested-build");
     WriteText(root / "sub/.secret/file.txt", "secret");
     WriteText(root / "sub/keep.txt", "keep");
+    WriteText(root / "Project.art", "project");
 
     Artnae::AssetCatalog catalog;
     std::string error;
@@ -129,7 +130,14 @@ TEST_CASE("Asset catalog honors default ignore rules and custom rules")
     REQUIRE(catalog.GetAssets().size() == 11);
     REQUIRE(catalog.Find("build/out.cpp") != nullptr);
     REQUIRE(catalog.Find(".roothidden") != nullptr);
+    REQUIRE(catalog.Find("Project.art") == nullptr);
     REQUIRE(catalog.GetIgnoreRules().IgnoreHiddenEntries == false);
+
+    // Clearing the extension ignore list lets .art files appear; defaults exclude them as project metadata.
+    customRules.IgnoredFileExtensions.clear();
+    REQUIRE(catalog.Scan(root, customRules, &error));
+    REQUIRE(catalog.GetAssets().size() == 12);
+    REQUIRE(catalog.Find("Project.art") != nullptr);
 
     std::filesystem::remove_all(root);
 }

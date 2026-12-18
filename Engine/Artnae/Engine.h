@@ -4,6 +4,9 @@
 // Assets
 #include "Assets/Assets.h"
 
+// Project
+#include "Project/Project.h"
+
 // ECS
 #include "ECS/ECS.h"
 

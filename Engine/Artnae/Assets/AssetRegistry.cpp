@@ -145,8 +145,12 @@ namespace Artnae
     bool AssetRegistry::Load(
         const std::filesystem::path& projectRoot,
         const std::filesystem::path& databasePath,
-        std::string* error)
+        std::string* error,
+        AssetRegistryLoadStatus* outStatus)
     {
+        if (outStatus)
+            *outStatus = AssetRegistryLoadStatus::Error;
+
         std::filesystem::path resolvedRoot;
         std::filesystem::path resolvedDatabase;
         if (!ResolveLocation(projectRoot, databasePath, resolvedRoot, resolvedDatabase, error))
@@ -170,8 +174,20 @@ namespace Artnae
                     *error = "Asset database path is not a regular file: " + resolvedDatabase.string();
                 return false;
             }
-            if (!loadedDatabase.Load(resolvedDatabase, error))
+            AssetDatabaseLoadStatus databaseStatus = AssetDatabaseLoadStatus::Error;
+            if (!loadedDatabase.Load(resolvedDatabase, error, &databaseStatus))
+            {
+                if (outStatus)
+                {
+                    if (databaseStatus == AssetDatabaseLoadStatus::Corrupt)
+                        *outStatus = AssetRegistryLoadStatus::CorruptDatabase;
+                    else if (databaseStatus == AssetDatabaseLoadStatus::UnsupportedVersion)
+                        *outStatus = AssetRegistryLoadStatus::UnsupportedDatabaseVersion;
+                    else
+                        *outStatus = AssetRegistryLoadStatus::Error;
+                }
                 return false;
+            }
         }
 
         m_Root = std::move(resolvedRoot);
@@ -182,6 +198,8 @@ namespace Artnae
         m_Dirty = false;
         if (error)
             error->clear();
+        if (outStatus)
+            *outStatus = AssetRegistryLoadStatus::Success;
         return true;
     }
 

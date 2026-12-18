@@ -31,6 +31,11 @@ namespace Artnae
             "obj"
         };
         bool IgnoreHiddenEntries = true;
+        // File extensions compared case-insensitively at any depth below the scan root.
+        // Project .art files are metadata rather than assets.
+        std::vector<std::string> IgnoredFileExtensions{
+            ".art"
+        };
     };
 
     // A read-only index of files below a project asset root. Returned paths are relative to that root.
