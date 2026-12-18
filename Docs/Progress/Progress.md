@@ -452,3 +452,53 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Project Hub fields are simple single-line text fields (no recent-project list or templates yet).
 - User-project building with no `CMakeLists.txt` still fails with the Stage 5 guard rather than generating one.
 
+
+## Stage 7 Checkpoint — Documentation and Final Verification (2026-12-19)
+
+### Summary
+
+- Synchronized `Docs/Architecture/Architecture.md` with the implemented system:
+  - Added the `Project` subsystem (settings, `.art` file, `Project`, `ProjectManager`, rollback/active-project preservation, corrupt-database recovery).
+  - Replaced the stale Assets description with the implemented identity (`AssetId` UUID), metadata, content hashing, `AssetImporter`, versioned/atomic `AssetDatabase` with `.bak`/`.corrupt` handling, transactional `AssetRegistry` scanning, ignore rules, dependency warnings, and GUID-preserving rename/move behavior.
+  - Documented dependency direction `Editor -> Project -> Assets -> std::filesystem/Core` and the rule that Assets/Project must not depend on Editor, UI, ImGui, or OpenGL.
+  - Updated Scripting/Editor/Sandbox status, repository/build layout notes, and the development-status section with implemented systems and known limitations.
+  - Documented the `.artmat` caveat: moving/renaming a dependency preserves GUID/dependency edges and reports affected dependents, but does not rewrite relative paths inside `.artmat` or source files.
+- Updated `README.md`:
+  - Added Create/Open/Import project workflow, `.art` settings and `.artnae/assets.artdb` persistence details, Project Hub/Project menu usage, and the `.artmat` dependency path caveat.
+  - Added asset identity/database/registry/importer, Project system, Project Hub, Code Editor re-keying/external-change warnings, and Scripting build-guard bullets.
+  - Replaced stale “AssetCatalog only / project settings not persisted” text with current implemented behavior and current limitations.
+- Architectural review:
+  - Verified Assets and Project contain no Editor/UI/ImGui/OpenGL/SDL includes (`grep` check returned no matches).
+  - Confirmed no new third-party libraries were added during Stages 0–7.
+  - Confirmed no out-of-scope systems (Physics/Audio/Animation runtime, Resource System, asset references in scenes, background watcher, installer/registry file associations) were implemented.
+
+### Files created or modified
+
+- Modified `Docs/Architecture/Architecture.md`.
+- Modified `README.md`.
+- Modified `Docs/Progress/Progress.md` (this checkpoint).
+
+### Verification
+
+```sh
+rm -rf build
+cmake -S . -B build
+cmake --build build --parallel
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+- Clean configure and full parallel build succeeded with no build errors or compiler warnings reported.
+- Full CTest passed 3/3:
+  - `ArtnaeTests` — Passed (22.48 s).
+  - `ArtnaeEditorTests` — Passed (0.01 s; 5 cases / 110 assertions).
+  - `ArtnaeGraphicsTests` — Passed (9.56 s; offscreen graphics/UI smoke).
+- `git diff --check` clean.
+
+### Final known limitations
+
+- Renaming or moving a dependency asset (such as a shader or texture referenced by a `.artmat`) preserves its GUID and reports dependent assets as warnings, but does not rewrite `.artmat`/source files; relative paths can remain broken until edited manually.
+- External file rewrite detection in `CodeEditorPanel` is refresh/frame-based rather than a background file watcher.
+- Building a user project requires `CMakeLists.txt` at the project root; Artnae does not generate build configuration and does not walk up to build an enclosing workspace.
+- Native SDL3 file/folder dialogs require a real windowed video driver; offscreen/dummy/headless modes fall back to text fields.
+- No recent-project list, project templates, simultaneous multi-project editing, or OS file-association installer/registry changes are provided. `.art` CLI launching requires the path as the Sandbox's first argument or an existing user-configured association.
+- Runtime resource loading/caching, asset references in scenes, arbitrary ECS component serialization, RenderGraph/render hardware abstraction, Audio, Physics, Animation, and broader scripting bindings remain future work.

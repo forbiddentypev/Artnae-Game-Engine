@@ -28,6 +28,7 @@ The engine is organized into independent systems with clearly defined responsibi
 | Graphics | Low-level graphics infrastructure |
 | Renderer | High-level rendering orchestration |
 | Assets | Asset identification, importing, and metadata |
+| Project | Project settings, lifecycle, and active project state |
 | Resources | Runtime resource loading and management |
 | ECS | Entity Component System |
 | Scene | World and scene management |
@@ -137,9 +138,32 @@ Manages the identity and source representation of engine assets.
 - **Registry:** Asset registration and tracking.
 - **Serialization:** Asset metadata serialization.
 
-Assets represent source content independently of runtime usage. The current `AssetCatalog` recursively indexes regular files under a root, returns sorted relative paths with basic extension-based types and sizes, rejects path traversal in lookups, and leaves the previous index intact when a scan fails. It is read-only and does not yet assign persistent GUIDs, import files, or write metadata.
+Assets represent source content independently of runtime usage. Assets must not depend on the Editor, UI, ImGui, or OpenGL.
 
-### 2.9 Resources
+- **Asset identity:** `AssetId` is a persistent 128-bit UUID (version 4 layout when generated). `AssetRecord` stores the GUID, project-root-relative normalized path, classified `AssetType`, size, content hash, last-write marker, and dependency GUIDs. `ValidateAssetRelativePath` rejects absolute paths, root/drive names, traversal, empty paths, and line-breaking characters.
+- **Classification and hashing:** `ClassifyAssetType` maps common extensions case-insensitively (including `.artmat` materials, shaders, textures, models, scripts, scenes, audio, and fonts). `AssetHash` computes a deterministic content hash used to reconcile records.
+- **AssetCatalog:** The older read-only recursive file index remains available. It returns sorted relative paths with basic type and size metadata, ignores configured directories/extensions, rejects path traversal, and preserves its previous index when a scan fails.
+- **AssetImporter:** Extracts metadata and dependency references from source files without touching the database or GPU. For `.artmat` material files it validates `vertex`/`fragment`/`texture`/`tint` entries and resolves shader and texture paths relative to the material file. Unresolved references are reported as warnings rather than silently rewritten.
+- **AssetDatabase:** Versioned (format 1), line-oriented persistent metadata stored at the project's database path (default `.artnae/assets.artdb`). Loading validates records and dependency edges transactionally, distinguishes unsupported versions, corrupt data, and I/O errors, and preserves the in-memory database on failure. Malformed or corrupt files are copied to a unique `.corrupt` backup before recovery. Saving is atomic: a flushed temporary file is paired with a `.bak` copy of the previous valid database before replacement.
+- **AssetRegistry:** Owns the active database plus project-root/ignore rules. Initialization starts empty in memory; loading reconciles with an existing database and recovers from corrupt databases with a warning. `Scan` reconciles files on disk with records, preserves GUIDs for unchanged assets by content reconciliation, extracts dependencies, rebuilds warnings, and updates dirty state transactionally. `MoveAsset`/`RenameAsset` move or rename a file inside the project root, preserve the asset's GUID and dependency edges, update type/path metadata, report affected dependents as warnings, and save the database. Moving or renaming a dependency asset does not rewrite references inside source files such as `.artmat` files; those paths can remain broken until edited manually. The default ignore rules skip VCS/build directories, `.artnae`, hidden entries, and `.art` project files.
+
+Assets currently provide identity, metadata, dependency tracking, and persistence only; runtime resource loading and GPU upload remain separate systems.
+
+### 2.9 Project
+
+Manages project settings and lifecycle without depending on the Editor, UI, ImGui, or OpenGL.
+
+- **ProjectSettings:** Persisted project metadata stored in a human-readable `.art` file at the project root: project GUID, name, version, optional startup scene, and asset database path (default `.artnae/assets.artdb`). The `.art` file uses the `artnae_project 1` header and `key = value` lines.
+- **ProjectFile:** Validates and atomically reads/writes `.art` files, requiring the `.art` extension, a valid project GUID, name, version, relative root, asset database path, and startup scene key. Writes go through a temporary file before replacement.
+- **Project:** An active project model combining resolved settings, resolved root and `.art` path, project-level warnings, and an owned `AssetRegistry`. Warnings merge project and registry warnings without duplicates.
+- **ProjectManager:** Headless project lifecycle operations:
+  - `CreateProject` validates the name and existing empty directory, creates `assets/`, `scenes/`, `scripts/`, and `.artnae/`, writes the `.art`, initializes and scans the registry, saves the database, and makes the project active. Failures roll back new files/directories and preserve any prior active project.
+  - `OpenProject` validates the `.art`, resolves the root, loads the asset database, reconciles by scanning, saves only when dirty, and makes the project active. Corrupt databases are backed up and rebuilt with a warning that GUIDs may change; unsupported versions fail without overwriting the database.
+  - `ImportFolder` opens an existing `.art` when exactly one is present, or turns an existing folder into a project by adding only the `.art` and `.artnae/` while preserving all existing user files byte-for-byte and scanning them read-only. Ambiguous multiple `.art` files and invalid folders are rejected; failed imports preserve the active project.
+
+The Project system owns project state while Assets owns asset identity and metadata. The dependency direction is `Editor -> Project -> Assets -> std::filesystem/Core`.
+
+### 2.10 Resources
 
 Manages resources loaded and used during engine execution.
 
@@ -151,7 +175,7 @@ Manages resources loaded and used during engine execution.
 
 Resources handles usable runtime objects, while Assets handles source content. Renderer currently loads shader, texture, and material files into explicit GPU handles; a generic resource cache/manager is not implemented.
 
-### 2.10 ECS
+### 2.11 ECS
 
 Provides an Entity Component System architecture.
 
@@ -162,7 +186,7 @@ Provides an Entity Component System architecture.
 - **Query:** Component queries.
 - **Events:** ECS-related events.
 
-### 2.11 Scene
+### 2.12 Scene
 
 Manages worlds, scenes, and object organization.
 
@@ -175,7 +199,7 @@ Manages worlds, scenes, and object organization.
 
 Scene integrates with ECS and other engine systems through defined interfaces. The current Scene supports parent-child relationships, cycle-safe reparenting, world-transform evaluation, clear/reset, and versioned file persistence for hierarchy and built-in Transform values. Reparenting and detaching preserve local transforms; destroying an entity removes only that entity and promotes its direct children to roots while retaining their local transforms. Arbitrary ECS component serialization and broader scene lifecycle remain future work.
 
-### 2.12 Audio
+### 2.13 Audio
 
 Provides audio playback and processing.
 
@@ -186,7 +210,7 @@ Provides audio playback and processing.
 - **AudioMixer:** Audio mixing and volume control.
 - **AudioEffects:** Audio processing effects.
 
-### 2.13 Physics
+### 2.14 Physics
 
 Provides physical simulation and collision functionality.
 
@@ -197,7 +221,7 @@ Provides physical simulation and collision functionality.
 - **Constraints:** Physical constraints.
 - **Queries:** Raycasts and other physics queries.
 
-### 2.14 Animation
+### 2.15 Animation
 
 Provides animation infrastructure.
 
@@ -207,7 +231,7 @@ Provides animation infrastructure.
 - **BlendTree:** Animation blending.
 - **Controllers:** Animation state and control.
 
-### 2.15 Scripting and Reflection
+### 2.16 Scripting and Reflection
 
 Keeps reflection metadata, C++ project builds, and editor workflows separate.
 
@@ -215,11 +239,11 @@ Keeps reflection metadata, C++ project builds, and editor workflows separate.
 - **Header Tool:** `ArtnaeHeaderTool` is a standalone build executable that uses Clang parsing and emits generated output outside handwritten sources.
 - **BuildSystem:** Runs CMake builds and captures/parses compiler output.
 - **ScriptEngine:** Coordinates C++ project build operations.
-- **CodeEditorPanel:** Provides dockable, per-file source editing and unsaved-document state inside the Editor.
+- **CodeEditorPanel:** Provides dockable, per-file source editing and unsaved-document state inside the Editor, including re-keying open documents after asset moves and warning about externally rewritten or removed files with explicit reload.
 
-Ordinary C++ classes do not inherit `NObject`. Reflected classes explicitly use `NCLASS()` and reflected infrastructure.
+`ScriptEngine::BuildCurrentProject` requires a `CMakeLists.txt` at the active project root and returns an explicit failure otherwise instead of walking up to build an enclosing workspace. Ordinary C++ classes do not inherit `NObject`. Reflected classes explicitly use `NCLASS()` and reflected infrastructure.
 
-### 2.16 UI
+### 2.17 UI
 
 Provides runtime user-interface functionality.
 
@@ -231,7 +255,7 @@ Provides runtime user-interface functionality.
 
 The `ArtnaeUI` target wraps the existing ImGui docking submodule with the SDL3 platform and OpenGL3 renderer backends. `UI::ImGuiLayer` owns the ImGui context and backend lifecycle, borrows the application's Window and current OpenGL context, accepts native events through the Window callback, and renders draw data without presenting the frame. The application remains responsible for creating Graphics/Renderer first and presenting after UI rendering. UI capture state is exposed to the application; UI does not take ownership of the engine Input or Renderer systems.
 
-### 2.17 Editor
+### 2.18 Editor
 
 Provides visual development and engine management tools.
 
@@ -245,9 +269,9 @@ Provides visual development and engine management tools.
 
 The Editor consumes engine functionality through public interfaces rather than owning engine implementations.
 
-`ArtnaeEditor` is a separate target layered on `ArtnaeUI` and the engine's public Scene and AssetCatalog APIs. Its Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings are separate panel classes. The Viewport and Game panels display Renderer-owned off-screen targets; the panels report their content sizes and the application resizes or recreates those targets through `Renderer` without introducing an Editor-specific rendering system. The default dock layout places Hierarchy and Asset Tree on the left, Game/Viewport tabs at the top centre, Console/Asset Browser tabs at the bottom centre, and Inspector across the right. The first launch builds this layout, the Panels menu can reset it, and `SetLayoutFile` makes ImGui load and save customized docking state between sessions.
+`ArtnaeEditor` is a separate target layered on `ArtnaeUI` and the engine's public Scene, Project, and Assets APIs. Its Viewport, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, Code Editor, and Project Hub are separate classes. `Editor` owns a `ProjectManager` and exposes the active `Project` and `AssetRegistry` to panels through `PanelContext`; `SetProjectRoot` remains a transient in-memory root mode without creating project files. Panels use registry records/GUIDs, show project metadata, database state, rescan controls, and warnings, and allow rename/move only for saved projects while re-keying open code documents. Warnings from scan/import/dependencies flow into the Console. `ProjectHub` provides Create/Open/Import tabs with native SDL3 dialogs when available, text-field fallback in headless environments, and main-thread-only ImGui result marshaling. The Viewport and Game panels display Renderer-owned off-screen targets; the panels report their content sizes and the application resizes or recreates those targets through `Renderer` without introducing an Editor-specific rendering system. The default dock layout places Hierarchy and Asset Tree on the left, Game/Viewport tabs at the top centre, Console/Asset Browser tabs at the bottom centre, and Inspector across the right. The first launch builds this layout, the Panels menu can reset it, and `SetLayoutFile` makes ImGui load and save customized docking state between sessions.
 
-### 2.18 Engine
+### 2.19 Engine
 
 Provides the central interface for initializing, coordinating, and shutting down engine systems.
 
@@ -271,7 +295,9 @@ Systems must maintain controlled dependencies.
 - Math provides reusable mathematical functionality.
 - Graphics provides low-level GPU infrastructure.
 - Renderer builds upon Graphics.
-- Assets manages source content and asset identity.
+- Assets manages source content and asset identity; Assets must not depend on Editor, UI, ImGui, or OpenGL.
+- Project manages project settings and lifecycle over Assets and filesystem/Core; Project must not depend on Editor, UI, ImGui, or OpenGL.
+- Editor integrates with Project and Assets through their public APIs in the direction `Editor -> Project -> Assets -> std::filesystem/Core`.
 - Resources manages runtime resource access and lifecycle.
 - ECS must not depend on Graphics.
 - Scene may integrate with ECS, Assets, and Resources.
@@ -303,6 +329,7 @@ Artnae/
 │   │   ├── Math/
 │   │   ├── PCH/
 │   │   ├── Physics/
+│   │   ├── Project/
 │   │   ├── Renderer/
 │   │   ├── Resources/
 │   │   ├── Scene/
@@ -318,8 +345,9 @@ Artnae/
 │   ├── src/
 │   └── CMakeLists.txt
 │
-├── Documentation/
-│   └── Architecture/
+├── Docs/
+│   ├── Architecture/
+│   └── Progress/
 │
 ├── Tests/
 │
@@ -397,5 +425,28 @@ The architecture describes both existing organization and intended future functi
 
 A directory's existence does not mean its subsystem is implemented.
 
-The current foundation includes Core logging and aligned allocation with statistics, a thread-safe event queue and typed dispatcher, a reusable frame clock and explicit time-step value, GLM-backed vector, matrix, and quaternion aliases, a generational entity registry with dense component storage and multi-
+### Implemented
 
+- **Core:** spdlog-based logging, aligned allocation with statistics and STL-compatible allocator, thread-safe typed event queue/dispatcher, frame clock, and explicit time-step value.
+- **Math:** GLM-backed vectors, matrices, and quaternions under the Artnae Math umbrella.
+- **ECS:** Generational entity handles and dense component storage with mutable/read-only multi-component iteration.
+- **Scene:** Entity creation, parent-child hierarchy, cycle-safe reparenting, composed world transforms, clear/reset behavior, and versioned file persistence for hierarchy and built-in Transform values.
+- **Window/Input:** SDL3 window lifecycle/events, keyboard/mouse/gamepad input foundations, UTF-8 text events, per-frame input state, and bindable named input actions.
+- **Graphics/Renderer:** SDL-managed OpenGL 3.3 core context, GLAD loading, depth-tested indexed mesh rendering, shader compilation, and persistent Renderer-owned mesh/shader/texture handles. Materials load from `.artmat` descriptions with relative shader/texture paths, optional texture, and tint. No cross-API RHI, RenderGraph, or general resource cache exists yet.
+- **Assets:** Persistent GUID identity, extension classification, content hashing, versioned asset database with atomic save/`.bak`/`.corrupt` recovery, dependency extraction for `.artmat` files, transactional registry scanning and reconciliation, dependency-referencing move/rename operations with warnings, and the legacy read-only `AssetCatalog`.
+- **Project:** `.art` settings files, `ProjectSettings`, `ProjectFile`, `Project`, and `ProjectManager` create/open/import flows with rollback and active-project preservation. Project and Assets have no Editor/UI/ImGui/OpenGL dependencies.
+- **Scripting/Reflection:** Header tool, reflection metadata (`NObject`, `NCLASS`, descriptors), build system, and `ScriptEngine` project build coordination with the missing-`CMakeLists.txt` guard.
+- **UI:** Separate `ArtnaeUI` target wrapping ImGui docking with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
+- **Editor:** Separate `ArtnaeEditor` target with Viewport, Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, Code Editor, and Project Hub; renderer-owned off-screen targets, centralized theme, default/resettable dock layout, persisted layout files, project/registry-backed panels, warnings, rename/move with code-editor re-keying, external file rewrite warnings/reload, and Project menu.
+- **Sandbox:** Rotating indexed cube over the demo cube scene; accepts an optional `.art` path argument to open a project and otherwise shows the Project Hub without forcing `Sandbox/assets` as the project root.
+- **Tests:** Catch2 suites for Core, ECS, Math, Assets, ProjectManager, Editor integration, and an offscreen OpenGL graphics smoke test. CI runs the graphics smoke test with Xvfb/Mesa.
+
+### Known limitations and planned work
+
+- Assets track dependencies but do not rewrite source files on rename/move. Renaming or moving a dependency asset (for example a shader or texture referenced by `.artmat`) can leave relative `.artmat` paths broken; the registry reports dependent assets as warnings but requires manual editing. Runtime resource loading/caching and scene asset serialization are not implemented.
+- Project creation/opening/import is headless-safe; Project Hub fields are simple text fields, there is no recent-project list or project template system, and native SDL3 dialogs require a real windowed video driver.
+- Building a user project requires a `CMakeLists.txt` at the project root; Artnae does not generate CMake configuration for arbitrary user projects.
+- No OS file-association registration/installer is provided; `.art` files can be passed to Sandbox via CLI or an existing association.
+- External file change detection is refresh/frame based rather than a background file watcher.
+- Audio, Physics, Animation, a runtime resource system, a broad RenderGraph/render hardware interface, arbitrary ECS component serialization, and asset references in scenes remain planned or unimplemented.
+- Current third-party dependencies are SDL3, GLM, Bullet, OpenAL Soft, Assimp, stb, ImGui, spdlog, glad, and Catch2; no additional third-party libraries were introduced for the project/asset system.

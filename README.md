@@ -22,7 +22,15 @@ The default build includes SDL3, GLAD, the static `Artnae` library, and the `San
 
 ## Projects
 
-Artnae projects store human-readable settings in a `.art` file at the project root and generated asset metadata in `.artnae/`. In the Editor, open the **Project** menu or **Project Hub** to create a project, open an existing `.art` file, or import an existing folder without moving, overwriting, or deleting its files. Native SDL3 file/folder dialogs are used when available; otherwise the same flow works through the text fields.
+Artnae projects store human-readable settings in a `.art` file at the project root and generated asset metadata in `.artnae/`.
+
+- **Create:** In the Editor's **Project** menu or **Project Hub**, enter a **Project Name** and an existing **Location** folder. The location must be empty; Artnae creates `assets/`, `scenes/`, `scripts/`, and `.artnae/`, writes the `.art` file, and builds the initial asset database. Spaces in the project name become `-` in the `.art` filename.
+- **Open:** Choose an existing `.art` file. Its containing folder is the project root. The asset registry reconciles the database with files on disk. Corrupt databases are backed up and rebuilt with a warning; unsupported database versions fail without overwriting the file.
+- **Import:** Choose an existing folder. If it already contains one `.art` file, that project is opened. Otherwise Artnae adds only a `.art` file and `.artnae/` metadata folder, scans existing files without moving, overwriting, or deleting them, and preserves their bytes. An optional project name can be supplied; otherwise a valid name is derived from the folder name.
+
+Project settings persist in the `.art` file (GUID, name, version, asset database path, optional startup scene). The asset database `.artnae/assets.artdb` stores GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Assets Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
+
+**`.artmat` dependency caveat:** Renaming or moving an asset preserves its GUID and updates the asset database, and affected dependent assets are reported as warnings in the Editor/Console. Artnae does not rewrite source files on rename/move, so relative `vertex`, `fragment`, or `texture` paths inside `.artmat` files can become broken if a referenced dependency is moved or renamed. Edit the `.artmat` file manually to repair the path.
 
 Launch the Sandbox directly into an existing project:
 
@@ -44,17 +52,33 @@ The `.art` path can also come from an operating-system file association that lau
 - Generational entity handles and dense component storage with mutable and read-only multi-component iteration.
 - GLM-backed vector, matrix, and quaternion types through the Artnae Math umbrella.
 - Scene entity creation, parent-child hierarchy, cycle-safe reparenting, composed world transforms, clear/reset behavior, and versioned file persistence for built-in transforms and hierarchy.
-- Read-only AssetCatalog scanning with sorted relative paths, common file type detection, size metadata, path-safe lookup, and preservation of the previous catalog if a scan fails.
+- Asset identity and persistence: persistent UUID `AssetId`s, `AssetRecord` metadata (path, type, size, content hash, last-write marker, dependency GUIDs), extension classification, content hashing, and path validation.
+- Versioned asset database (`.artnae/assets.artdb`, format 1) with atomic save, `.bak` recovery copy, `.corrupt` backups, typed load statuses, and corrupt-database recovery warnings.
+- `AssetImporter` for `.artmat` dependency extraction and validation; `AssetRegistry` transactional disk scanning, GUID-preserving rename/move with dependent warnings, ignore rules (`.artnae`, VCS/build directories, hidden entries, `.art`), and legacy read-only `AssetCatalog` scanning.
+- Project system: `.art` project files, `ProjectSettings`, `ProjectFile`, `Project`, and headless `ProjectManager` create/open/import flows with rollback and active-project preservation.
+- Project Hub and Project menu for Create/Open/Import, native SDL3 dialogs with headless text-field fallback, Project Settings displaying real persisted settings and database state, and project/registry warnings surfaced in the Console.
 - ImGui docking UI infrastructure in the separate `ArtnaeUI` target, with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
-- A separate `ArtnaeEditor` target with modular Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings panels. Its centralized Artnae theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox demonstrates the editor over the rendered cube.
+- A separate `ArtnaeEditor` target with modular Viewport, Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, Code Editor, and Project Hub panels. Its centralized Artnae theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox demonstrates the editor over the rendered cube.
+- Code Editor re-keys open documents after asset rename/move while preserving unsaved edits, and warns about externally rewritten or removed files with an explicit reload action.
+- Scripting build guard: `ScriptEngine::BuildCurrentProject` refuses a project without a root `CMakeLists.txt` instead of walking up to build the Artnae workspace.
 - Perspective and orthographic cameras with transform-based view matrices.
 - SDL-managed OpenGL 3.3 core context creation and GLAD function loading.
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.
 - Sandbox rendering of a rotating, vertex-colored cube through the indexed mesh path.
 - Renderer-managed persistent mesh, shader, and texture resources. Shaders load from GLSL files, and `.artmat` files describe shader paths, optional texture paths, and tint; materials keep their dependencies alive.
-- Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, and an OpenGL resource smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
+- Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor integration, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
 - Core logging through spdlog.
 
-The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files currently persist hierarchy and built-in Transform values; arbitrary ECS components and assets are not serialized yet. AssetCatalog is a read-only file index rather than a full asset database or importer. The first UI/Editor foundation is in place with renderer-owned off-screen Viewport and Game targets, dockable default layout, layout reset controls, and persisted ImGui layout settings. Project settings are not yet persisted. Render graphs, audio, physics, animation, and scripting remain planned or in progress. ECS currently provides the entity registry and component storage foundation. The presence of a subsystem header does not mean that subsystem is implemented.
+The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files currently persist hierarchy and built-in Transform values; arbitrary ECS components and asset references in scenes are not serialized yet. Assets provide identity, metadata, dependency tracking, and persistence; runtime resource loading/caching and GPU asset import are not implemented yet. Project settings and asset metadata are persisted in `.art` and `.artnae/assets.artdb`; the Editor supports creating, opening, importing, and working with projects, including rename/move and open-code-document re-keying.
+
+Current limitations:
+- Renaming/moving a dependency asset can leave relative `.artmat` paths broken. Dependency tracking reports affected assets as warnings but does not rewrite source files.
+- External file rewrite detection is refresh/frame-based (no background file watcher).
+- Building a user project requires a root `CMakeLists.txt`; Artnae does not generate project build configuration.
+- Native dialogs require a real windowed video driver; headless modes use text fields.
+- No recent-project list, project templates, multi-project editing, or OS file-association installer is provided.
+- Render graphs, audio, physics, animation, a runtime resource system, and full scripting bindings remain planned or in progress. ECS currently provides the entity registry and component storage foundation.
+
+The presence of a subsystem header does not mean that subsystem is implemented.
 
 For detailed design principles, subsystem boundaries, and development status, see [Architecture.md](Docs/Architecture/Architecture.md).
