@@ -5,6 +5,7 @@ add_executable(ArtnaeTests
     CoreTests.cpp
     ECSTests.cpp
     MathTests.cpp
+    ProjectFileTests.cpp
     SceneTests.cpp
     SceneSerializationTests.cpp
     ReflectionTests.cpp
