@@ -96,9 +96,12 @@ target_link_libraries(ArtnaeUI PUBLIC Artnae ArtnaeImGui)
 add_library(ArtnaeEditor STATIC
     Artnae/Editor/ArtnaeTheme.cpp
     Artnae/Editor/Editor.cpp
+    Artnae/Editor/EditorCamera.cpp
     Artnae/Editor/GamePanel.cpp
     Artnae/Editor/AssetTreePanel.cpp
+    Artnae/Editor/ViewportController.cpp
     Artnae/Editor/ViewportPanel.cpp
+    Artnae/Editor/ViewportRenderer.cpp
     Artnae/Editor/SceneHierarchyPanel.cpp
     Artnae/Editor/InspectorPanel.cpp
     Artnae/Editor/AssetsBrowserPanel.cpp

@@ -1,12 +1,20 @@
 #include <Editor/Editor.h>
+#include <Editor/EditorCamera.h>
+#include <Editor/ViewportController.h>
+#include <Math/Math.h>
 #include <Project/Project.h>
+#include <Scene/Scene.h>
 #include <Scripting/Scripting.h>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -47,6 +55,25 @@ namespace
         return std::any_of(messages.begin(), messages.end(), [needle](const std::string& message) {
             return message.find(needle) != std::string::npos;
         });
+    }
+
+    Artnae::Editor::ViewportInput MakeViewportInput()
+    {
+        Artnae::Editor::ViewportInput input;
+        input.Valid = true;
+        input.Hovered = true;
+        input.WindowFocused = true;
+        input.ViewportWidth = 800.0f;
+        input.ViewportHeight = 600.0f;
+        input.PixelWidth = 800;
+        input.PixelHeight = 600;
+        input.DeltaSeconds = 1.0f / 60.0f;
+        return input;
+    }
+
+    bool IsFinite3(const Artnae::Math::Vector3& value) noexcept
+    {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
 }
 
@@ -296,4 +323,522 @@ TEST_CASE("ScriptEngine build refuses projects without CMakeLists instead of wal
     REQUIRE_FALSE(std::filesystem::exists(project / "build"));
 
     std::filesystem::remove_all(workspace);
+}
+
+TEST_CASE("EditorCamera orbits around its pivot with clamped pitch and finite transforms")
+{
+    Artnae::Editor::EditorCamera camera;
+    camera.SetViewportSize(800.0f, 600.0f);
+    const auto pivotBefore = camera.GetPivot();
+    const auto positionBefore = camera.GetPosition();
+    const auto forwardBefore = camera.GetForward();
+    const float distanceBefore = glm::distance(positionBefore, pivotBefore);
+
+    camera.Orbit(0.5f, 0.3f);
+    REQUIRE(glm::distance(camera.GetPivot(), pivotBefore) == Catch::Approx(0.0f).margin(1e-5f));
+    REQUIRE(glm::distance(camera.GetForward(), forwardBefore) > 0.1f);
+    REQUIRE(glm::distance(camera.GetPosition(), camera.GetPivot()) ==
+        Catch::Approx(distanceBefore).margin(1e-4f));
+    REQUIRE(IsFinite3(camera.GetPosition()));
+
+    camera.Orbit(0.0f, 100.0f);
+    REQUIRE(camera.GetPitchRadians() <= 1.56f);
+    REQUIRE(std::isfinite(camera.GetPitchRadians()));
+    REQUIRE(IsFinite3(camera.GetForward()));
+
+    camera.Orbit(0.0f, -200.0f);
+    REQUIRE(camera.GetPitchRadians() >= -1.56f);
+    REQUIRE(std::isfinite(camera.GetPitchRadians()));
+    REQUIRE(IsFinite3(camera.GetForward()));
+    REQUIRE(glm::distance(camera.GetPosition(), camera.GetPivot()) ==
+        Catch::Approx(distanceBefore).margin(1e-4f));
+}
+
+TEST_CASE("EditorCamera pan scales with viewport height, distance, and stays in the view plane")
+{
+    Artnae::Editor::EditorCamera camera;
+    camera.SetViewportSize(800.0f, 600.0f);
+    const auto pivotBefore = camera.GetPivot();
+    const auto positionBefore = camera.GetPosition();
+    camera.Pan(100.0f, 0.0f, 800.0f, 600.0f);
+    const auto pivotDelta = camera.GetPivot() - pivotBefore;
+    const auto positionDelta = camera.GetPosition() - positionBefore;
+    REQUIRE(glm::length(pivotDelta) > 0.01f);
+    REQUIRE(std::fabs(glm::dot(pivotDelta, camera.GetForward())) == Catch::Approx(0.0f).margin(1e-4f));
+    REQUIRE(glm::length(positionDelta - pivotDelta) == Catch::Approx(0.0f).margin(1e-4f));
+
+    const float visibleHeight = 2.0f * camera.GetDistance() *
+        std::tan(glm::radians(camera.GetVerticalFovDegrees()) * 0.5f);
+    const float expected = 100.0f * visibleHeight / 600.0f;
+    REQUIRE(glm::length(pivotDelta) == Catch::Approx(expected).epsilon(1e-4f));
+
+    Artnae::Editor::EditorCamera tallViewport;
+    tallViewport.SetViewportSize(800.0f, 1200.0f);
+    const auto tallPivot = tallViewport.GetPivot();
+    tallViewport.Pan(100.0f, 0.0f, 800.0f, 1200.0f);
+    REQUIRE(glm::length(tallViewport.GetPivot() - tallPivot) ==
+        Catch::Approx(expected * 0.5f).epsilon(1e-4f));
+
+    Artnae::Editor::EditorCamera zoomedOut;
+    zoomedOut.SetViewportSize(800.0f, 600.0f);
+    zoomedOut.Zoom(-1.0f);
+    REQUIRE(zoomedOut.GetDistance() > camera.GetDistance());
+    const auto zoomedPivot = zoomedOut.GetPivot();
+    zoomedOut.Pan(100.0f, 0.0f, 800.0f, 600.0f);
+    const float zoomedExpected = 100.0f * (2.0f * zoomedOut.GetDistance() *
+        std::tan(glm::radians(zoomedOut.GetVerticalFovDegrees()) * 0.5f)) / 600.0f;
+    REQUIRE(glm::length(zoomedOut.GetPivot() - zoomedPivot) ==
+        Catch::Approx(zoomedExpected).epsilon(1e-4f));
+
+    // Invalid viewport size or non-finite deltas leave the camera untouched.
+    const auto pivotGuard = camera.GetPivot();
+    camera.Pan(100.0f, 0.0f, 0.0f, 600.0f);
+    camera.Pan(std::numeric_limits<float>::quiet_NaN(), 0.0f, 800.0f, 600.0f);
+    REQUIRE(glm::distance(camera.GetPivot(), pivotGuard) == Catch::Approx(0.0f).margin(1e-6f));
+}
+
+TEST_CASE("EditorCamera wheel zoom changes perspective distance and orthographic height monotonically")
+{
+    Artnae::Editor::EditorCamera camera;
+    camera.SetViewportSize(800.0f, 600.0f);
+    const float perspectiveDistance = camera.GetDistance();
+    camera.Zoom(1.5f);
+    REQUIRE(camera.GetDistance() < perspectiveDistance);
+    const float closerDistance = camera.GetDistance();
+    camera.Zoom(-2.0f);
+    REQUIRE(camera.GetDistance() > closerDistance);
+    REQUIRE(IsFinite3(camera.GetPosition()));
+
+    camera.SetProjectionMode(Artnae::ProjectionType::Orthographic);
+    REQUIRE(camera.GetProjectionType() == Artnae::ProjectionType::Orthographic);
+    const float orthoHeight = camera.GetOrthographicHeight();
+    camera.Zoom(1.5f);
+    REQUIRE(camera.GetOrthographicHeight() < orthoHeight);
+    const float smallerHeight = camera.GetOrthographicHeight();
+    camera.Zoom(-2.0f);
+    REQUIRE(camera.GetOrthographicHeight() > smallerHeight);
+
+    const auto pivotGuard = camera.GetPivot();
+    camera.Zoom(std::numeric_limits<float>::quiet_NaN());
+    REQUIRE(glm::distance(camera.GetPivot(), pivotGuard) == Catch::Approx(0.0f).margin(1e-6f));
+
+    camera.SetProjectionMode(Artnae::ProjectionType::Perspective);
+    REQUIRE(camera.GetProjectionType() == Artnae::ProjectionType::Perspective);
+    REQUIRE(std::isfinite(camera.GetDistance()));
+}
+
+TEST_CASE("EditorCamera fly rotates in place and moves with dt, keys, and boost")
+{
+    Artnae::Editor::EditorCamera camera;
+    camera.SetViewportSize(800.0f, 600.0f);
+    const auto positionBefore = camera.GetPosition();
+    const auto forwardBefore = camera.GetForward();
+    camera.FlyLook(0.4f, -0.2f);
+    REQUIRE(glm::length(camera.GetForward() - forwardBefore) > 0.1f);
+    REQUIRE(glm::distance(camera.GetPosition(), positionBefore) == Catch::Approx(0.0f).margin(1e-5f));
+
+    camera.FlyLook(0.0f, 100.0f);
+    REQUIRE(camera.GetPitchRadians() <= 1.56f);
+    camera.FlyLook(0.0f, -200.0f);
+    REQUIRE(camera.GetPitchRadians() >= -1.56f);
+
+    const auto forward = camera.GetForward();
+    const auto start = camera.GetPosition();
+    camera.FlyMove(1.0f, 0.0f, 0.0f, 0.5f, false);
+    const float speed = camera.GetFlySpeed();
+    REQUIRE(glm::length(camera.GetPosition() - (start + forward * (speed * 0.5f))) ==
+        Catch::Approx(0.0f).margin(1e-4f));
+
+    const auto boostedStart = camera.GetPosition();
+    camera.FlyMove(1.0f, 0.0f, 0.0f, 0.5f, true);
+    REQUIRE(glm::length(camera.GetPosition() - boostedStart) ==
+        Catch::Approx(speed * 3.0f * 0.5f).epsilon(1e-4f));
+
+    const auto invalidStart = camera.GetPosition();
+    camera.FlyMove(1.0f, 0.0f, 0.0f, 0.0f, false);
+    camera.FlyMove(1.0f, 0.0f, 0.0f, -1.0f, true);
+    camera.FlyMove(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, 0.25f, false);
+    REQUIRE(glm::distance(camera.GetPosition(), invalidStart) == Catch::Approx(0.0f).margin(1e-6f));
+
+    camera.Focus({1.0f, 2.0f, 3.0f}, 2.0f);
+    REQUIRE(glm::distance(camera.GetPivot(), {1.0f, 2.0f, 3.0f}) == Catch::Approx(0.0f).margin(1e-5f));
+    REQUIRE(std::isfinite(camera.GetDistance()));
+    REQUIRE(IsFinite3(camera.GetPosition()));
+}
+
+TEST_CASE("EditorCamera aspect and ray/screen conversions stay finite for resizes and projections")
+{
+    Artnae::Editor::EditorCamera camera;
+    camera.SetViewportSize(0.0f, 0.0f);
+    REQUIRE(std::isfinite(camera.GetAspectRatio()));
+    REQUIRE(camera.GetAspectRatio() > 0.0f);
+    const auto zeroRay = camera.ScreenPointToRay(10.0f, 10.0f);
+    REQUIRE(IsFinite3(zeroRay.Origin));
+    REQUIRE(IsFinite3(zeroRay.Direction));
+
+    camera.SetViewportSize(800.0f, 400.0f);
+    REQUIRE(camera.GetAspectRatio() == Catch::Approx(2.0f));
+    camera.SetViewportSize(0.0f, 400.0f);
+    REQUIRE(std::isfinite(camera.GetAspectRatio()));
+    REQUIRE(camera.GetAspectRatio() > 0.0f);
+    camera.SetViewportSize(800.0f, 600.0f);
+    REQUIRE(camera.GetAspectRatio() == Catch::Approx(800.0f / 600.0f));
+
+    constexpr std::array<Artnae::ProjectionType, 2> modes = {
+        Artnae::ProjectionType::Perspective,
+        Artnae::ProjectionType::Orthographic
+    };
+    constexpr std::array<Artnae::Math::Vector2, 5> pixels = {
+        Artnae::Math::Vector2{400.0f, 300.0f},
+        Artnae::Math::Vector2{0.0f, 0.0f},
+        Artnae::Math::Vector2{800.0f, 0.0f},
+        Artnae::Math::Vector2{0.0f, 600.0f},
+        Artnae::Math::Vector2{800.0f, 600.0f}
+    };
+    for (const auto mode : modes)
+    {
+        Artnae::Editor::EditorCamera testCamera;
+        testCamera.SetViewportSize(800.0f, 600.0f);
+        testCamera.SetProjectionMode(mode);
+        testCamera.Orbit(0.35f, -0.2f);
+        for (const auto& pixel : pixels)
+        {
+            const auto ray = testCamera.ScreenPointToRay(pixel.x, pixel.y);
+            REQUIRE(IsFinite3(ray.Origin));
+            REQUIRE(IsFinite3(ray.Direction));
+            REQUIRE(glm::length(ray.Direction) == Catch::Approx(1.0f).margin(1e-4f));
+            const Artnae::Math::Vector3 world = ray.Origin + ray.Direction * 5.0f;
+            Artnae::Math::Vector2 screen{};
+            REQUIRE(testCamera.WorldToScreen(world, screen));
+            REQUIRE(screen.x == Catch::Approx(pixel.x).margin(0.05f));
+            REQUIRE(screen.y == Catch::Approx(pixel.y).margin(0.05f));
+        }
+
+        // Center ray passes through the pivot in both projections.
+        const auto centerRay = testCamera.ScreenPointToRay(400.0f, 300.0f);
+        const auto toPivot = testCamera.GetPivot() - centerRay.Origin;
+        const float alongRay = glm::dot(toPivot, centerRay.Direction);
+        const float distanceToRay = glm::length(toPivot - centerRay.Direction * alongRay);
+        REQUIRE(distanceToRay == Catch::Approx(0.0f).margin(1e-3f));
+    }
+}
+
+TEST_CASE("ViewportController navigation requires hover and continues captured drags outside")
+{
+    Artnae::Editor::ViewportController controller;
+
+    Artnae::Editor::ViewportInput unhovered = MakeViewportInput();
+    unhovered.Hovered = false;
+    unhovered.Right.Pressed = true;
+    unhovered.Right.Down = true;
+    unhovered.PointerDelta = {25.0f, 10.0f};
+    unhovered.WheelDelta = 2.5f;
+    controller.Update(unhovered, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE_FALSE(controller.IsInteracting());
+    REQUIRE(controller.GetCamera().GetDistance() == Catch::Approx(3.5f).margin(1e-5f));
+    REQUIRE(controller.GetCamera().GetYawRadians() == Catch::Approx(0.0f).margin(1e-6f));
+
+    Artnae::Editor::ViewportInput orbit = MakeViewportInput();
+    orbit.AltDown = true;
+    orbit.Left.Pressed = true;
+    orbit.Left.Down = true;
+    orbit.PointerDelta = {10.0f, 0.0f};
+    const auto forwardBefore = controller.GetCamera().GetForward();
+    controller.Update(orbit, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraOrbit);
+    REQUIRE(controller.IsHovered());
+    REQUIRE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Left));
+    const auto forwardAfterPress = controller.GetCamera().GetForward();
+    REQUIRE(glm::distance(forwardAfterPress, forwardBefore) > 0.01f);
+
+    Artnae::Editor::ViewportInput dragOutside = MakeViewportInput();
+    dragOutside.Hovered = false;
+    dragOutside.WindowFocused = true;
+    dragOutside.Left.Down = true;
+    dragOutside.PointerDelta = {20.0f, 0.0f};
+    controller.Update(dragOutside, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraOrbit);
+    REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardAfterPress) > 0.01f);
+    const auto forwardBeforeRelease = controller.GetCamera().GetForward();
+
+    Artnae::Editor::ViewportInput release = MakeViewportInput();
+    release.Hovered = false;
+    release.Left.Down = false;
+    release.Left.Released = true;
+    release.PointerDelta = {30.0f, 0.0f};
+    controller.Update(release, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardBeforeRelease) ==
+        Catch::Approx(0.0f).margin(1e-5f));
+    REQUIRE_FALSE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Left));
+
+    // Middle-drag pans and right-drag flies, each keeping its own capture until release.
+    Artnae::Editor::ViewportController panController;
+    Artnae::Editor::ViewportInput pan = MakeViewportInput();
+    pan.Middle.Pressed = true;
+    pan.Middle.Down = true;
+    pan.PointerDelta = {15.0f, 0.0f};
+    const auto panPivot = panController.GetCamera().GetPivot();
+    panController.Update(pan, nullptr, nullptr);
+    REQUIRE(panController.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraPan);
+    REQUIRE(glm::distance(panController.GetCamera().GetPivot(), panPivot) > 0.001f);
+    panController.CancelInteraction();
+
+    Artnae::Editor::ViewportController flyController;
+    Artnae::Editor::ViewportInput fly = MakeViewportInput();
+    fly.Right.Pressed = true;
+    fly.Right.Down = true;
+    fly.MoveForward.Down = true;
+    fly.MoveForward.Pressed = true;
+    fly.DeltaSeconds = 0.5f;
+    const auto flyStart = flyController.GetCamera().GetPosition();
+    flyController.Update(fly, nullptr, nullptr);
+    REQUIRE(flyController.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraFly);
+    REQUIRE(glm::distance(flyController.GetCamera().GetPosition(), flyStart) ==
+        Catch::Approx(flyController.GetCamera().GetFlySpeed() * 0.5f).epsilon(1e-4f));
+    REQUIRE(flyController.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
+
+    Artnae::Editor::ViewportInput flyRelease = MakeViewportInput();
+    flyRelease.Hovered = false;
+    flyRelease.MoveForward.Down = true;
+    flyRelease.DeltaSeconds = 0.5f;
+    const auto flyReleasedFrom = flyController.GetCamera().GetPosition();
+    flyController.Update(flyRelease, nullptr, nullptr);
+    REQUIRE(flyController.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(glm::distance(flyController.GetCamera().GetPosition(), flyReleasedFrom) ==
+        Catch::Approx(0.0f).margin(1e-5f));
+}
+
+TEST_CASE("ViewportController prioritizes active navigation and ignores new presses or wheel during gestures")
+{
+    Artnae::Editor::ViewportController controller;
+    Artnae::Editor::ViewportInput orbit = MakeViewportInput();
+    orbit.AltDown = true;
+    orbit.Left.Pressed = true;
+    orbit.Left.Down = true;
+    orbit.PointerDelta = {5.0f, 0.0f};
+    controller.Update(orbit, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraOrbit);
+    const float distanceBefore = controller.GetCamera().GetDistance();
+    const auto forwardBefore = controller.GetCamera().GetForward();
+
+    Artnae::Editor::ViewportInput competing = MakeViewportInput();
+    competing.Left.Down = true;
+    competing.Right.Pressed = true;
+    competing.Right.Down = true;
+    competing.Middle.Pressed = true;
+    competing.Middle.Down = true;
+    competing.WheelDelta = 4.0f;
+    competing.PointerDelta = {0.0f, 0.0f};
+    controller.Update(competing, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraOrbit);
+    REQUIRE(controller.GetCamera().GetDistance() == Catch::Approx(distanceBefore).margin(1e-5f));
+    REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardBefore) == Catch::Approx(0.0f));
+
+    // Unmodified LMB is reserved and does not start any camera gesture.
+    controller.CancelInteraction();
+    Artnae::Editor::ViewportController lmbController;
+    Artnae::Editor::ViewportInput lmb = MakeViewportInput();
+    lmb.Left.Pressed = true;
+    lmb.Left.Down = true;
+    lmb.PointerDelta = {10.0f, 0.0f};
+    lmbController.Update(lmb, nullptr, nullptr);
+    REQUIRE(lmbController.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+}
+
+TEST_CASE("ViewportController cancellation clears capture and held input across blockers")
+{
+    for (int blocker = 0; blocker < 5; ++blocker)
+    {
+        Artnae::Editor::ViewportController controller;
+        Artnae::Editor::ViewportInput start = MakeViewportInput();
+        start.Right.Pressed = true;
+        start.Right.Down = true;
+        start.MoveForward.Down = true;
+        start.Boost.Down = true;
+        start.DeltaSeconds = 0.25f;
+        controller.Update(start, nullptr, nullptr);
+        REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraFly);
+        REQUIRE(controller.IsHovered());
+        REQUIRE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Right));
+        REQUIRE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
+        REQUIRE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Boost));
+
+        Artnae::Editor::ViewportInput cancel = MakeViewportInput();
+        cancel.Right.Down = true;
+        cancel.MoveForward.Down = true;
+        cancel.Boost.Down = true;
+        cancel.PointerDelta = {60.0f, 10.0f};
+        cancel.WheelDelta = 3.0f;
+        cancel.DeltaSeconds = 0.25f;
+        switch (blocker)
+        {
+            case 0: cancel.FocusLost = true; break;
+            case 1: cancel.WindowFocused = false; break;
+            case 2: cancel.TextInputOwned = true; break;
+            case 3: cancel.PopupOpen = true; break;
+            default: cancel.OtherItemActive = true; break;
+        }
+        const auto poseBefore = controller.GetCamera().GetPosition();
+        const auto forwardBefore = controller.GetCamera().GetForward();
+        controller.Update(cancel, nullptr, nullptr);
+        REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+        REQUIRE_FALSE(controller.IsInteracting());
+        REQUIRE_FALSE(controller.IsHovered());
+        REQUIRE_FALSE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Right));
+        REQUIRE_FALSE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
+        REQUIRE_FALSE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Boost));
+        REQUIRE(glm::distance(controller.GetCamera().GetPosition(), poseBefore) ==
+            Catch::Approx(0.0f).margin(1e-6f));
+        REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardBefore) ==
+            Catch::Approx(0.0f).margin(1e-6f));
+    }
+}
+
+TEST_CASE("ViewportController ignores stale delta and wheel on first reactivated frame")
+{
+    Artnae::Editor::ViewportController controller;
+    Artnae::Editor::ViewportInput start = MakeViewportInput();
+    start.Right.Pressed = true;
+    start.Right.Down = true;
+    start.MoveForward.Down = true;
+    start.DeltaSeconds = 0.1f;
+    controller.Update(start, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraFly);
+
+    Artnae::Editor::ViewportInput interrupt = MakeViewportInput();
+    interrupt.FocusLost = true;
+    interrupt.Right.Down = true;
+    interrupt.MoveForward.Down = true;
+    controller.Update(interrupt, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+
+    const auto positionBefore = controller.GetCamera().GetPosition();
+    const auto forwardBefore = controller.GetCamera().GetForward();
+    const float distanceBefore = controller.GetCamera().GetDistance();
+    const float yawBefore = controller.GetCamera().GetYawRadians();
+
+    Artnae::Editor::ViewportInput stale = MakeViewportInput();
+    stale.Hovered = true;
+    stale.PointerDelta = {500.0f, 250.0f};
+    stale.WheelDelta = 8.0f;
+    stale.Right.Down = true;
+    stale.MoveForward.Down = true;
+    stale.DeltaSeconds = 0.5f;
+    controller.Update(stale, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(glm::distance(controller.GetCamera().GetPosition(), positionBefore) ==
+        Catch::Approx(0.0f).margin(1e-6f));
+    REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardBefore) ==
+        Catch::Approx(0.0f).margin(1e-6f));
+    REQUIRE(controller.GetCamera().GetDistance() == Catch::Approx(distanceBefore).margin(1e-5f));
+    REQUIRE(controller.GetCamera().GetYawRadians() == Catch::Approx(yawBefore).margin(1e-6f));
+
+    // The following frame accepts fresh input normally.
+    Artnae::Editor::ViewportInput fresh = MakeViewportInput();
+    fresh.Hovered = true;
+    fresh.WheelDelta = 1.0f;
+    controller.Update(fresh, nullptr, nullptr);
+    REQUIRE(controller.GetCamera().GetDistance() < distanceBefore);
+}
+
+TEST_CASE("ViewportController escape cancels active camera gestures and is consumed once")
+{
+    Artnae::Editor::ViewportController controller;
+    Artnae::Editor::ViewportInput start = MakeViewportInput();
+    start.Right.Pressed = true;
+    start.Right.Down = true;
+    start.DeltaSeconds = 0.1f;
+    controller.Update(start, nullptr, nullptr);
+    REQUIRE(controller.IsInteracting());
+    const auto pose = controller.GetCamera().GetPosition();
+
+    Artnae::Editor::ViewportInput escape = MakeViewportInput();
+    escape.Right.Down = true;
+    escape.PointerDelta = {80.0f, 20.0f};
+    escape.Escape.Pressed = true;
+    escape.Escape.Down = true;
+    controller.Update(escape, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(controller.WasEscapeConsumed());
+    REQUIRE(glm::distance(controller.GetCamera().GetPosition(), pose) == Catch::Approx(0.0f).margin(1e-5f));
+
+    Artnae::Editor::ViewportInput next = MakeViewportInput();
+    controller.Update(next, nullptr, nullptr);
+    REQUIRE_FALSE(controller.WasEscapeConsumed());
+
+    Artnae::Editor::ViewportInput idleEscape = MakeViewportInput();
+    idleEscape.Escape.Pressed = true;
+    controller.Update(idleEscape, nullptr, nullptr);
+    REQUIRE_FALSE(controller.WasEscapeConsumed());
+}
+
+TEST_CASE("ViewportController ignores invalid or zero-sized viewport input")
+{
+    Artnae::Editor::ViewportController controller;
+    Artnae::Editor::ViewportInput start = MakeViewportInput();
+    start.Right.Pressed = true;
+    start.Right.Down = true;
+    start.MoveForward.Down = true;
+    controller.Update(start, nullptr, nullptr);
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraFly);
+    const auto positionBefore = controller.GetCamera().GetPosition();
+
+    for (int blocker = 0; blocker < 4; ++blocker)
+    {
+        Artnae::Editor::ViewportInput invalid = MakeViewportInput();
+        invalid.Right.Down = true;
+        invalid.MoveForward.Down = true;
+        invalid.PointerDelta = {50.0f, 20.0f};
+        invalid.WheelDelta = 2.0f;
+        invalid.DeltaSeconds = 0.5f;
+        switch (blocker)
+        {
+            case 0: invalid.Valid = false; break;
+            case 1: invalid.ViewportWidth = 0.0f; break;
+            case 2: invalid.ViewportHeight = -1.0f; break;
+            default: invalid.ViewportWidth = std::numeric_limits<float>::quiet_NaN(); break;
+        }
+        controller.Update(invalid, nullptr, nullptr);
+        REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+        REQUIRE_FALSE(controller.IsHovered());
+        REQUIRE_FALSE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Right));
+        REQUIRE_FALSE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
+        REQUIRE(glm::distance(controller.GetCamera().GetPosition(), positionBefore) ==
+            Catch::Approx(0.0f).margin(1e-6f));
+    }
+}
+
+TEST_CASE("ViewportController CancelInteraction is idempotent and SetActiveScene cancels interaction")
+{
+    Artnae::Editor::ViewportController controller;
+    Artnae::Editor::ViewportInput start = MakeViewportInput();
+    start.Right.Pressed = true;
+    start.Right.Down = true;
+    start.MoveForward.Down = true;
+    controller.Update(start, nullptr, nullptr);
+    REQUIRE(controller.IsInteracting());
+    controller.CancelInteraction();
+    controller.CancelInteraction();
+    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE_FALSE(controller.IsHovered());
+    REQUIRE_FALSE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Right));
+    REQUIRE_FALSE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
+
+    Artnae::Editor::Editor editor;
+    Artnae::Scene firstScene;
+    Artnae::Scene secondScene;
+    editor.SetActiveScene(&firstScene);
+    Artnae::Editor::ViewportInput fly = MakeViewportInput();
+    fly.Right.Pressed = true;
+    fly.Right.Down = true;
+    editor.GetViewportController().Update(fly, &firstScene, nullptr);
+    REQUIRE(editor.IsViewportInteracting());
+    editor.SetActiveScene(&secondScene);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE_FALSE(editor.GetViewportController().IsHovered());
+    REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
+        Artnae::Editor::ViewportMouseButton::Right));
 }

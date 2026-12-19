@@ -42,6 +42,7 @@ namespace Artnae::Editor
 
     void Editor::SetActiveScene(Scene* scene) noexcept
     {
+        m_ViewportController.CancelInteraction();
         m_ActiveScene = scene;
         m_Selection = {};
     }
@@ -328,8 +329,11 @@ namespace Artnae::Editor
         PollBuildCompletion();
         m_ProjectHub.PollNativeDialog();
         ApplyArtnaeTheme();
-        if (m_ActiveScene && !m_ActiveScene->GetRegistry().IsAlive(m_Selection))
+        if (m_ActiveScene && m_Selection && !m_ActiveScene->GetRegistry().IsAlive(m_Selection))
+        {
+            m_ViewportController.CancelInteraction();
             m_Selection = {};
+        }
         if (!m_LayoutFileUtf8.empty())
             ImGui::GetIO().IniFilename = m_LayoutFileUtf8.c_str();
 
@@ -344,7 +348,8 @@ namespace Artnae::Editor
     void Editor::Render(
         const UI::ImGuiLayer& ui,
         RenderTargetView viewportImage,
-        RenderTargetView gameImage)
+        RenderTargetView gameImage,
+        float deltaSeconds)
     {
         if (!ui.IsFrameActive())
             return;
@@ -357,7 +362,10 @@ namespace Artnae::Editor
             .BuildDiagnostics = &m_BuildDiagnostics,
             .CodeEditor = &m_CodeEditorPanel,
             .ViewportImage = viewportImage,
-            .GameImage = gameImage
+            .GameImage = gameImage,
+            .Viewport = &m_ViewportController,
+            .ActiveRenderer = m_ActiveRenderer,
+            .DeltaSeconds = deltaSeconds
         };
         m_GamePanel.Render(context);
         m_ViewportPanel.Render(context);
@@ -368,6 +376,45 @@ namespace Artnae::Editor
             panel->Render(context);
         }
         m_ProjectHub.Render(*this);
+    }
+
+    bool Editor::InitializeViewportRenderer(Renderer& renderer, std::string* error)
+    {
+        if (!m_ViewportRenderer.Initialize(renderer, error))
+        {
+            m_ActiveRenderer = nullptr;
+            if (error && !error->empty())
+                AddConsoleMessage("Viewport renderer initialization failed: " + *error);
+            return false;
+        }
+        m_ActiveRenderer = &renderer;
+        return true;
+    }
+
+    void Editor::ShutdownViewportRenderer(Renderer& renderer) noexcept
+    {
+        m_ViewportController.CancelInteraction();
+        m_ViewportRenderer.Shutdown(renderer);
+        if (m_ActiveRenderer == &renderer)
+            m_ActiveRenderer = nullptr;
+    }
+
+    bool Editor::RenderViewport(Renderer& renderer, RenderTargetHandle target, std::string* error)
+    {
+        std::string localError;
+        if (!m_ViewportRenderer.Render(
+                renderer, target, m_ActiveScene, m_ViewportController, &localError))
+        {
+            m_ViewportController.CancelInteraction();
+            if (error)
+                *error = localError;
+            else if (!localError.empty())
+                AddConsoleMessage("Viewport render failed: " + localError);
+            return false;
+        }
+        if (error)
+            error->clear();
+        return true;
     }
 
     bool Editor::SetPanelVisible(std::string_view panelName, bool visible) noexcept

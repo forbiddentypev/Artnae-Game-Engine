@@ -26,6 +26,11 @@ namespace Artnae
 
         [[nodiscard]] ProjectionType GetProjectionType() const noexcept { return m_ProjectionType; }
         [[nodiscard]] const Math::Matrix4& GetProjectionMatrix() const noexcept { return m_Projection; }
+        [[nodiscard]] float GetVerticalFovDegrees() const noexcept { return m_VerticalFovDegrees; }
+        [[nodiscard]] float GetOrthographicHeight() const noexcept { return m_OrthographicHeight; }
+        [[nodiscard]] float GetAspectRatio() const noexcept { return m_AspectRatio; }
+        [[nodiscard]] float GetNearPlane() const noexcept { return m_NearPlane; }
+        [[nodiscard]] float GetFarPlane() const noexcept { return m_FarPlane; }
 
         void SetPerspective(float verticalFovDegrees, float aspectRatio, float nearPlane, float farPlane)
         {

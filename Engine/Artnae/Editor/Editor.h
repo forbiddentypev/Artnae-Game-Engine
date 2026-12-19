@@ -11,6 +11,7 @@
 #include "ProjectSettingsPanel.h"
 #include "SceneHierarchyPanel.h"
 #include "ViewportPanel.h"
+#include "ViewportRenderer.h"
 
 #include <Project/Project.h>
 #include <UI/UI.h>
@@ -67,7 +68,14 @@ namespace Artnae::Editor
         void Render(
             const UI::ImGuiLayer& ui,
             RenderTargetView viewportImage = {},
-            RenderTargetView gameImage = {});
+            RenderTargetView gameImage = {},
+            float deltaSeconds = 0.0f);
+        [[nodiscard]] bool InitializeViewportRenderer(Renderer& renderer, std::string* error = nullptr);
+        void ShutdownViewportRenderer(Renderer& renderer) noexcept;
+        [[nodiscard]] bool RenderViewport(
+            Renderer& renderer,
+            RenderTargetHandle target,
+            std::string* error = nullptr);
 
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
         [[nodiscard]] const std::vector<std::string>& GetConsoleMessages() const noexcept
@@ -85,6 +93,30 @@ namespace Artnae::Editor
         void ResetLayout() noexcept;
         [[nodiscard]] std::pair<int, int> GetViewportRenderSize() const noexcept;
         [[nodiscard]] std::pair<int, int> GetGameRenderSize() const noexcept;
+        [[nodiscard]] ViewportController& GetViewportController() noexcept { return m_ViewportController; }
+        [[nodiscard]] const ViewportController& GetViewportController() const noexcept { return m_ViewportController; }
+        [[nodiscard]] ViewportPanel& GetViewportPanel() noexcept { return m_ViewportPanel; }
+        [[nodiscard]] const ViewportPanel& GetViewportPanel() const noexcept { return m_ViewportPanel; }
+        [[nodiscard]] const EditorCamera& GetViewportCamera() const noexcept
+        {
+            return m_ViewportController.GetCamera();
+        }
+        [[nodiscard]] const Math::Matrix4& GetViewportViewMatrix() const noexcept
+        {
+            return m_ViewportController.GetCamera().GetViewMatrix();
+        }
+        [[nodiscard]] const Math::Matrix4& GetViewportProjectionMatrix() const noexcept
+        {
+            return m_ViewportController.GetCamera().GetProjectionMatrix();
+        }
+        [[nodiscard]] bool IsViewportInteracting() const noexcept
+        {
+            return m_ViewportController.IsInteracting();
+        }
+        [[nodiscard]] bool WasViewportEscapeConsumed() const noexcept
+        {
+            return m_ViewportController.WasEscapeConsumed();
+        }
 
     private:
         void RenderDockspace();
@@ -107,6 +139,9 @@ namespace Artnae::Editor
 
         ViewportPanel m_ViewportPanel;
         GamePanel m_GamePanel;
+        ViewportController m_ViewportController;
+        ViewportRenderer m_ViewportRenderer;
+        Renderer* m_ActiveRenderer = nullptr;
         SceneHierarchyPanel m_SceneHierarchyPanel;
         AssetTreePanel m_AssetTreePanel;
         InspectorPanel m_InspectorPanel;

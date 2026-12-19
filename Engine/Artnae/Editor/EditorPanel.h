@@ -13,6 +13,7 @@
 namespace Artnae::Editor
 {
     class CodeEditorPanel;
+    class ViewportController;
 
     struct PanelSize
     {
@@ -31,6 +32,9 @@ namespace Artnae::Editor
         CodeEditorPanel* CodeEditor = nullptr;
         RenderTargetView ViewportImage;
         RenderTargetView GameImage;
+        ViewportController* Viewport = nullptr;
+        Renderer* ActiveRenderer = nullptr;
+        float DeltaSeconds = 0.0f;
     };
 
     class EditorPanel

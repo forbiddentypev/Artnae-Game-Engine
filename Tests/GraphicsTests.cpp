@@ -10,13 +10,54 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 
+#include <SDL3/SDL.h>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
+
+namespace
+{
+    std::array<unsigned char, 4> ReadTargetPixel(
+        const Artnae::RenderTargetView& view,
+        int x,
+        int y) noexcept
+    {
+        std::array<unsigned char, 4> pixel{};
+        GLint previousFramebuffer = 0;
+        GLint previousViewport[4]{};
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+        glGetIntegerv(GL_VIEWPORT, previousViewport);
+        GLuint framebuffer = 0;
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D,
+            static_cast<GLuint>(view.Texture),
+            0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+            glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFramebuffer));
+        glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
+        glDeleteFramebuffers(1, &framebuffer);
+        return pixel;
+    }
+
+    bool MatricesDiffer(const Artnae::Math::Matrix4& a, const Artnae::Math::Matrix4& b) noexcept
+    {
+        for (int column = 0; column < 4; ++column)
+            for (int row = 0; row < 4; ++row)
+                if (std::abs(a[column][row] - b[column][row]) > 1e-5f)
+                    return true;
+        return false;
+    }
+}
 
 TEST_CASE("OpenGL device loads material assets, draws, and releases resource dependencies")
 {
@@ -442,5 +483,513 @@ TEST_CASE("Renderer::DrawScene draws visible meshes with world hierarchy and ski
     renderer.DestroyMaterial(greenMaterial);
     REQUIRE(renderer.DestroyShader(shader, &error));
     renderer.DestroyMesh(mesh);
+    renderer.Destroy();
+}
+
+TEST_CASE("Editor viewport renders the scene with same-frame camera input and resized targets")
+{
+    const char* display = std::getenv("DISPLAY");
+    const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
+    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
+        SKIP("No desktop display is available for the viewport render graphics test.");
+
+    Artnae::Window window;
+    std::string error;
+    if (!window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Viewport Render Test",
+        .Width = 800,
+        .Height = 600,
+        .Resizable = true,
+        .OpenGL = true
+    }, &error)) {
+        if (requireGraphics)
+            FAIL("Could not create the viewport render test window: " + error);
+        SKIP("Could not open a usable display: " + error);
+    }
+
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    Artnae::UI::ImGuiLayer ui;
+    REQUIRE(ui.Initialize(window, {}, &error));
+
+    Artnae::Scene scene;
+    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr std::array<Artnae::RenderVertex, 4> vertices = {{
+        {{-0.7f, -0.7f, 0.0f}, white, {0.0f, 0.0f}},
+        {{ 0.7f, -0.7f, 0.0f}, white, {1.0f, 0.0f}},
+        {{ 0.7f,  0.7f, 0.0f}, white, {1.0f, 1.0f}},
+        {{-0.7f,  0.7f, 0.0f}, white, {0.0f, 1.0f}}
+    }};
+    constexpr std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
+    Artnae::MeshHandle mesh;
+    REQUIRE(renderer.CreateMesh(vertices, indices, mesh, &error));
+    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
+    Artnae::ShaderHandle shader;
+    REQUIRE(renderer.CreateShaderFromFiles(
+        assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
+    Artnae::MaterialHandle redMaterial;
+    REQUIRE(renderer.CreateMaterial(
+        Artnae::MaterialDescription{shader, Artnae::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
+        redMaterial, &error));
+    const auto entity = scene.CreateEntity();
+    auto& meshRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(entity);
+    meshRenderer.Mesh = mesh;
+    meshRenderer.Material = redMaterial;
+
+    Artnae::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    REQUIRE(editor.SetPanelVisible("Game", false));
+    REQUIRE(editor.InitializeViewportRenderer(renderer, &error));
+    constexpr Artnae::RenderColor clearColor{0.035f, 0.055f, 0.09f, 1.0f};
+
+    Artnae::RenderTargetHandle viewportTarget;
+    Artnae::RenderTargetView viewportView;
+
+    auto EnsureTarget = [&]() {
+        const auto size = editor.GetViewportRenderSize();
+        if (size.first <= 0 || size.second <= 0)
+        {
+            viewportView = {};
+            return false;
+        }
+        if (!viewportTarget)
+        {
+            REQUIRE(renderer.CreateRenderTarget(size.first, size.second, viewportTarget, &error));
+        }
+        else
+        {
+            Artnae::RenderTargetView current;
+            REQUIRE(renderer.GetRenderTargetView(viewportTarget, current));
+            if (current.Width != size.first || current.Height != size.second)
+                REQUIRE(renderer.ResizeRenderTarget(viewportTarget, size.first, size.second, &error));
+        }
+        REQUIRE(renderer.GetRenderTargetView(viewportTarget, viewportView));
+        return static_cast<bool>(viewportView);
+    };
+
+    auto FullFrame = [&](float deltaSeconds) {
+        REQUIRE(ui.BeginFrame());
+        REQUIRE(renderer.BeginFrame(clearColor));
+        editor.PrepareFrame(ui);
+        EnsureTarget();
+        editor.Render(ui, viewportView, {}, deltaSeconds);
+        REQUIRE(editor.RenderViewport(renderer, viewportTarget, &error));
+        REQUIRE(glGetError() == GL_NO_ERROR);
+        REQUIRE(ui.EndFrame());
+        REQUIRE(renderer.EndFrame());
+    };
+
+    for (int warmup = 0; warmup < 3; ++warmup)
+        FullFrame(1.0f / 60.0f);
+
+    REQUIRE(viewportView);
+    REQUIRE(editor.GetViewportPanel().GetImageSize().Width > 0.0f);
+    REQUIRE(editor.GetViewportPanel().GetImageSize().Height > 0.0f);
+    {
+        const auto pixel = ReadTargetPixel(
+            viewportView,
+            viewportView.Width / 2,
+            viewportView.Height / 2);
+        REQUIRE(pixel[0] > 200);
+        REQUIRE(pixel[1] < 50);
+        REQUIRE(pixel[2] < 50);
+    }
+
+    const auto imagePosition = editor.GetViewportPanel().GetImageScreenPosition();
+    const auto imageSize = editor.GetViewportPanel().GetImageSize();
+    const ImVec2 viewportCenter{
+        imagePosition.x + imageSize.Width * 0.5f,
+        imagePosition.y + imageSize.Height * 0.5f
+    };
+    ImGuiIO& io = ImGui::GetIO();
+
+    // Focus the viewport with a reserved left click (no camera gesture).
+    io.AddMousePosEvent(viewportCenter.x, viewportCenter.y);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    FullFrame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportPanel().IsImageActive());
+    REQUIRE_FALSE(editor.IsViewportInteracting());
+
+    io.AddMousePosEvent(viewportCenter.x, viewportCenter.y);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    FullFrame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportPanel().IsImageFocused());
+    REQUIRE(editor.GetViewportPanel().IsImageHovered());
+    REQUIRE_FALSE(editor.GetViewportPanel().IsImageActive());
+    REQUIRE_FALSE(editor.IsViewportInteracting());
+
+    // A wheel event must be observable after Editor::Render and used by RenderViewport
+    // in the very same frame.
+    const float distanceBefore = editor.GetViewportCamera().GetDistance();
+    const auto viewMatrixBefore = editor.GetViewportViewMatrix();
+    io.AddMousePosEvent(viewportCenter.x, viewportCenter.y);
+    io.AddMouseWheelEvent(0.0f, 1.0f);
+    REQUIRE(ui.BeginFrame());
+    REQUIRE(renderer.BeginFrame(clearColor));
+    editor.PrepareFrame(ui);
+    EnsureTarget();
+    editor.Render(ui, viewportView, {}, 1.0f / 60.0f);
+    REQUIRE(editor.GetViewportPanel().GetLastInput().WheelDelta == Catch::Approx(1.0f));
+    REQUIRE(editor.GetViewportCamera().GetDistance() < distanceBefore);
+    REQUIRE(MatricesDiffer(editor.GetViewportViewMatrix(), viewMatrixBefore));
+    const auto viewMatrixAfterInput = editor.GetViewportViewMatrix();
+    REQUIRE(editor.RenderViewport(renderer, viewportTarget, &error));
+    REQUIRE(MatricesDiffer(editor.GetViewportViewMatrix(), viewMatrixBefore));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(ui.EndFrame());
+    REQUIRE(renderer.EndFrame());
+    REQUIRE(editor.GetViewportViewMatrix() == viewMatrixAfterInput);
+    {
+        const auto pixel = ReadTargetPixel(
+            viewportView,
+            viewportView.Width / 2,
+            viewportView.Height / 2);
+        REQUIRE(pixel[0] > 200);
+        REQUIRE(pixel[1] < 50);
+        REQUIRE(pixel[2] < 50);
+    }
+
+    // Rescaling the window resizes the target, updates the fresh RenderTargetView,
+    // and updates the editor camera aspect before rendering.
+    const auto oldSize = editor.GetViewportRenderSize();
+    const auto oldView = viewportView;
+    REQUIRE(SDL_SetWindowSize(
+        static_cast<SDL_Window*>(window.GetNativeHandle()), 960, 680));
+    REQUIRE(ui.BeginFrame());
+    REQUIRE(renderer.BeginFrame(clearColor));
+    editor.PrepareFrame(ui);
+    const auto newSize = editor.GetViewportRenderSize();
+    REQUIRE((newSize.first != oldSize.first || newSize.second != oldSize.second));
+    EnsureTarget();
+    REQUIRE(viewportView.Width == newSize.first);
+    REQUIRE(viewportView.Height == newSize.second);
+    REQUIRE((viewportView.Width != oldView.Width || viewportView.Height != oldView.Height));
+    editor.Render(ui, viewportView, {}, 1.0f / 60.0f);
+    const auto resizedImage = editor.GetViewportPanel().GetImageSize();
+    REQUIRE(editor.GetViewportCamera().GetAspectRatio() ==
+        Catch::Approx(resizedImage.Width / resizedImage.Height).margin(1e-4f));
+    REQUIRE(editor.RenderViewport(renderer, viewportTarget, &error));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(ui.EndFrame());
+    REQUIRE(renderer.EndFrame());
+    {
+        const auto pixel = ReadTargetPixel(
+            viewportView,
+            viewportView.Width / 2,
+            viewportView.Height / 2);
+        REQUIRE(pixel[0] > 200);
+        REQUIRE(pixel[1] < 50);
+        REQUIRE(pixel[2] < 50);
+    }
+
+    editor.ShutdownViewportRenderer(renderer);
+    if (viewportTarget)
+        renderer.DestroyRenderTarget(viewportTarget);
+    renderer.DestroyMaterial(redMaterial);
+    REQUIRE(renderer.DestroyShader(shader, &error));
+    renderer.DestroyMesh(mesh);
+    ui.Shutdown();
+    renderer.Destroy();
+}
+
+TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers, and consumes Escape")
+{
+    const char* display = std::getenv("DISPLAY");
+    const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
+    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
+        SKIP("No desktop display is available for the viewport input boundary graphics test.");
+
+    Artnae::Window window;
+    std::string error;
+    if (!window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Viewport Input Test",
+        .Width = 800,
+        .Height = 600,
+        .Resizable = false,
+        .OpenGL = true
+    }, &error)) {
+        if (requireGraphics)
+            FAIL("Could not create the viewport input test window: " + error);
+        SKIP("Could not open a usable display: " + error);
+    }
+
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    Artnae::UI::ImGuiLayer ui;
+    REQUIRE(ui.Initialize(window, {}, &error));
+    ImGui::GetIO().ConfigInputTrickleEventQueue = false;
+    Artnae::Editor::Editor editor;
+    REQUIRE(editor.SetPanelVisible("Game", false));
+    constexpr Artnae::RenderColor clearColor{0.035f, 0.055f, 0.09f, 1.0f};
+
+    Artnae::RenderTargetHandle viewportTarget;
+    Artnae::RenderTargetView viewportView;
+    auto EnsureTarget = [&]() {
+        const auto size = editor.GetViewportRenderSize();
+        if (size.first <= 0 || size.second <= 0)
+        {
+            viewportView = {};
+            return;
+        }
+        if (!viewportTarget)
+            REQUIRE(renderer.CreateRenderTarget(size.first, size.second, viewportTarget, &error));
+        else
+        {
+            Artnae::RenderTargetView current;
+            REQUIRE(renderer.GetRenderTargetView(viewportTarget, current));
+            if (current.Width != size.first || current.Height != size.second)
+                REQUIRE(renderer.ResizeRenderTarget(viewportTarget, size.first, size.second, &error));
+        }
+        REQUIRE(renderer.GetRenderTargetView(viewportTarget, viewportView));
+    };
+
+    char inputTextBuffer[64] = "input";
+    bool drawInputWindow = false;
+    bool requestViewportWindowFocus = false;
+    auto Frame = [&](float deltaSeconds) {
+        REQUIRE(ui.BeginFrame());
+        if (requestViewportWindowFocus)
+        {
+            ImGui::SetWindowFocus("Viewport");
+            requestViewportWindowFocus = false;
+        }
+        REQUIRE(renderer.BeginFrame(clearColor));
+        editor.PrepareFrame(ui);
+        EnsureTarget();
+        editor.Render(ui, viewportView, {}, deltaSeconds);
+        if (drawInputWindow)
+        {
+            ImGui::SetNextWindowPos(ImVec2(5.0f, 70.0f), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(170.0f, 64.0f), ImGuiCond_Always);
+            ImGui::Begin("Viewport Input Ownership Test");
+            ImGui::InputText("##Field", inputTextBuffer, sizeof(inputTextBuffer));
+            ImGui::End();
+        }
+        REQUIRE(ui.EndFrame());
+        REQUIRE(renderer.EndFrame());
+    };
+    auto SetMouse = [](float x, float y) {
+        ImGui::GetIO().AddMousePosEvent(x, y);
+    };
+
+    for (int warmup = 0; warmup < 3; ++warmup)
+        Frame(1.0f / 60.0f);
+    REQUIRE(viewportView);
+    const auto imagePosition = editor.GetViewportPanel().GetImageScreenPosition();
+    const auto imageSize = editor.GetViewportPanel().GetImageSize();
+    REQUIRE(imageSize.Width > 0.0f);
+    REQUIRE(imageSize.Height > 0.0f);
+    const ImVec2 center{
+        imagePosition.x + imageSize.Width * 0.5f,
+        imagePosition.y + imageSize.Height * 0.5f
+    };
+
+    // Focus with a reserved left click, then verify hover ownership.
+    SetMouse(center.x, center.y);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportPanel().IsImageActive());
+    SetMouse(center.x, center.y);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportPanel().IsImageFocused());
+    REQUIRE(editor.GetViewportPanel().IsImageHovered());
+    REQUIRE_FALSE(editor.GetViewportPanel().IsImageActive());
+    REQUIRE_FALSE(editor.IsViewportInteracting());
+
+    // Right-drag capture continues outside the image and ends on release.
+    SetMouse(center.x, center.y);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::CameraFly);
+    REQUIRE(editor.GetViewportPanel().IsImageActive());
+    const auto forwardBeforeDrag = editor.GetViewportCamera().GetForward();
+    const auto positionBeforeDrag = editor.GetViewportCamera().GetPosition();
+
+    SetMouse(center.x + 30.0f, center.y - 12.0f);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::CameraFly);
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeDrag) > 0.01f);
+    const auto forwardBeforeOutside = editor.GetViewportCamera().GetForward();
+    const auto positionBeforeOutside = editor.GetViewportCamera().GetPosition();
+
+    SetMouse(5.0f, 5.0f);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::CameraFly);
+    REQUIRE(editor.GetViewportPanel().IsImageActive());
+    REQUIRE_FALSE(editor.GetViewportPanel().IsImageHovered());
+    REQUIRE_FALSE(editor.GetViewportController().IsHovered());
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeOutside) > 0.01f);
+    const auto forwardBeforeRelease = editor.GetViewportCamera().GetForward();
+    const auto positionBeforeRelease = editor.GetViewportCamera().GetPosition();
+
+    SetMouse(5.0f, 5.0f);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE_FALSE(editor.GetViewportController().IsHovered());
+    REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
+        Artnae::Editor::ViewportMouseButton::Right));
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeRelease) < 1e-5f);
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeRelease) < 1e-5f);
+    (void)positionBeforeDrag;
+
+    // Focus loss cancels the gesture and clears ownership/held state.
+    SetMouse(center.x, center.y);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportPanel().IsImageHovered());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::CameraFly);
+    const auto positionBeforeFocusLoss = editor.GetViewportCamera().GetPosition();
+    const auto forwardBeforeFocusLoss = editor.GetViewportCamera().GetForward();
+    ImGui::GetIO().AddFocusEvent(false);
+    SetMouse(center.x + 20.0f, center.y);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE_FALSE(editor.GetViewportController().IsHovered());
+    REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
+        Artnae::Editor::ViewportMouseButton::Right));
+    REQUIRE_FALSE(editor.GetViewportPanel().IsImageHovered());
+    REQUIRE_FALSE(editor.GetViewportPanel().IsImageActive());
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeFocusLoss) < 1e-5f);
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeFocusLoss) < 1e-5f);
+
+    // Reactivation ignores stale pointer delta/wheel on its first frame, then resumes.
+    ImGui::GetIO().AddFocusEvent(true);
+    requestViewportWindowFocus = true;
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    SetMouse(center.x + 90.0f, center.y - 35.0f);
+    ImGui::GetIO().AddMouseWheelEvent(0.0f, 2.0f);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(editor.GetViewportPanel().IsImageHovered());
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeFocusLoss) < 1e-5f);
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeFocusLoss) < 1e-5f);
+    REQUIRE(editor.GetViewportCamera().GetDistance() == Catch::Approx(3.5f).margin(1e-5f));
+
+    SetMouse(center.x + 90.0f, center.y - 35.0f);
+    ImGui::GetIO().AddMouseWheelEvent(0.0f, 1.0f);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportCamera().GetDistance() < 3.5f);
+
+    // An active ImGui text input blocks hover, wheel, and camera button input.
+    const auto viewBeforeInputBlock = editor.GetViewportViewMatrix();
+    const float distanceBeforeInputBlock = editor.GetViewportCamera().GetDistance();
+    drawInputWindow = true;
+    SetMouse(80.0f, 106.0f);
+    Frame(1.0f / 60.0f);
+    SetMouse(80.0f, 106.0f);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    Frame(1.0f / 60.0f);
+    SetMouse(80.0f, 106.0f);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    Frame(1.0f / 60.0f);
+    REQUIRE(ImGui::GetIO().WantTextInput);
+    SetMouse(center.x, center.y);
+    ImGui::GetIO().AddMouseWheelEvent(0.0f, 2.0f);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE_FALSE(editor.GetViewportController().IsHovered());
+    REQUIRE_FALSE(editor.GetViewportPanel().IsImageHovered());
+    REQUIRE(editor.GetViewportPanel().GetLastInput().Valid);
+    REQUIRE_FALSE(editor.GetViewportPanel().GetLastInput().Hovered);
+    REQUIRE(editor.GetViewportPanel().GetLastInput().WheelDelta == Catch::Approx(0.0f));
+    REQUIRE_FALSE(editor.GetViewportPanel().GetLastInput().Right.Down);
+    REQUIRE_FALSE(editor.GetViewportPanel().GetLastInput().MoveForward.Down);
+    REQUIRE(editor.GetViewportCamera().GetDistance() == Catch::Approx(distanceBeforeInputBlock));
+    REQUIRE_FALSE(MatricesDiffer(editor.GetViewportViewMatrix(), viewBeforeInputBlock));
+
+    // Deactivate the input widget, then focus the viewport again.
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    SetMouse(center.x, center.y);
+    Frame(1.0f / 60.0f);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    SetMouse(center.x, center.y);
+    Frame(1.0f / 60.0f);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    drawInputWindow = false;
+    SetMouse(center.x, center.y);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportPanel().IsImageFocused());
+    REQUIRE(editor.GetViewportPanel().IsImageHovered());
+
+    // Escape cancels an active camera gesture, preserves pose, and is consumed once.
+    SetMouse(center.x, center.y);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::CameraFly);
+    const auto positionBeforeEscape = editor.GetViewportCamera().GetPosition();
+    const auto forwardBeforeEscape = editor.GetViewportCamera().GetForward();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    SetMouse(center.x + 25.0f, center.y);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(editor.WasViewportEscapeConsumed());
+    REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
+        Artnae::Editor::ViewportMouseButton::Right));
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeEscape) < 1e-5f);
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeEscape) < 1e-5f);
+
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    SetMouse(center.x, center.y);
+    Frame(1.0f / 60.0f);
+    REQUIRE_FALSE(editor.WasViewportEscapeConsumed());
+
+    // Hiding the viewport cancels an active gesture and consumes no input.
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    SetMouse(center.x, center.y);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::CameraFly);
+    const auto positionBeforeHide = editor.GetViewportCamera().GetPosition();
+    const auto forwardBeforeHide = editor.GetViewportCamera().GetForward();
+    REQUIRE(editor.SetPanelVisible("Viewport", false));
+    SetMouse(center.x + 60.0f, center.y);
+    ImGui::GetIO().AddMouseWheelEvent(0.0f, 2.0f);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE_FALSE(editor.GetViewportController().IsHovered());
+    REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
+        Artnae::Editor::ViewportMouseButton::Right));
+    REQUIRE(editor.GetViewportPanel().GetImageSize().Width == 0.0f);
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeHide) < 1e-5f);
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeHide) < 1e-5f);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_W, true);
+    SetMouse(center.x, center.y);
+    ImGui::GetIO().AddMouseWheelEvent(0.0f, 2.0f);
+    Frame(1.0f / 60.0f);
+    REQUIRE(editor.GetViewportController().GetInteractionState() ==
+        Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE_FALSE(editor.GetViewportController().IsKeyHeld(
+        Artnae::Editor::ViewportNavigationKey::Forward));
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeHide) < 1e-5f);
+    REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeHide) < 1e-5f);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_W, false);
+    REQUIRE(editor.SetPanelVisible("Viewport", true));
+    Frame(1.0f / 60.0f);
+
+    editor.ShutdownViewportRenderer(renderer);
+    if (viewportTarget)
+        renderer.DestroyRenderTarget(viewportTarget);
+    ui.Shutdown();
     renderer.Destroy();
 }
