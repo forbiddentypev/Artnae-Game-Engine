@@ -94,6 +94,7 @@ target_precompile_headers(ArtnaeUI PRIVATE Artnae/PCH/pch.h)
 target_link_libraries(ArtnaeUI PUBLIC Artnae ArtnaeImGui)
 
 add_library(ArtnaeEditor STATIC
+    Artnae/Editor/TransformMath.cpp
     Artnae/Editor/ArtnaeTheme.cpp
     Artnae/Editor/Editor.cpp
     Artnae/Editor/EditorCamera.cpp

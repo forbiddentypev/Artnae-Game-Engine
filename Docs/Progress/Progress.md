@@ -2,6 +2,12 @@
 
 Updated: 2026-12-19
 
+## Editor Viewport 2.0 — Stage 4
+
+The editor now has a headless `TransformMath` module for hierarchy aware world and local operations and drag snapshots. Translation supports invertible parent matrices. World rotation requires a rigid or uniformly scaled parent, and world scaling rejects results that require shear. The Scene and Transform types remain unchanged.
+
+The new transform tests cover hierarchy composition, world and local operations, invalid inputs and snapshot restoration. The full build and all three CTest targets passed with offscreen OpenGL required. Selection and gizmos remain scheduled for later stages.
+
 ## Editor Viewport 2.0 — Stage 3
 
 The procedural sky, horizon, ground reference and world grid use the existing Renderer. The viewport reuses its resources across frames and resizes. Failed environment initialization falls back to scene rendering and reports the error in the Editor Console.
