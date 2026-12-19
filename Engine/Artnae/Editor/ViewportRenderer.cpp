@@ -4,6 +4,7 @@
 #include "TransformGizmo.h"
 
 #include <Scene/Scene.h>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <array>
@@ -131,13 +132,38 @@ void main()
                 << "const float kFadeStart = " << FormatFloat(settings.GroundFadeStart) << ";\n"
                 << "const float kHalfExtent = " << FormatFloat(settings.GroundHalfExtent) << ";\n"
                 << R"glsl(
+uniform vec3 u_AmbientColor;
+uniform vec3 u_DirectionalLightDirection;
+uniform vec3 u_DirectionalLightColor;
+uniform mat4 u_ShadowMatrix;
+uniform sampler2D u_ShadowMap;
+uniform bool u_HasShadowMap;
+float shadowAmount(vec3 world, float bias)
+{
+    if (!u_HasShadowMap)
+        return 0.0;
+    vec4 clip = u_ShadowMatrix * vec4(world, 1.0);
+    vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
+    if (p.z <= 0.0 || p.z >= 1.0 || any(lessThan(p.xy, vec2(0.0))) ||
+        any(greaterThan(p.xy, vec2(1.0))))
+        return 0.0;
+    vec2 texel = 1.0 / vec2(textureSize(u_ShadowMap, 0));
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y)
+            shadow += p.z - bias > texture(u_ShadowMap, p.xy + vec2(x, y) * texel).r ? 1.0 : 0.0;
+    return shadow / 9.0;
+}
 void main()
 {
     float radial = length(v_World.xz);
     float fade = 1.0 - smoothstep(kFadeStart, kHalfExtent, radial);
     if (fade <= 0.001)
         discard;
-    FragColor = vec4(kGround.rgb, kGround.a * fade);
+    float diffuse = max(dot(vec3(0.0, 1.0, 0.0), normalize(-u_DirectionalLightDirection)), 0.0);
+    float shadow = shadowAmount(v_World, max(0.0015 * (1.0 - diffuse), 0.0004));
+    vec3 light = u_AmbientColor + (1.0 - shadow) * diffuse * u_DirectionalLightColor;
+    FragColor = vec4(kGround.rgb * light, kGround.a * fade);
 }
 )glsl";
             return source.str();
@@ -391,6 +417,18 @@ void main()
         if (!std::isfinite(GridFadeStart) || GridFadeStart < 0.0f ||
             !std::isfinite(GridFadeEnd) || GridFadeEnd <= GridFadeStart)
             return false;
+        const auto finiteVector = [](const Math::Vector3& value) {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        };
+        const float directionLengthSquared = glm::dot(SunDirection, SunDirection);
+        if (!finiteVector(SunDirection) || !std::isfinite(directionLengthSquared) ||
+            directionLengthSquared < 1e-8f ||
+            !finiteVector(SunColor) || !finiteVector(AmbientColor) ||
+            glm::any(glm::lessThan(SunColor, Math::Vector3{0.0f})) ||
+            glm::any(glm::lessThan(AmbientColor, Math::Vector3{0.0f})) ||
+            ShadowMapSize <= 0 || ShadowMapSize > 8192 ||
+            !std::isfinite(4.0f * ShadowExtent) || ShadowExtent <= 0.1f)
+            return false;
         return true;
     }
 
@@ -438,6 +476,8 @@ void main()
         DestroyGizmoResources(renderer);
         if (renderer.IsReady())
         {
+            if (m_ShadowMap)
+                renderer.DestroyRenderTarget(m_ShadowMap);
             if (m_SkyMaterial)
                 renderer.DestroyMaterial(m_SkyMaterial);
             if (m_GroundMaterial)
@@ -463,6 +503,7 @@ void main()
         m_GridShader = {};
         m_FullscreenMesh = {};
         m_GroundMesh = {};
+        m_ShadowMap = {};
         m_EnvironmentReady = false;
     }
 
@@ -683,6 +724,12 @@ void main() { FragColor = u_Tint; }
             return false;
         }
 
+        if (!renderer.CreateShadowMap(settings.ShadowMapSize, settings.ShadowMapSize, m_ShadowMap, &resourceError))
+        {
+            SetError(error, "Could not create viewport shadow map: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
         m_EnvironmentReady = true;
         if (!InitializeGizmo(renderer, resourceError))
         {
@@ -720,13 +767,39 @@ void main() { FragColor = u_Tint; }
             SetError(error, "Viewport render target is unavailable.");
             return false;
         }
+        const EditorCamera& camera = controller.GetCamera();
+        SceneDrawSettings lighting;
+        if (m_EnvironmentReady)
+        {
+            lighting.Enabled = true;
+            lighting.AmbientColor = m_Settings.AmbientColor;
+            lighting.DirectionalDirection = glm::normalize(m_Settings.SunDirection);
+            lighting.DirectionalColor = m_Settings.SunColor;
+            if (scene && m_ShadowMap)
+            {
+                const float extent = m_Settings.ShadowExtent;
+                const Math::Vector3 center = camera.GetPivot();
+                const Math::Vector3 up = std::abs(lighting.DirectionalDirection.y) > 0.99f
+                    ? Math::Vector3{0.0f, 0.0f, 1.0f} : Math::Vector3{0.0f, 1.0f, 0.0f};
+                const auto lightView = glm::lookAt(
+                    center - lighting.DirectionalDirection * (2.0f * extent), center, up);
+                const auto lightProjection = glm::ortho(
+                    -extent, extent, -extent, extent, 0.1f, 4.0f * extent);
+                lighting.ShadowMatrix = lightProjection * lightView;
+                if (!renderer.DrawDirectionalShadows(m_ShadowMap, *scene, lightView, lightProjection))
+                {
+                    SetError(error, "Could not render the viewport directional shadow map before the scene target.");
+                    return false;
+                }
+                lighting.ShadowMap = m_ShadowMap;
+            }
+        }
         if (!renderer.BeginRenderTarget(target, ViewportClearColor))
         {
             SetError(error, "Could not begin the viewport render target.");
             return false;
         }
 
-        const EditorCamera& camera = controller.GetCamera();
         const Math::Matrix4& view = camera.GetViewMatrix();
         const Math::Matrix4& projection = camera.GetProjectionMatrix();
         const Math::Matrix4 identity{1.0f};
@@ -751,7 +824,7 @@ void main() { FragColor = u_Tint; }
             }
             if (drawSucceeded && scene)
             {
-                (void)renderer.DrawScene(*scene, view, projection);
+                (void)renderer.DrawScene(*scene, view, projection, lighting);
             }
             if (drawSucceeded && !renderer.DrawMesh(
                     m_GroundMesh, m_GroundMaterial, identity, view, projection,
@@ -763,7 +836,7 @@ void main() { FragColor = u_Tint; }
                         .PolygonOffset = true,
                         .PolygonOffsetFactor = 1.0f,
                         .PolygonOffsetUnits = 1.0f
-                    }))
+                    }, lighting))
             {
                 failRender("Could not draw the viewport ground pass.");
             }

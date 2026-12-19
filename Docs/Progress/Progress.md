@@ -2,6 +2,12 @@
 
 Updated: 2026-12-19
 
+## Editor Viewport 2.0 — Stage 7
+
+The viewport now renders directional shadows into a depth-only map before the scene target. The editor ground receives ambient and directional lighting and filtered shadows from visible entities with shadow casting enabled. Material shaders can opt into the standard lighting uniforms documented in the architecture guide. Existing unlit materials remain compatible.
+
+The shadow volume follows the camera pivot and has a configurable extent and resolution. Mesh vertices currently lack normals, so custom lit materials must derive or supply geometry-specific normals. The full build and all three CTest targets passed with offscreen OpenGL required. Graphics tests cover depth sampling, texture units, shader validation, caster movement and disabling shadows. The offscreen Sandbox started successfully. Interactive appearance was not visually inspected.
+
 ## Editor Viewport 2.0 — Stage 6
 
 The viewport now supports translation, rotation and scaling through world and local gizmos. W, E and R select tools, and X switches space. Handles retain a constant screen size, highlight on hover and remain visible while active behind scene geometry.

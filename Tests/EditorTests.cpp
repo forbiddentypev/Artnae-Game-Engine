@@ -920,6 +920,15 @@ TEST_CASE("Viewport environment settings validate ranges and compute fade helper
     invalid = settings;
     invalid.GroundColor.A = 1.5f;
     REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.SunDirection = Artnae::Math::Vector3{0.0f};
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.ShadowMapSize = 0;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.ShadowExtent = std::numeric_limits<float>::infinity();
+    REQUIRE_FALSE(invalid.IsValid());
 }
 
 TEST_CASE("Viewport renderer resource initialization failure is reported safely")

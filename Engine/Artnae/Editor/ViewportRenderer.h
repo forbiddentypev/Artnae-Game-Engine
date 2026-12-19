@@ -68,6 +68,12 @@ namespace Artnae::Editor
         float GridFadeStart = 25.0f;
         float GridFadeEnd = 100.0f;
 
+        Math::Vector3 SunDirection{-0.4f, -1.0f, -0.3f};
+        Math::Vector3 SunColor{0.65f, 0.62f, 0.57f};
+        Math::Vector3 AmbientColor{0.35f, 0.37f, 0.40f};
+        int ShadowMapSize = 1024;
+        float ShadowExtent = 25.0f;
+
         [[nodiscard]] bool IsValid() const noexcept;
         [[nodiscard]] float ComputeGridFade(float distance) const noexcept;
         [[nodiscard]] float ComputeGroundFade(float radialDistance) const noexcept;
@@ -136,6 +142,7 @@ namespace Artnae::Editor
         MaterialHandle m_GridMaterial;
         MeshHandle m_FullscreenMesh;
         MeshHandle m_GroundMesh;
+        RenderTargetHandle m_ShadowMap;
         ShaderHandle m_GizmoShader;
         std::array<MaterialHandle, 9> m_GizmoMaterials{};
         std::array<MeshHandle, 4> m_GizmoMeshes{};

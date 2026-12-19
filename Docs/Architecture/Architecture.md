@@ -128,6 +128,39 @@ The current Renderer loads vertex/fragment GLSL files and image files, and reads
 
 Graphics handles low-level GPU infrastructure; Renderer handles how the scene is rendered.
 
+### Directional lighting and shadows
+
+`SceneDrawSettings` enables ambient and directional lighting for shaders that opt into
+the standard uniforms. The default draw path supplies white ambient and zero directional
+color, with shadows disabled. Existing shaders that omit these uniforms continue to work.
+The direction is the world-space direction in which light rays travel.
+
+| Uniform | GLSL type | Meaning |
+|---|---|---|
+| `u_AmbientColor` | `vec3` | Ambient light color and intensity |
+| `u_DirectionalLightDirection` | `vec3` | Direction of light rays in world space |
+| `u_DirectionalLightColor` | `vec3` | Directional light color and intensity |
+| `u_ShadowMatrix` | `mat4` | World-to-light clip-space matrix |
+| `u_ShadowMap` | `sampler2D` | Depth texture on texture unit 1 |
+| `u_HasShadowMap` | `bool` | Whether the depth texture is available |
+
+Shaders transform world positions with `u_ShadowMatrix`, divide by W, then map
+clip coordinates from [-1, 1] to [0, 1] for depth comparison. Apply a small depth
+bias and disregard samples outside the light frustum. Material textures remain on
+unit 0. Mesh vertices currently contain position, color and UV only. Lit shaders
+can derive flat normals from world-position derivatives or use geometry-specific
+normal calculations.
+
+Active lighting uniforms are optional, but their types must match the table.
+Shader creation reports a named error for an incompatible type or size, which
+file-backed material loading can surface in the Editor Console.
+
+The Renderer draws visible `MeshRenderer` components with `CastShadows` enabled
+into a depth-only target before the scene target begins. The viewport owns its
+shadow map and uses a camera-pivot-centered orthographic light volume. Its ground
+shader receives shadows, while arbitrary material shaders must implement the
+lighting contract to receive them. Shadow coverage is limited to that volume.
+
 ### 2.8 Assets
 
 Manages the identity and source representation of engine assets.

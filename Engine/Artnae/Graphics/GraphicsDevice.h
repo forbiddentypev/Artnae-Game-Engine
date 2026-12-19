@@ -81,6 +81,17 @@ namespace Artnae
         [[nodiscard]] explicit operator bool() const noexcept { return Texture != 0; }
     };
 
+    // Direction points along the light rays in world space.
+    struct GraphicsLighting
+    {
+        bool Enabled = false;
+        Math::Vector3 AmbientColor{0.2f};
+        Math::Vector3 DirectionalDirection{-0.4f, -1.0f, -0.3f};
+        Math::Vector3 DirectionalColor{0.8f};
+        Math::Matrix4 ShadowMatrix{1.0f};
+        RenderTargetHandle ShadowMap;
+    };
+
     class GraphicsDevice
     {
     public:
@@ -107,6 +118,8 @@ namespace Artnae
         [[nodiscard]] bool BeginRenderTarget(RenderTargetHandle target, GraphicsColor clearColor) noexcept;
         [[nodiscard]] bool EndRenderTarget() noexcept;
         [[nodiscard]] bool GetRenderTargetView(RenderTargetHandle target, RenderTargetView& view) const noexcept;
+        [[nodiscard]] bool CreateShadowMap(int width, int height, RenderTargetHandle& target, std::string* error = nullptr);
+        [[nodiscard]] bool GetShadowMapView(RenderTargetHandle target, RenderTargetView& view) const noexcept;
 
         [[nodiscard]] bool CreateMesh(
             std::span<const GraphicsVertex> vertices,
@@ -151,6 +164,10 @@ namespace Artnae
             const Math::Matrix4& view,
             const Math::Matrix4& projection,
             const DrawState& state) noexcept;
+        [[nodiscard]] bool DrawMesh(
+            MeshHandle mesh, ShaderHandle shader, TextureHandle texture, GraphicsColor tint,
+            const Math::Matrix4& model, const Math::Matrix4& view, const Math::Matrix4& projection,
+            const DrawState& state, const GraphicsLighting& lighting) noexcept;
 
     private:
         struct Impl;

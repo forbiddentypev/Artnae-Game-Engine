@@ -184,6 +184,7 @@ namespace Artnae
         };
 
         GraphicsDevice Device;
+        ShaderHandle ShadowShader;
         std::unordered_map<std::uint64_t, Material> Materials;
     };
 
@@ -267,6 +268,61 @@ namespace Artnae
     bool Renderer::GetRenderTargetView(RenderTargetHandle target, RenderTargetView& view) const noexcept
     {
         return IsReady() && m_Impl->Device.GetRenderTargetView(target, view);
+    }
+
+    bool Renderer::CreateShadowMap(int width, int height, RenderTargetHandle& target, std::string* error)
+    {
+        target = {};
+        if (!IsReady())
+        {
+            if (error)
+                *error = "Shadow maps require an initialized Renderer.";
+            return false;
+        }
+        if (!m_Impl->ShadowShader)
+        {
+            constexpr std::string_view vertex = R"glsl(
+#version 330 core
+layout(location = 0) in vec3 a_Position;
+uniform mat4 u_Model;
+uniform mat4 u_View;
+uniform mat4 u_Projection;
+void main() { gl_Position = u_Projection * u_View * u_Model * vec4(a_Position, 1.0); }
+)glsl";
+            constexpr std::string_view fragment = R"glsl(
+#version 330 core
+void main() {}
+)glsl";
+            if (!m_Impl->Device.CreateShader(vertex, fragment, m_Impl->ShadowShader, error))
+                return false;
+        }
+        return m_Impl->Device.CreateShadowMap(width, height, target, error);
+    }
+
+    bool Renderer::GetShadowMapView(RenderTargetHandle target, RenderTargetView& view) const noexcept
+    {
+        return IsReady() && m_Impl->Device.GetShadowMapView(target, view);
+    }
+
+    bool Renderer::DrawDirectionalShadows(
+        RenderTargetHandle target, const Scene& scene,
+        const Math::Matrix4& lightView, const Math::Matrix4& lightProjection) noexcept
+    {
+        RenderTargetView view;
+        if (!GetShadowMapView(target, view) || !m_Impl->ShadowShader ||
+            !m_Impl->Device.BeginRenderTarget(target, {}))
+            return false;
+        bool succeeded = true;
+        scene.GetRegistry().Each<Transform, MeshRenderer>(
+            [&](Entity entity, const Transform&, const MeshRenderer& mesh) {
+                if (!mesh.Visible || !mesh.CastShadows || !m_Impl->Device.HasMesh(mesh.Mesh))
+                    return;
+                if (!m_Impl->Device.DrawMesh(mesh.Mesh, m_Impl->ShadowShader, {}, {},
+                        scene.GetWorldTransform(entity), lightView, lightProjection, DrawState{}))
+                    succeeded = false;
+            });
+        const bool ended = m_Impl->Device.EndRenderTarget();
+        return succeeded && ended;
     }
 
     bool Renderer::CreateMesh(
@@ -513,6 +569,14 @@ namespace Artnae
         const Math::Matrix4& projection,
         const DrawState& state) noexcept
     {
+        return DrawMesh(mesh, material, model, view, projection, state, {});
+    }
+
+    bool Renderer::DrawMesh(
+        MeshHandle mesh, MaterialHandle material, const Math::Matrix4& model,
+        const Math::Matrix4& view, const Math::Matrix4& projection,
+        const DrawState& state, const SceneDrawSettings& settings) noexcept
+    {
         if (!IsReady() || !m_Impl->Device.HasMesh(mesh) || !material)
             return false;
         const auto found = m_Impl->Materials.find(material.Value);
@@ -520,7 +584,7 @@ namespace Artnae
             return false;
         const auto& resource = found->second;
         return m_Impl->Device.DrawMesh(
-            mesh, resource.Shader, resource.Texture, resource.Tint, model, view, projection, state);
+            mesh, resource.Shader, resource.Texture, resource.Tint, model, view, projection, state, settings);
     }
 
     std::size_t Renderer::DrawScene(
@@ -529,7 +593,6 @@ namespace Artnae
         const Math::Matrix4& projection,
         const SceneDrawSettings& settings) noexcept
     {
-        (void)settings;
         if (!IsReady())
             return 0;
         std::size_t drawn = 0;
@@ -545,7 +608,7 @@ namespace Artnae
                 const Math::Matrix4 model = scene.GetWorldTransform(entity);
                 if (m_Impl->Device.DrawMesh(
                         renderer.Mesh, resource.Shader, resource.Texture, resource.Tint,
-                        model, view, projection, DrawState{}))
+                        model, view, projection, DrawState{}, settings))
                     ++drawn;
             });
         return drawn;

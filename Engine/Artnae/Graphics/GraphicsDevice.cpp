@@ -153,6 +153,12 @@ namespace Artnae
             GLint TintLocation = -1;
             GLint TextureLocation = -1;
             GLint HasTextureLocation = -1;
+            GLint AmbientLocation = -1;
+            GLint DirectionLocation = -1;
+            GLint LightColorLocation = -1;
+            GLint ShadowMatrixLocation = -1;
+            GLint ShadowMapLocation = -1;
+            GLint HasShadowMapLocation = -1;
         };
 
         struct RenderTargetObjects
@@ -160,12 +166,15 @@ namespace Artnae
             GLuint Framebuffer = 0;
             GLuint ColorTexture = 0;
             GLuint DepthBuffer = 0;
+            GLuint DepthTexture = 0;
             int Width = 0;
             int Height = 0;
         };
 
         void DestroyRenderTargetObjects(RenderTargetObjects& target) noexcept
         {
+            if (target.DepthTexture)
+                glDeleteTextures(1, &target.DepthTexture);
             if (target.DepthBuffer)
                 glDeleteRenderbuffers(1, &target.DepthBuffer);
             if (target.ColorTexture)
@@ -244,6 +253,55 @@ namespace Artnae
             return true;
         }
 
+        bool AllocateShadowMapObjects(int width, int height, RenderTargetObjects& target, std::string* error)
+        {
+            GLint limit = 0;
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+            if (width <= 0 || height <= 0 || width > limit || height > limit)
+            {
+                if (error)
+                    *error = "Shadow map dimensions exceed the OpenGL texture limits.";
+                return false;
+            }
+            GLint framebuffer = 0, texture = 0;
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+            ClearGraphicsErrors();
+            glGenFramebuffers(1, &target.Framebuffer);
+            glGenTextures(1, &target.DepthTexture);
+            bool complete = target.Framebuffer && target.DepthTexture;
+            if (complete)
+            {
+                glBindTexture(GL_TEXTURE_2D, target.DepthTexture);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0,
+                    GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+                constexpr GLfloat border[]{1.0f, 1.0f, 1.0f, 1.0f};
+                glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
+                glBindFramebuffer(GL_FRAMEBUFFER, target.Framebuffer);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, target.DepthTexture, 0);
+                glDrawBuffer(GL_NONE);
+                glReadBuffer(GL_NONE);
+                complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+                    glGetError() == GL_NO_ERROR;
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(framebuffer));
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
+            if (!complete)
+            {
+                DestroyRenderTargetObjects(target);
+                if (error)
+                    *error = "OpenGL could not create a complete depth shadow map.";
+                return false;
+            }
+            target.Width = width;
+            target.Height = height;
+            return true;
+        }
+
         GLuint CompileShader(GLenum type, const std::string& source, std::string* error)
         {
             const GLuint shader = glCreateShader(type);
@@ -269,6 +327,42 @@ namespace Artnae
                 *error = "OpenGL shader compilation failed: " + log;
             glDeleteShader(shader);
             return 0;
+        }
+
+        bool ValidateLightingUniforms(GLuint program, std::string* error)
+        {
+            struct UniformContract
+            {
+                const char* Name;
+                GLenum Type;
+                const char* TypeName;
+            };
+            constexpr UniformContract contracts[]{
+                {"u_AmbientColor", GL_FLOAT_VEC3, "vec3"},
+                {"u_DirectionalLightDirection", GL_FLOAT_VEC3, "vec3"},
+                {"u_DirectionalLightColor", GL_FLOAT_VEC3, "vec3"},
+                {"u_ShadowMatrix", GL_FLOAT_MAT4, "mat4"},
+                {"u_ShadowMap", GL_SAMPLER_2D, "sampler2D"},
+                {"u_HasShadowMap", GL_BOOL, "bool"}
+            };
+            for (const auto& contract : contracts)
+            {
+                GLuint index = GL_INVALID_INDEX;
+                glGetUniformIndices(program, 1, &contract.Name, &index);
+                if (index == GL_INVALID_INDEX)
+                    continue;
+                GLint type = 0, size = 0;
+                glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_TYPE, &type);
+                glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_SIZE, &size);
+                if (type != static_cast<GLint>(contract.Type) || size != 1)
+                {
+                    if (error)
+                        *error = std::string("Lighting uniform ") + contract.Name +
+                            " must be a single " + contract.TypeName + ".";
+                    return false;
+                }
+            }
+            return true;
         }
 
         bool BuildShaderProgram(
@@ -317,12 +411,25 @@ namespace Artnae
                 return false;
             }
 
+            if (!ValidateLightingUniforms(result.Program, error))
+            {
+                glDeleteProgram(result.Program);
+                result.Program = 0;
+                return false;
+            }
+
             result.ModelLocation = glGetUniformLocation(result.Program, "u_Model");
             result.ViewLocation = glGetUniformLocation(result.Program, "u_View");
             result.ProjectionLocation = glGetUniformLocation(result.Program, "u_Projection");
             result.TintLocation = glGetUniformLocation(result.Program, "u_Tint");
             result.TextureLocation = glGetUniformLocation(result.Program, "u_Texture");
             result.HasTextureLocation = glGetUniformLocation(result.Program, "u_HasTexture");
+            result.AmbientLocation = glGetUniformLocation(result.Program, "u_AmbientColor");
+            result.DirectionLocation = glGetUniformLocation(result.Program, "u_DirectionalLightDirection");
+            result.LightColorLocation = glGetUniformLocation(result.Program, "u_DirectionalLightColor");
+            result.ShadowMatrixLocation = glGetUniformLocation(result.Program, "u_ShadowMatrix");
+            result.ShadowMapLocation = glGetUniformLocation(result.Program, "u_ShadowMap");
+            result.HasShadowMapLocation = glGetUniformLocation(result.Program, "u_HasShadowMap");
             return true;
         }
     }
@@ -514,6 +621,35 @@ namespace Artnae
         return true;
     }
 
+    bool GraphicsDevice::CreateShadowMap(
+        int width, int height, RenderTargetHandle& target, std::string* error)
+    {
+        target = {};
+        if (error)
+            error->clear();
+        if (!IsReady() || !m_Impl->MakeCurrent() || m_Impl->ActiveRenderTarget != 0)
+        {
+            if (error)
+                *error = "Shadow maps require an idle, initialized graphics device.";
+            return false;
+        }
+        RenderTargetObjects objects;
+        if (!AllocateShadowMapObjects(width, height, objects, error))
+            return false;
+        const auto id = NextResourceId();
+        try
+        {
+            m_Impl->RenderTargets.emplace(id, objects);
+        }
+        catch (...)
+        {
+            DestroyRenderTargetObjects(objects);
+            throw;
+        }
+        target.Value = id;
+        return true;
+    }
+
     bool GraphicsDevice::ResizeRenderTarget(
         RenderTargetHandle target, int width, int height, std::string* error)
     {
@@ -535,7 +671,9 @@ namespace Artnae
         if (found->second.Width == width && found->second.Height == height)
             return true;
         RenderTargetObjects replacement;
-        if (!AllocateRenderTargetObjects(width, height, replacement, error))
+        if (!(found->second.DepthTexture
+            ? AllocateShadowMapObjects(width, height, replacement, error)
+            : AllocateRenderTargetObjects(width, height, replacement, error)))
             return false;
         DestroyRenderTargetObjects(found->second);
         found->second = replacement;
@@ -568,8 +706,18 @@ namespace Artnae
         const auto& objects = m_Impl->RenderTargets.at(target.Value);
         glBindFramebuffer(GL_FRAMEBUFFER, objects.Framebuffer);
         glViewport(0, 0, objects.Width, objects.Height);
-        glClearColor(clearColor.R, clearColor.G, clearColor.B, clearColor.A);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        // Clearing depth must work even if a previous pass disabled depth writes.
+        GLboolean depthWrite = GL_TRUE;
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+        glDepthMask(GL_TRUE);
+        if (objects.DepthTexture)
+            glClear(GL_DEPTH_BUFFER_BIT);
+        else
+        {
+            glClearColor(clearColor.R, clearColor.G, clearColor.B, clearColor.A);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        }
+        glDepthMask(depthWrite);
         if (glGetError() != GL_NO_ERROR)
         {
             glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_Impl->PreviousFramebuffer));
@@ -598,7 +746,21 @@ namespace Artnae
         if (!HasRenderTarget(target))
             return false;
         const auto& objects = m_Impl->RenderTargets.at(target.Value);
+        if (!objects.ColorTexture)
+            return false;
         view = {static_cast<std::uintptr_t>(objects.ColorTexture), objects.Width, objects.Height};
+        return true;
+    }
+
+    bool GraphicsDevice::GetShadowMapView(RenderTargetHandle target, RenderTargetView& view) const noexcept
+    {
+        view = {};
+        if (!HasRenderTarget(target))
+            return false;
+        const auto& objects = m_Impl->RenderTargets.at(target.Value);
+        if (!objects.DepthTexture)
+            return false;
+        view = {static_cast<std::uintptr_t>(objects.DepthTexture), objects.Width, objects.Height};
         return true;
     }
 
@@ -886,6 +1048,14 @@ namespace Artnae
         const Math::Matrix4& projection,
         const DrawState& state) noexcept
     {
+        return DrawMesh(mesh, shader, texture, tint, model, view, projection, state, {});
+    }
+
+    bool GraphicsDevice::DrawMesh(
+        MeshHandle mesh, ShaderHandle shader, TextureHandle texture, GraphicsColor tint,
+        const Math::Matrix4& model, const Math::Matrix4& view, const Math::Matrix4& projection,
+        const DrawState& state, const GraphicsLighting& lighting) noexcept
+    {
         if (!HasMesh(mesh) || !HasShader(shader) || (texture && !HasTexture(texture)) || !m_Impl->MakeCurrent())
             return false;
         ClearGraphicsErrors();
@@ -900,6 +1070,31 @@ namespace Artnae
         glUniform4f(shaderObjects.TintLocation, tint.R, tint.G, tint.B, tint.A);
         glUniform1i(shaderObjects.HasTextureLocation, texture ? 1 : 0);
         glUniform1i(shaderObjects.TextureLocation, 0);
+        RenderTargetView shadowView;
+        const bool hasShadow = lighting.Enabled && lighting.ShadowMap &&
+            m_Impl->ActiveRenderTarget != lighting.ShadowMap.Value &&
+            GetShadowMapView(lighting.ShadowMap, shadowView);
+        // Missing uniforms have location -1 and are optional for unlit materials.
+        const Math::Vector3 ambient = lighting.Enabled ? lighting.AmbientColor : Math::Vector3{1.0f};
+        const Math::Vector3 lightColor = lighting.Enabled ? lighting.DirectionalColor : Math::Vector3{0.0f};
+        if (shaderObjects.AmbientLocation >= 0)
+            glUniform3fv(shaderObjects.AmbientLocation, 1, glm::value_ptr(ambient));
+        if (shaderObjects.DirectionLocation >= 0)
+            glUniform3fv(shaderObjects.DirectionLocation, 1, glm::value_ptr(lighting.DirectionalDirection));
+        if (shaderObjects.LightColorLocation >= 0)
+            glUniform3fv(shaderObjects.LightColorLocation, 1, glm::value_ptr(lightColor));
+        if (shaderObjects.ShadowMatrixLocation >= 0)
+            glUniformMatrix4fv(shaderObjects.ShadowMatrixLocation, 1, GL_FALSE, glm::value_ptr(lighting.ShadowMatrix));
+        if (shaderObjects.HasShadowMapLocation >= 0)
+            glUniform1i(shaderObjects.HasShadowMapLocation, hasShadow ? 1 : 0);
+        if (shaderObjects.ShadowMapLocation >= 0)
+            glUniform1i(shaderObjects.ShadowMapLocation, 1);
+        GLint previousActiveTexture = GL_TEXTURE0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
+        glActiveTexture(GL_TEXTURE1);
+        GLint previousShadowTexture = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousShadowTexture);
+        glBindTexture(GL_TEXTURE_2D, hasShadow ? static_cast<GLuint>(shadowView.Texture) : 0);
         glActiveTexture(GL_TEXTURE0);
         const auto textureFound = texture ? m_Impl->Textures.find(texture.Value) : m_Impl->Textures.end();
         glBindTexture(GL_TEXTURE_2D, texture ? textureFound->second : 0);
@@ -907,6 +1102,9 @@ namespace Artnae
         glDrawElements(GL_TRIANGLES, meshObjects.IndexCount, GL_UNSIGNED_INT, nullptr);
         glBindVertexArray(0);
         glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousShadowTexture));
+        glActiveTexture(static_cast<GLenum>(previousActiveTexture));
         RestoreGraphicsState(savedState);
         return glGetError() == GL_NO_ERROR;
     }

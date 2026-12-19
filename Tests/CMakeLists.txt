@@ -34,7 +34,7 @@ target_link_libraries(ArtnaeEditorTests PRIVATE ArtnaeEditor Catch2::Catch2WithM
 target_include_directories(ArtnaeEditorTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Artnae)
 add_test(NAME ArtnaeEditorTests COMMAND ArtnaeEditorTests)
 
-add_executable(ArtnaeGraphicsTests GraphicsTests.cpp GizmoGraphicsTests.cpp)
+add_executable(ArtnaeGraphicsTests GraphicsTests.cpp GizmoGraphicsTests.cpp LightingGraphicsTests.cpp)
 target_link_libraries(ArtnaeGraphicsTests PRIVATE ArtnaeEditor Catch2::Catch2WithMain)
 target_include_directories(ArtnaeGraphicsTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Artnae)
 target_compile_definitions(ArtnaeGraphicsTests PRIVATE

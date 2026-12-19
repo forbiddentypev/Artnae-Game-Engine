@@ -46,11 +46,8 @@ namespace Artnae
         bool CastShadows = true;
     };
 
-    // Reserved for scene draw options such as lighting and shadows in later stages.
-    // Default settings preserve the existing unlit material behavior.
-    struct SceneDrawSettings
-    {
-    };
+    // Lighting is opt-in. Materials participate by declaring the standard uniforms.
+    using SceneDrawSettings = GraphicsLighting;
 
     class Renderer
     {
@@ -76,6 +73,12 @@ namespace Artnae
         [[nodiscard]] bool BeginRenderTarget(RenderTargetHandle target, RenderColor clearColor) noexcept;
         [[nodiscard]] bool EndRenderTarget() noexcept;
         [[nodiscard]] bool GetRenderTargetView(RenderTargetHandle target, RenderTargetView& view) const noexcept;
+        [[nodiscard]] bool CreateShadowMap(int width, int height, RenderTargetHandle& target, std::string* error = nullptr);
+        [[nodiscard]] bool GetShadowMapView(RenderTargetHandle target, RenderTargetView& view) const noexcept;
+        // Executes a depth-only pass before any other render target is begun.
+        [[nodiscard]] bool DrawDirectionalShadows(
+            RenderTargetHandle target, const Scene& scene,
+            const Math::Matrix4& lightView, const Math::Matrix4& lightProjection) noexcept;
         [[nodiscard]] bool CreateMesh(
             std::span<const RenderVertex> vertices,
             std::span<const std::uint32_t> indices,
@@ -121,6 +124,10 @@ namespace Artnae
             const Math::Matrix4& view,
             const Math::Matrix4& projection,
             const DrawState& state) noexcept;
+        [[nodiscard]] bool DrawMesh(
+            MeshHandle mesh, MaterialHandle material, const Math::Matrix4& model,
+            const Math::Matrix4& view, const Math::Matrix4& projection,
+            const DrawState& state, const SceneDrawSettings& settings) noexcept;
         // Draws visible MeshRenderer entities using their world transforms.
         // Returns the number of meshes drawn successfully.
         [[nodiscard]] std::size_t DrawScene(
