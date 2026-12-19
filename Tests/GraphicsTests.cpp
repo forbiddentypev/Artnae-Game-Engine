@@ -3,7 +3,10 @@
 #include <UI/UI.h>
 #include <Window/Window.h>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <glad/gl.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 
 #include <array>
@@ -185,4 +188,149 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     renderer.DestroyMesh(mesh);
     ui.Shutdown();
     REQUIRE_FALSE(ui.IsInitialized());
+}
+
+TEST_CASE("Renderer draw state restores GL state and mesh bounds are authoritative")
+{
+    const char* display = std::getenv("DISPLAY");
+    const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
+    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
+        SKIP("No desktop display is available for the draw state graphics test.");
+
+    Artnae::Window window;
+    std::string error;
+    if (!window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Draw State Test",
+        .Width = 64,
+        .Height = 64,
+        .Resizable = false,
+        .OpenGL = true
+    }, &error)) {
+        if (requireGraphics)
+            FAIL("Could not create the draw state test window: " + error);
+        SKIP("Could not open a usable desktop display: " + error);
+    }
+
+    {
+        Artnae::Renderer uninitialized;
+        Artnae::MeshBounds untouched{{7.0f, 8.0f, 9.0f}, {10.0f, 11.0f, 12.0f}};
+        REQUIRE_FALSE(uninitialized.GetMeshBounds(Artnae::MeshHandle{}, untouched));
+        REQUIRE(untouched.Min.x == 7.0f);
+        REQUIRE(untouched.Min.y == 8.0f);
+        REQUIRE(untouched.Min.z == 9.0f);
+        REQUIRE(untouched.Max.x == 10.0f);
+        REQUIRE(untouched.Max.y == 11.0f);
+        REQUIRE(untouched.Max.z == 12.0f);
+    }
+
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+
+    constexpr std::array<Artnae::RenderVertex, 4> boundsVertices = {{
+        {{-2.5f, 1.0f, 0.25f}, white, {0.0f, 0.0f}},
+        {{ 3.0f, -4.0f, 2.0f}, white, {0.0f, 0.0f}},
+        {{ 0.5f, 2.5f, -1.5f}, white, {0.0f, 0.0f}},
+        {{ 1.25f, -0.5f, 0.75f}, white, {0.0f, 0.0f}}
+    }};
+    constexpr std::array<std::uint32_t, 6> boundsIndices{0, 1, 2, 0, 2, 3};
+    Artnae::MeshHandle boundsMesh;
+    REQUIRE(renderer.CreateMesh(boundsVertices, boundsIndices, boundsMesh, &error));
+    Artnae::MeshBounds bounds;
+    REQUIRE(renderer.GetMeshBounds(boundsMesh, bounds));
+    REQUIRE(bounds.Min.x == Catch::Approx(-2.5f));
+    REQUIRE(bounds.Min.y == Catch::Approx(-4.0f));
+    REQUIRE(bounds.Min.z == Catch::Approx(-1.5f));
+    REQUIRE(bounds.Max.x == Catch::Approx(3.0f));
+    REQUIRE(bounds.Max.y == Catch::Approx(2.5f));
+    REQUIRE(bounds.Max.z == Catch::Approx(2.0f));
+
+    Artnae::MeshBounds untouched{{9.0f, 9.0f, 9.0f}, {10.0f, 10.0f, 10.0f}};
+    REQUIRE_FALSE(renderer.GetMeshBounds(Artnae::MeshHandle{}, untouched));
+    REQUIRE(untouched.Min.x == 9.0f);
+    REQUIRE(untouched.Min.y == 9.0f);
+    REQUIRE(untouched.Min.z == 9.0f);
+    REQUIRE(untouched.Max.x == 10.0f);
+    REQUIRE(untouched.Max.y == 10.0f);
+    REQUIRE(untouched.Max.z == 10.0f);
+
+    renderer.DestroyMesh(boundsMesh);
+    Artnae::MeshBounds stale{{9.0f, 9.0f, 9.0f}, {10.0f, 10.0f, 10.0f}};
+    REQUIRE_FALSE(renderer.GetMeshBounds(boundsMesh, stale));
+    REQUIRE(stale.Min.x == 9.0f);
+    REQUIRE(stale.Min.y == 9.0f);
+    REQUIRE(stale.Min.z == 9.0f);
+    REQUIRE(stale.Max.x == 10.0f);
+    REQUIRE(stale.Max.y == 10.0f);
+    REQUIRE(stale.Max.z == 10.0f);
+
+    constexpr std::array<Artnae::RenderVertex, 3> screenVertices = {{
+        {{-1.0f, -1.0f, 0.0f}, white, {0.0f, 0.0f}},
+        {{ 3.0f, -1.0f, 0.0f}, white, {2.0f, 0.0f}},
+        {{-1.0f,  3.0f, 0.0f}, white, {0.0f, 2.0f}}
+    }};
+    constexpr std::array<std::uint32_t, 3> screenIndices{0, 1, 2};
+    Artnae::MeshHandle screenMesh;
+    REQUIRE(renderer.CreateMesh(screenVertices, screenIndices, screenMesh, &error));
+
+    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
+    Artnae::ShaderHandle shader;
+    REQUIRE(renderer.CreateShaderFromFiles(assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
+    Artnae::MaterialHandle redMaterial;
+    REQUIRE(renderer.CreateMaterial(
+        Artnae::MaterialDescription{shader, Artnae::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
+        redMaterial, &error));
+    Artnae::MaterialHandle greenMaterial;
+    REQUIRE(renderer.CreateMaterial(
+        Artnae::MaterialDescription{shader, Artnae::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
+        greenMaterial, &error));
+
+    Artnae::RenderTargetHandle target;
+    REQUIRE(renderer.CreateRenderTarget(16, 16, target, &error));
+    const Artnae::Math::Matrix4 identity{1.0f};
+    const auto nearModel = glm::translate(identity, Artnae::Math::Vector3{0.0f, 0.0f, -0.5f});
+    const auto farModel = glm::translate(identity, Artnae::Math::Vector3{0.0f, 0.0f, 0.5f});
+    const Artnae::DrawState customState{
+        .DepthTest = false,
+        .DepthWrite = false,
+        .Blend = true,
+        .CullBackFace = true,
+        .PolygonOffset = true,
+        .PolygonOffsetFactor = -1.0f,
+        .PolygonOffsetUnits = -1.0f
+    };
+
+    REQUIRE(renderer.BeginRenderTarget(target, {0.0f, 0.0f, 1.0f, 1.0f}));
+    REQUIRE(renderer.DrawMesh(screenMesh, redMaterial, identity, identity, identity));
+    REQUIRE(renderer.DrawMesh(screenMesh, redMaterial, identity, identity, identity, customState));
+
+    REQUIRE(glIsEnabled(GL_DEPTH_TEST) == GL_TRUE);
+    GLboolean depthWrite = GL_FALSE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+    REQUIRE(depthWrite == GL_TRUE);
+    REQUIRE(glIsEnabled(GL_BLEND) == GL_FALSE);
+    REQUIRE(glIsEnabled(GL_CULL_FACE) == GL_FALSE);
+    REQUIRE(glIsEnabled(GL_POLYGON_OFFSET_FILL) == GL_FALSE);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(renderer.EndRenderTarget());
+
+    REQUIRE(renderer.BeginRenderTarget(target, {0.0f, 0.0f, 1.0f, 1.0f}));
+    REQUIRE(renderer.DrawMesh(screenMesh, redMaterial, nearModel, identity, identity));
+    REQUIRE(renderer.DrawMesh(screenMesh, greenMaterial, farModel, identity, identity));
+    std::array<unsigned char, 4> pixel{};
+    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(pixel[0] > 250);
+    REQUIRE(pixel[1] < 5);
+    REQUIRE(pixel[2] < 5);
+    REQUIRE(pixel[3] > 250);
+    REQUIRE(renderer.EndRenderTarget());
+
+    renderer.DestroyRenderTarget(target);
+    renderer.DestroyMaterial(redMaterial);
+    renderer.DestroyMaterial(greenMaterial);
+    REQUIRE(renderer.DestroyShader(shader, &error));
+    renderer.DestroyMesh(screenMesh);
+    renderer.Destroy();
 }

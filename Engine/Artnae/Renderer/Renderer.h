@@ -63,6 +63,7 @@ namespace Artnae
             MeshHandle& mesh,
             std::string* error = nullptr);
         void DestroyMesh(MeshHandle mesh) noexcept;
+        [[nodiscard]] bool GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept;
         [[nodiscard]] bool CreateShader(
             std::string_view vertexSource,
             std::string_view fragmentSource,
@@ -94,6 +95,13 @@ namespace Artnae
             const Math::Matrix4& model,
             const Math::Matrix4& view,
             const Math::Matrix4& projection) noexcept;
+        [[nodiscard]] bool DrawMesh(
+            MeshHandle mesh,
+            MaterialHandle material,
+            const Math::Matrix4& model,
+            const Math::Matrix4& view,
+            const Math::Matrix4& projection,
+            const DrawState& state) noexcept;
         [[nodiscard]] bool EndFrame() noexcept;
 
     private:

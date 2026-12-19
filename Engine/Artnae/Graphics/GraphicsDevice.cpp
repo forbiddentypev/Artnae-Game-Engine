@@ -4,6 +4,7 @@
 #include <glad/gl.h>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <atomic>
 #include <limits>
@@ -37,7 +38,111 @@ namespace Artnae
             GLuint VertexBuffer = 0;
             GLuint IndexBuffer = 0;
             GLsizei IndexCount = 0;
+            MeshBounds Bounds;
         };
+
+        MeshBounds ComputeMeshBounds(std::span<const GraphicsVertex> vertices) noexcept
+        {
+            MeshBounds bounds{vertices.front().Position, vertices.front().Position};
+            for (const auto& vertex : vertices)
+            {
+                bounds.Min.x = std::min(bounds.Min.x, vertex.Position.x);
+                bounds.Min.y = std::min(bounds.Min.y, vertex.Position.y);
+                bounds.Min.z = std::min(bounds.Min.z, vertex.Position.z);
+                bounds.Max.x = std::max(bounds.Max.x, vertex.Position.x);
+                bounds.Max.y = std::max(bounds.Max.y, vertex.Position.y);
+                bounds.Max.z = std::max(bounds.Max.z, vertex.Position.z);
+            }
+            return bounds;
+        }
+
+        struct SavedGraphicsState
+        {
+            GLboolean DepthTest = GL_FALSE;
+            GLboolean DepthWrite = GL_TRUE;
+            GLboolean Blend = GL_FALSE;
+            GLboolean CullFace = GL_FALSE;
+            GLboolean PolygonOffsetFill = GL_FALSE;
+            GLfloat PolygonOffsetFactor = 0.0f;
+            GLfloat PolygonOffsetUnits = 0.0f;
+            GLint BlendSourceRgb = GL_ONE;
+            GLint BlendDestinationRgb = GL_ZERO;
+            GLint BlendSourceAlpha = GL_ONE;
+            GLint BlendDestinationAlpha = GL_ZERO;
+        };
+
+        SavedGraphicsState SaveGraphicsState() noexcept
+        {
+            SavedGraphicsState state;
+            state.DepthTest = glIsEnabled(GL_DEPTH_TEST);
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &state.DepthWrite);
+            state.Blend = glIsEnabled(GL_BLEND);
+            glGetIntegerv(GL_BLEND_SRC_RGB, &state.BlendSourceRgb);
+            glGetIntegerv(GL_BLEND_DST_RGB, &state.BlendDestinationRgb);
+            glGetIntegerv(GL_BLEND_SRC_ALPHA, &state.BlendSourceAlpha);
+            glGetIntegerv(GL_BLEND_DST_ALPHA, &state.BlendDestinationAlpha);
+            state.CullFace = glIsEnabled(GL_CULL_FACE);
+            state.PolygonOffsetFill = glIsEnabled(GL_POLYGON_OFFSET_FILL);
+            glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &state.PolygonOffsetFactor);
+            glGetFloatv(GL_POLYGON_OFFSET_UNITS, &state.PolygonOffsetUnits);
+            return state;
+        }
+
+        void ApplyDrawState(const DrawState& state) noexcept
+        {
+            if (state.DepthTest)
+                glEnable(GL_DEPTH_TEST);
+            else
+                glDisable(GL_DEPTH_TEST);
+            glDepthMask(state.DepthWrite ? GL_TRUE : GL_FALSE);
+            if (state.Blend)
+            {
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            }
+            else
+            {
+                glDisable(GL_BLEND);
+            }
+            if (state.CullBackFace)
+                glEnable(GL_CULL_FACE);
+            else
+                glDisable(GL_CULL_FACE);
+            if (state.PolygonOffset)
+            {
+                glEnable(GL_POLYGON_OFFSET_FILL);
+                glPolygonOffset(state.PolygonOffsetFactor, state.PolygonOffsetUnits);
+            }
+            else
+            {
+                glDisable(GL_POLYGON_OFFSET_FILL);
+            }
+        }
+
+        void RestoreGraphicsState(const SavedGraphicsState& state) noexcept
+        {
+            if (state.DepthTest)
+                glEnable(GL_DEPTH_TEST);
+            else
+                glDisable(GL_DEPTH_TEST);
+            glDepthMask(state.DepthWrite);
+            if (state.Blend)
+                glEnable(GL_BLEND);
+            else
+                glDisable(GL_BLEND);
+            glBlendFuncSeparate(
+                state.BlendSourceRgb, state.BlendDestinationRgb,
+                state.BlendSourceAlpha, state.BlendDestinationAlpha);
+            if (state.CullFace)
+                glEnable(GL_CULL_FACE);
+            else
+                glDisable(GL_CULL_FACE);
+            if (state.PolygonOffsetFill)
+                glEnable(GL_POLYGON_OFFSET_FILL);
+            else
+                glDisable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(state.PolygonOffsetFactor, state.PolygonOffsetUnits);
+        }
 
         struct ShaderObjects
         {
@@ -528,6 +633,7 @@ namespace Artnae
         ClearGraphicsErrors();
         MeshObjects objects;
         objects.IndexCount = static_cast<GLsizei>(indices.size());
+        objects.Bounds = ComputeMeshBounds(vertices);
         glGenVertexArrays(1, &objects.VertexArray);
         glGenBuffers(1, &objects.VertexBuffer);
         glGenBuffers(1, &objects.IndexBuffer);
@@ -599,6 +705,17 @@ namespace Artnae
     bool GraphicsDevice::HasMesh(MeshHandle mesh) const noexcept
     {
         return IsReady() && mesh && m_Impl->Meshes.contains(mesh.Value);
+    }
+
+    bool GraphicsDevice::GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept
+    {
+        if (!IsReady() || !mesh)
+            return false;
+        const auto found = m_Impl->Meshes.find(mesh.Value);
+        if (found == m_Impl->Meshes.end())
+            return false;
+        bounds = found->second.Bounds;
+        return true;
     }
 
     bool GraphicsDevice::CreateShader(
@@ -756,9 +873,24 @@ namespace Artnae
         const Math::Matrix4& view,
         const Math::Matrix4& projection) noexcept
     {
+        return DrawMesh(mesh, shader, texture, tint, model, view, projection, DrawState{});
+    }
+
+    bool GraphicsDevice::DrawMesh(
+        MeshHandle mesh,
+        ShaderHandle shader,
+        TextureHandle texture,
+        GraphicsColor tint,
+        const Math::Matrix4& model,
+        const Math::Matrix4& view,
+        const Math::Matrix4& projection,
+        const DrawState& state) noexcept
+    {
         if (!HasMesh(mesh) || !HasShader(shader) || (texture && !HasTexture(texture)) || !m_Impl->MakeCurrent())
             return false;
         ClearGraphicsErrors();
+        const auto savedState = SaveGraphicsState();
+        ApplyDrawState(state);
         const auto& meshObjects = m_Impl->Meshes.at(mesh.Value);
         const auto& shaderObjects = m_Impl->Shaders.at(shader.Value);
         glUseProgram(shaderObjects.Program);
@@ -775,6 +907,7 @@ namespace Artnae
         glDrawElements(GL_TRIANGLES, meshObjects.IndexCount, GL_UNSIGNED_INT, nullptr);
         glBindVertexArray(0);
         glBindTexture(GL_TEXTURE_2D, 0);
+        RestoreGraphicsState(savedState);
         return glGetError() == GL_NO_ERROR;
     }
 }

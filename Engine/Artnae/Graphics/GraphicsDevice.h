@@ -27,6 +27,23 @@ namespace Artnae
         Math::Vector2 TexCoord{0.0f};
     };
 
+    struct DrawState
+    {
+        bool DepthTest = true;
+        bool DepthWrite = true;
+        bool Blend = false;
+        bool CullBackFace = false;
+        bool PolygonOffset = false;
+        float PolygonOffsetFactor = 0.0f;
+        float PolygonOffsetUnits = 0.0f;
+    };
+
+    struct MeshBounds
+    {
+        Math::Vector3 Min{0.0f};
+        Math::Vector3 Max{0.0f};
+    };
+
     struct MeshHandle
     {
         std::uint64_t Value = 0;
@@ -98,6 +115,7 @@ namespace Artnae
             std::string* error = nullptr);
         void DestroyMesh(MeshHandle mesh) noexcept;
         [[nodiscard]] bool HasMesh(MeshHandle mesh) const noexcept;
+        [[nodiscard]] bool GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept;
 
         [[nodiscard]] bool CreateShader(
             std::string_view vertexSource,
@@ -124,6 +142,15 @@ namespace Artnae
             const Math::Matrix4& model,
             const Math::Matrix4& view,
             const Math::Matrix4& projection) noexcept;
+        [[nodiscard]] bool DrawMesh(
+            MeshHandle mesh,
+            ShaderHandle shader,
+            TextureHandle texture,
+            GraphicsColor tint,
+            const Math::Matrix4& model,
+            const Math::Matrix4& view,
+            const Math::Matrix4& projection,
+            const DrawState& state) noexcept;
 
     private:
         struct Impl;

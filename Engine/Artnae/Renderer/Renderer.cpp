@@ -289,6 +289,11 @@ namespace Artnae
             m_Impl->Device.DestroyMesh(mesh);
     }
 
+    bool Renderer::GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept
+    {
+        return IsReady() && m_Impl->Device.GetMeshBounds(mesh, bounds);
+    }
+
     bool Renderer::CreateShader(
         std::string_view vertexSource,
         std::string_view fragmentSource,
@@ -495,6 +500,17 @@ namespace Artnae
         const Math::Matrix4& view,
         const Math::Matrix4& projection) noexcept
     {
+        return DrawMesh(mesh, material, model, view, projection, DrawState{});
+    }
+
+    bool Renderer::DrawMesh(
+        MeshHandle mesh,
+        MaterialHandle material,
+        const Math::Matrix4& model,
+        const Math::Matrix4& view,
+        const Math::Matrix4& projection,
+        const DrawState& state) noexcept
+    {
         if (!IsReady() || !m_Impl->Device.HasMesh(mesh) || !material)
             return false;
         const auto found = m_Impl->Materials.find(material.Value);
@@ -502,7 +518,7 @@ namespace Artnae
             return false;
         const auto& resource = found->second;
         return m_Impl->Device.DrawMesh(
-            mesh, resource.Shader, resource.Texture, resource.Tint, model, view, projection);
+            mesh, resource.Shader, resource.Texture, resource.Tint, model, view, projection, state);
     }
 
     bool Renderer::EndFrame() noexcept
