@@ -235,11 +235,10 @@ namespace
                 return false;
             const auto view = m_Camera.GetViewMatrix(m_CameraTransform);
             const auto projection = m_Camera.GetProjectionMatrix();
-            const std::size_t drawn = m_Renderer.DrawScene(m_Scene, view, projection);
+            // An empty scene still has a valid cleared Game target.
+            (void)m_Renderer.DrawScene(m_Scene, view, projection);
             const bool endSucceeded = m_Renderer.EndRenderTarget();
-            if (drawn == 0 || !endSucceeded)
-                return false;
-            return true;
+            return endSucceeded;
         }
 
         bool CreateResources(std::string& error)

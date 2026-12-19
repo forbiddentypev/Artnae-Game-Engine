@@ -112,7 +112,8 @@ namespace Artnae::Editor
                 context.Viewport->GetCamera().Focus(Math::Vector3{0.0f}, 1.0f);
             }
             ImGui::SameLine();
-            ImGui::TextUnformatted("RMB Fly | Alt+LMB Orbit | MMB Pan");
+            ImGui::TextUnformatted("RMB Fly | Alt+LMB Orbit | MMB Pan | Wheel Zoom");
+            ImGui::SetItemTooltip("Hold RMB and use WASD / Q / E to move. Hold Shift to boost.");
         }
         else
         {

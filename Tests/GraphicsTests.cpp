@@ -1546,3 +1546,59 @@ TEST_CASE("Editor viewport environment failure logs and leaves a safe fallback p
     renderer.DestroyRenderTarget(target);
     renderer.Destroy();
 }
+
+TEST_CASE("Game panel displays its own target independently of the editor viewport")
+{
+    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    if (!requireGraphics && !std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY"))
+        SKIP("No desktop display is available for the Game panel test.");
+
+    Artnae::Window window;
+    std::string error;
+    REQUIRE(window.Create(Artnae::WindowProperties{"Game panel test", 640, 480, false, true}, &error));
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    Artnae::UI::ImGuiLayer ui;
+    REQUIRE(ui.Initialize(window, {}, &error));
+    Artnae::RenderTargetHandle game, viewport;
+    Artnae::RenderTargetView gameView, viewportView;
+    REQUIRE(renderer.CreateRenderTarget(128, 96, game, &error));
+    REQUIRE(renderer.CreateRenderTarget(128, 96, viewport, &error));
+    REQUIRE(renderer.GetRenderTargetView(game, gameView));
+    REQUIRE(renderer.GetRenderTargetView(viewport, viewportView));
+    REQUIRE(gameView.Texture != viewportView.Texture);
+
+    Artnae::Editor::GamePanel panel;
+    Artnae::Editor::PanelContext context;
+    context.GameImage = gameView;
+    context.ViewportImage = viewportView;
+    auto frame = [&]() {
+        REQUIRE(ui.BeginFrame());
+        ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(320, 240), ImGuiCond_Always);
+        panel.Render(context);
+        REQUIRE(ui.EndFrame());
+        REQUIRE(glGetError() == GL_NO_ERROR);
+    };
+    auto usesTexture = [](std::uintptr_t texture) {
+        const ImDrawData* data = ImGui::GetDrawData();
+        if (!data)
+            return false;
+        for (const ImDrawList* list : data->CmdLists)
+            for (const ImDrawCmd& command : list->CmdBuffer)
+                if (command.ElemCount && command.GetTexID() == static_cast<ImTextureID>(texture))
+                    return true;
+        return false;
+    };
+    frame();
+    frame();
+    REQUIRE(usesTexture(gameView.Texture));
+    REQUIRE_FALSE(usesTexture(viewportView.Texture));
+    context.GameImage = {};
+    frame();
+    REQUIRE_FALSE(usesTexture(gameView.Texture));
+    REQUIRE_FALSE(usesTexture(viewportView.Texture));
+    ui.Shutdown();
+    renderer.DestroyRenderTarget(game);
+    renderer.DestroyRenderTarget(viewport);
+}

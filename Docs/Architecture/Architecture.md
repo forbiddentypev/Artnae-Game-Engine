@@ -304,6 +304,41 @@ The Editor consumes engine functionality through public interfaces rather than o
 
 `ArtnaeEditor` is a separate target layered on `ArtnaeUI` and the engine's public Scene, Project, and Assets APIs. Its Viewport, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, Code Editor, and Project Hub are separate classes. `Editor` owns a `ProjectManager` and exposes the active `Project` and `AssetRegistry` to panels through `PanelContext`; `SetProjectRoot` remains a transient in-memory root mode without creating project files. Panels use registry records/GUIDs, show project metadata, database state, rescan controls, and warnings, and allow rename/move only for saved projects while re-keying open code documents. Warnings from scan/import/dependencies flow into the Console. `ProjectHub` provides Create/Open/Import tabs with native SDL3 dialogs when available, text-field fallback in headless environments, and main-thread-only ImGui result marshaling. The Viewport and Game panels display Renderer-owned off-screen targets; the panels report their content sizes and the application resizes or recreates those targets through `Renderer` without introducing an Editor-specific rendering system. The default dock layout places Hierarchy and Asset Tree on the left, Game/Viewport tabs at the top centre, Console/Asset Browser tabs at the bottom centre, and Inspector across the right. The first launch builds this layout, the Panels menu can reset it, and `SetLayoutFile` makes ImGui load and save customized docking state between sessions.
 
+#### Editor Viewport 2.0
+
+The application owns the Viewport and Game color targets and presents the frame.
+The two tabs have independent images and cameras. The Game tab uses the
+application's camera and ordinary scene draw path. The Viewport uses an
+`EditorCamera` and `ViewportRenderer` for editor-only passes.
+
+`GraphicsDevice` owns OpenGL framebuffer, texture, mesh and program objects.
+`Renderer` exposes their handles and orchestrates scene draws and directional
+shadow passes. A shadow target contains a depth texture and is rendered before
+the color target because render targets cannot be nested. The viewport owns its
+environment resources and shadow map, releasing them before Renderer shutdown.
+The pass order is directional shadows, sky, scene, lit ground, grid and gizmo.
+Each draw supplies its depth, blend and polygon-offset state, which the device
+restores after the draw. Environment initialization failure leaves a clear and
+scene fallback and reports the error to the Editor Console.
+
+`ViewportPanel` owns ImGui input capture and supplies a UI-independent input
+snapshot to `ViewportController`. The controller owns camera navigation,
+selection requests, gizmo modes and drag state. Selection is shared with the
+Hierarchy and Inspector. Picking intersects transformed mesh bounds, so it
+approximates the visible triangles. `TransformGizmo` and `TransformMath`
+evaluate drags from an initial local transform. Release commits the last valid
+result. Escape, focus loss, a hidden panel or a scene change cancels the drag.
+The renderer draws normal handles with depth testing and highlighted handles
+as an overlay.
+
+Transform storage remains TRS. World rotation requires a rigid or uniformly
+scaled parent, and operations requiring shear or singular transforms are
+rejected. Scene files do not serialize `MeshRenderer` handles or settings.
+Per-instance picking bounds, undo/redo, multi-selection and snapping remain
+future work. Lighting and shadow reception require shaders to implement the
+optional uniform contract in the Renderer section. The editor ground supports
+it by default.
+
 ### 2.19 Engine
 
 Provides the central interface for initializing, coordinating, and shutting down engine systems.

@@ -1165,7 +1165,7 @@ namespace Artnae::Editor
         if (!IsOpen())
             return;
 
-        RefreshExternalChanges();
+        (void)RefreshExternalChanges();
 
         if (m_Documents.empty())
         {

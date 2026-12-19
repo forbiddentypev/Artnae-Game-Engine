@@ -2,6 +2,25 @@
 
 Updated: 2026-12-19
 
+## Editor Viewport 2.0 — Completed
+
+Stages 0–8 establish the editor camera, procedural environment and grid,
+selection synchronization, world/local transform gizmos, and directional
+lighting and shadows. The Game tab retains its independent application camera
+and render target. Empty scenes can render a cleared Game target.
+
+Clean CMake configuration and build and all three CTest targets passed with
+offscreen OpenGL required. Automated checks cover navigation, input capture and
+cancellation, selection, gizmo rendering and transforms, environment passes,
+shadow read-back, and the separate Game image. The offscreen Sandbox started
+successfully. Interactive appearance was not visually inspected.
+
+Picking uses transformed mesh bounds. Scene files do not serialize
+`MeshRenderer` components or handles, and per-instance picking bounds are not
+available. TRS storage limits operations that require shear. Custom shaders
+must opt into lighting and shadows. Undo/redo, multi-selection and snapping remain
+future work.
+
 ## Editor Viewport 2.0 — Stage 7
 
 The viewport now renders directional shadows into a depth-only map before the scene target. The editor ground receives ambient and directional lighting and filtered shadows from visible entities with shadow casting enabled. Material shaders can opt into the standard lighting uniforms documented in the architecture guide. Existing unlit materials remain compatible.
@@ -34,7 +53,7 @@ The procedural sky, horizon, ground reference and world grid use the existing Re
 
 The full build and all three CTest targets passed with offscreen OpenGL required. Graphics tests cover pixel colors, grid axes and fading, scene occlusion, state restoration, resize and failure recovery. The Sandbox started in an offscreen smoke run. Interactive appearance was not visually inspected. Stage 4 transform algebra remains pending.
 
-## Current Status
+## Historical UI and Editor Foundation Status
 
 The latest published checkpoint is `27fedf6` (`feat: add engine UI and editor foundation`), pushed to `origin/main`. It implements the UI foundation first with ImGui docking and SDL3/OpenGL3 backends, then adds the separate Editor target with six modular panels and a Sandbox integration.
 

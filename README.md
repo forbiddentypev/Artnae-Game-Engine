@@ -18,7 +18,46 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context, renders a rotating indexed cube with depth testing, and closes when Escape is pressed or the window close button is used.
+The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context and displays a rotating indexed cube in the Editor. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
+
+For headless graphics verification on Linux with a usable offscreen OpenGL driver run
+
+```sh
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+## Editor Viewport 2.0
+
+The Viewport tab provides an editor camera, procedural sky and grid, lit ground,
+scene picking and transform gizmos. The Game tab displays the application camera
+in its own render target. Select an object in the Viewport or Hierarchy to
+inspect and transform it.
+
+| Control | Action |
+|---|---|
+| Alt + left drag | Orbit |
+| Middle drag | Pan |
+| Mouse wheel | Zoom |
+| Right drag | Fly look |
+| Right mouse + WASD / Q / E | Fly movement |
+| Shift while flying | Boost |
+| W / E / R | Translate / rotate / scale |
+| X | Toggle world and local space |
+| Escape during a drag | Cancel and restore the initial transform |
+
+Tool shortcuts apply when the Viewport is focused and input is available.
+Picking uses transformed mesh bounds, which can include empty space within a
+mesh. Transform storage is TRS, so operations requiring shear or singular
+transforms are rejected. World rotation under a nonuniformly scaled parent is
+unsupported. Scene files do not yet serialize `MeshRenderer` settings or
+handles. Per-instance picking bounds, undo/redo, multi-selection and snapping
+remain future work.
+
+The editor ground receives directional shadows. Custom material shaders must
+implement the optional lighting uniforms to receive lighting and shadows.
+The shadow volume is finite and follows the editor camera pivot. See the
+[lighting contract](Docs/Architecture/Architecture.md#directional-lighting-and-shadows)
+for shader types and conventions.
 
 ## Projects
 
