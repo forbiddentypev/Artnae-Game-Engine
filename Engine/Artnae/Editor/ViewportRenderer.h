@@ -1,7 +1,9 @@
 #pragma once
 
 #include <Renderer/Renderer.h>
+#include <ECS/ECS.h>
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -105,10 +107,15 @@ namespace Artnae::Editor
             RenderTargetHandle target,
             const Scene* scene,
             const ViewportController& controller,
-            std::string* error = nullptr) noexcept;
+            std::string* error = nullptr,
+            Entity selection = {}) noexcept;
 
     private:
         void TryDestroyResources(Renderer& renderer) noexcept;
+        void DestroyGizmoResources(Renderer& renderer) noexcept;
+        [[nodiscard]] bool InitializeGizmo(Renderer& renderer, std::string& error);
+        [[nodiscard]] bool DrawGizmo(
+            Renderer& renderer, const Scene& scene, Entity selection, const ViewportController& controller) noexcept;
         [[nodiscard]] bool CreateEnvironmentShader(
             Renderer& renderer,
             std::string_view vertexSource,
@@ -129,5 +136,9 @@ namespace Artnae::Editor
         MaterialHandle m_GridMaterial;
         MeshHandle m_FullscreenMesh;
         MeshHandle m_GroundMesh;
+        ShaderHandle m_GizmoShader;
+        std::array<MaterialHandle, 9> m_GizmoMaterials{};
+        std::array<MeshHandle, 4> m_GizmoMeshes{};
+        bool m_GizmoReady = false;
     };
 }

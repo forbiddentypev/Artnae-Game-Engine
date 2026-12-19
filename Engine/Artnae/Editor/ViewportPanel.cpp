@@ -49,7 +49,7 @@ namespace Artnae::Editor
             return {};
         }
         ImVec2 available = ImGui::GetContentRegionAvail();
-        available.y -= ImGui::GetFrameHeightWithSpacing();
+        available.y -= 2.0f * ImGui::GetFrameHeightWithSpacing();
         ImGui::End();
         if (!IsFinitePositive(available.x) || !IsFinitePositive(available.y))
             return {};
@@ -77,6 +77,24 @@ namespace Artnae::Editor
     {
         if (context.Viewport)
         {
+            const auto tool = context.Viewport->GetGizmoTool();
+            if (ImGui::Button(tool == GizmoTool::Translate ? "[Translate]" : "Translate"))
+                context.Viewport->SetGizmoTool(GizmoTool::Translate);
+            ImGui::SetItemTooltip("Translate (W)");
+            ImGui::SameLine();
+            if (ImGui::Button(tool == GizmoTool::Rotate ? "[Rotate]" : "Rotate"))
+                context.Viewport->SetGizmoTool(GizmoTool::Rotate);
+            ImGui::SetItemTooltip("Rotate (E)");
+            ImGui::SameLine();
+            if (ImGui::Button(tool == GizmoTool::Scale ? "[Scale]" : "Scale"))
+                context.Viewport->SetGizmoTool(GizmoTool::Scale);
+            ImGui::SetItemTooltip("Scale (R)");
+            ImGui::SameLine();
+            const bool world = context.Viewport->GetGizmoSpace() == GizmoSpace::World;
+            if (ImGui::Button(world ? "World" : "Local"))
+                context.Viewport->SetGizmoSpace(world ? GizmoSpace::Local : GizmoSpace::World);
+            ImGui::SetItemTooltip("Toggle transform space (X)");
+            ImGui::NewLine();
             const bool perspective = context.Viewport->GetCamera().GetProjectionType() ==
                 ProjectionType::Perspective;
             if (ImGui::Button(perspective ? "Perspective" : "Orthographic"))
@@ -94,7 +112,7 @@ namespace Artnae::Editor
                 context.Viewport->GetCamera().Focus(Math::Vector3{0.0f}, 1.0f);
             }
             ImGui::SameLine();
-            ImGui::TextUnformatted("RMB Fly | Alt+LMB Orbit | MMB Pan | Wheel Zoom");
+            ImGui::TextUnformatted("RMB Fly | Alt+LMB Orbit | MMB Pan");
         }
         else
         {
@@ -262,6 +280,13 @@ namespace Artnae::Editor
             input.Boost.Released = ImGui::IsKeyReleased(ImGuiKey_LeftShift) ||
                 ImGui::IsKeyReleased(ImGuiKey_RightShift);
             input.Escape = ReadKeyState(ImGuiKey_Escape);
+        }
+        if (windowFocused && !inputBlocked && !io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.KeyShift)
+        {
+            input.TranslateToolPressed = ImGui::IsKeyPressed(ImGuiKey_W, false);
+            input.RotateToolPressed = ImGui::IsKeyPressed(ImGuiKey_E, false);
+            input.ScaleToolPressed = ImGui::IsKeyPressed(ImGuiKey_R, false);
+            input.ToggleSpacePressed = ImGui::IsKeyPressed(ImGuiKey_X, false);
         }
 
         m_LastInput = input;

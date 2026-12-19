@@ -1,6 +1,7 @@
 #include "ViewportRenderer.h"
 
 #include "ViewportController.h"
+#include "TransformGizmo.h"
 
 #include <Scene/Scene.h>
 
@@ -11,6 +12,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace Artnae::Editor
 {
@@ -264,6 +266,86 @@ void main()
             if (error)
                 *error = message;
         }
+
+        struct GizmoMeshData
+        {
+            std::vector<RenderVertex> Vertices;
+            std::vector<std::uint32_t> Indices;
+
+            void Triangle(const Math::Vector3& a, const Math::Vector3& b, const Math::Vector3& c)
+            {
+                constexpr RenderColor white{1, 1, 1, 1};
+                for (const auto& p : {a, b, c})
+                {
+                    Indices.push_back(static_cast<std::uint32_t>(Vertices.size()));
+                    Vertices.push_back({p, white, {0, 0}});
+                }
+            }
+
+            void Quad(const Math::Vector3& a, const Math::Vector3& b,
+                const Math::Vector3& c, const Math::Vector3& d)
+            {
+                Triangle(a, b, c);
+                Triangle(a, c, d);
+            }
+        };
+
+        constexpr float GizmoPi = 3.14159265358979323846f;
+
+        void GizmoBox(GizmoMeshData& mesh, float start, float end, float radius)
+        {
+            const Math::Vector3 p[] = {
+                {start,-radius,-radius}, {start,radius,-radius}, {start,radius,radius}, {start,-radius,radius},
+                {end,-radius,-radius}, {end,radius,-radius}, {end,radius,radius}, {end,-radius,radius}
+            };
+            mesh.Quad(p[0],p[1],p[2],p[3]);
+            mesh.Quad(p[4],p[7],p[6],p[5]);
+            for (int i = 0; i < 4; ++i)
+                mesh.Quad(p[i],p[(i+1)%4],p[(i+1)%4+4],p[i+4]);
+        }
+
+        Math::Vector3 ShaftPoint(float x, float radius, float angle)
+        {
+            return {x, radius * std::cos(angle), radius * std::sin(angle)};
+        }
+
+        GizmoMeshData MakeAxisMesh(bool arrow)
+        {
+            GizmoMeshData mesh;
+            constexpr int segments = 12;
+            for (int i = 0; i < segments; ++i)
+            {
+                const float a = 2 * GizmoPi * i / segments;
+                const float b = 2 * GizmoPi * (i + 1) / segments;
+                mesh.Quad(ShaftPoint(0.12f,0.018f,a), ShaftPoint(0.12f,0.018f,b),
+                    ShaftPoint(0.78f,0.018f,b), ShaftPoint(0.78f,0.018f,a));
+                if (arrow)
+                {
+                    mesh.Triangle(ShaftPoint(0.75f,0.085f,a), ShaftPoint(0.75f,0.085f,b), {1,0,0});
+                    mesh.Triangle(ShaftPoint(0.75f,0.085f,b), ShaftPoint(0.75f,0.085f,a), {0.75f,0,0});
+                }
+            }
+            if (!arrow)
+                GizmoBox(mesh, 0.78f, 1.0f, 0.075f);
+            return mesh;
+        }
+
+        GizmoMeshData MakeRingMesh()
+        {
+            GizmoMeshData mesh;
+            auto point = [](float around, float tube) -> Math::Vector3 {
+                const float radius = 1.0f + 0.018f * std::cos(tube);
+                return {0.018f * std::sin(tube), radius * std::cos(around), radius * std::sin(around)};
+            };
+            for (int i = 0; i < 64; ++i)
+                for (int j = 0; j < 8; ++j)
+                {
+                    const float a = 2 * GizmoPi * i / 64, b = 2 * GizmoPi * (i+1) / 64;
+                    const float c = 2 * GizmoPi * j / 8, d = 2 * GizmoPi * (j+1) / 8;
+                    mesh.Quad(point(a,c), point(b,c), point(b,d), point(a,d));
+                }
+            return mesh;
+        }
     }
 
     std::size_t ViewportEnvironmentResourceHandles::Count() const noexcept
@@ -353,6 +435,7 @@ void main()
 
     void ViewportRenderer::TryDestroyResources(Renderer& renderer) noexcept
     {
+        DestroyGizmoResources(renderer);
         if (renderer.IsReady())
         {
             if (m_SkyMaterial)
@@ -381,6 +464,117 @@ void main()
         m_FullscreenMesh = {};
         m_GroundMesh = {};
         m_EnvironmentReady = false;
+    }
+
+    void ViewportRenderer::DestroyGizmoResources(Renderer& renderer) noexcept
+    {
+        if (renderer.IsReady())
+        {
+            for (const auto material : m_GizmoMaterials)
+                if (material) renderer.DestroyMaterial(material);
+            for (const auto mesh : m_GizmoMeshes)
+                if (mesh) renderer.DestroyMesh(mesh);
+            if (m_GizmoShader)
+                (void)renderer.DestroyShader(m_GizmoShader);
+        }
+        m_GizmoMaterials = {};
+        m_GizmoMeshes = {};
+        m_GizmoShader = {};
+        m_GizmoReady = false;
+    }
+
+    bool ViewportRenderer::InitializeGizmo(Renderer& renderer, std::string& error)
+    {
+        constexpr const char* vertex = R"glsl(
+#version 330 core
+layout(location=0) in vec3 a_Position;
+uniform mat4 u_Model;
+uniform mat4 u_View;
+uniform mat4 u_Projection;
+void main() { gl_Position = u_Projection * u_View * u_Model * vec4(a_Position, 1.0); }
+)glsl";
+        constexpr const char* fragment = R"glsl(
+#version 330 core
+uniform vec4 u_Tint;
+out vec4 FragColor;
+void main() { FragColor = u_Tint; }
+)glsl";
+        if (!renderer.CreateShader(vertex, fragment, m_GizmoShader, &error))
+            return false;
+
+        auto translate = MakeAxisMesh(true);
+        auto ring = MakeRingMesh();
+        auto scale = MakeAxisMesh(false);
+        GizmoMeshData center;
+        GizmoBox(center, -0.09f, 0.09f, 0.09f);
+        const GizmoMeshData* meshes[]{&translate, &ring, &scale, &center};
+        for (std::size_t i = 0; i < m_GizmoMeshes.size(); ++i)
+        {
+            if (!renderer.CreateMesh(meshes[i]->Vertices, meshes[i]->Indices, m_GizmoMeshes[i], &error))
+            {
+                DestroyGizmoResources(renderer);
+                return false;
+            }
+        }
+        constexpr RenderColor colors[]{
+            {0.85f,0.16f,0.14f,1}, {0.18f,0.75f,0.22f,1}, {0.18f,0.42f,0.95f,1},
+            {1,0.48f,0.40f,1}, {0.48f,1,0.50f,1}, {0.48f,0.68f,1,1},
+            {1,0.80f,0.18f,1}, {0.75f,0.75f,0.75f,1}, {1,1,1,1}
+        };
+        for (std::size_t i = 0; i < m_GizmoMaterials.size(); ++i)
+        {
+            if (!renderer.CreateMaterial({m_GizmoShader, colors[i], {}}, m_GizmoMaterials[i], &error))
+            {
+                DestroyGizmoResources(renderer);
+                return false;
+            }
+        }
+        m_GizmoReady = true;
+        return true;
+    }
+
+    bool ViewportRenderer::DrawGizmo(
+        Renderer& renderer, const Scene& scene, Entity selection, const ViewportController& controller) noexcept
+    {
+        GizmoFrame frame;
+        if (!m_GizmoReady || !selection ||
+            !TransformGizmo::MakeFrame(scene, selection, controller.GetCamera(), controller.GetGizmoSpace(), frame))
+            return true;
+
+        constexpr GizmoHandle axes[]{GizmoHandle::X, GizmoHandle::Y, GizmoHandle::Z};
+        constexpr float halfPi = GizmoPi * 0.5f;
+        const Math::Matrix4 identity{1.0f};
+        const auto basis = glm::translate(identity, frame.Pivot) * glm::mat4_cast(frame.Orientation);
+        const auto size = glm::scale(identity, Math::Vector3{frame.Size});
+        const auto& camera = controller.GetCamera();
+        const auto tool = controller.GetGizmoTool();
+        const auto top = controller.GetActiveHandle() != GizmoHandle::None
+            ? controller.GetActiveHandle() : controller.GetHoveredHandle();
+        auto draw = [&](GizmoHandle handle, bool overlay) {
+            const int index = handle == GizmoHandle::X ? 0 : handle == GizmoHandle::Y ? 1 : 2;
+            auto orientation = identity;
+            if (handle == GizmoHandle::Y)
+                orientation = glm::rotate(identity, halfPi, Math::Vector3{0,0,1});
+            else if (handle == GizmoHandle::Z)
+                orientation = glm::rotate(identity, -halfPi, Math::Vector3{0,1,0});
+            const bool center = handle == GizmoHandle::Center;
+            const auto mesh = m_GizmoMeshes[center ? 3 : tool == GizmoTool::Translate ? 0 :
+                tool == GizmoTool::Rotate ? 1 : 2];
+            const int material = overlay
+                ? (controller.GetActiveHandle() != GizmoHandle::None ? 6 : center ? 8 : index + 3)
+                : (center ? 7 : index);
+            const DrawState state = overlay
+                ? DrawState{.DepthTest=false, .DepthWrite=false, .Blend=true}
+                : DrawState{};
+            return renderer.DrawMesh(mesh, m_GizmoMaterials[material], basis * orientation * size,
+                camera.GetViewMatrix(), camera.GetProjectionMatrix(), state);
+        };
+        for (const auto axis : axes)
+            if (axis != top && !draw(axis, false))
+                return false;
+        if (tool == GizmoTool::Scale && top != GizmoHandle::Center && !draw(GizmoHandle::Center, false))
+            return false;
+        return top == GizmoHandle::None || draw(top, true);
     }
 
     bool ViewportRenderer::Initialize(Renderer& renderer, std::string* error)
@@ -490,6 +684,12 @@ void main()
         }
 
         m_EnvironmentReady = true;
+        if (!InitializeGizmo(renderer, resourceError))
+        {
+            DestroyGizmoResources(renderer);
+            SetError(error, "Could not create viewport gizmo resources: " + resourceError);
+            return false;
+        }
         return true;
     }
 
@@ -505,7 +705,8 @@ void main()
         RenderTargetHandle target,
         const Scene* scene,
         const ViewportController& controller,
-        std::string* error) noexcept
+        std::string* error,
+        Entity selection) noexcept
     {
         if (error)
             error->clear();
@@ -586,6 +787,9 @@ void main()
             // Fallback when environment resources failed to initialize.
             (void)renderer.DrawScene(*scene, view, projection);
         }
+
+        if (drawSucceeded && scene && !DrawGizmo(renderer, *scene, selection, controller))
+            failRender("Could not draw the viewport gizmo.");
 
         const bool ended = renderer.EndRenderTarget();
         if (!ended && drawSucceeded)

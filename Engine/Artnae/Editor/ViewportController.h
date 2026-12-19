@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EditorCamera.h"
+#include "TransformGizmo.h"
 
 #include <Math/Math.h>
 
@@ -21,7 +22,10 @@ namespace Artnae::Editor
         Idle = 0,
         CameraOrbit,
         CameraPan,
-        CameraFly
+        CameraFly,
+        GizmoDragTranslate,
+        GizmoDragRotate,
+        GizmoDragScale
     };
 
     enum class ViewportMouseButton : std::uint8_t
@@ -94,6 +98,10 @@ namespace Artnae::Editor
         ViewportKeyState MoveDown;
         ViewportKeyState Boost;
         ViewportKeyState Escape;
+        bool TranslateToolPressed = false;
+        bool RotateToolPressed = false;
+        bool ScaleToolPressed = false;
+        bool ToggleSpacePressed = false;
 
         [[nodiscard]] const ViewportButtonState& GetButton(ViewportMouseButton button) const noexcept;
         [[nodiscard]] const ViewportKeyState& GetKey(ViewportNavigationKey key) const noexcept;
@@ -124,12 +132,20 @@ namespace Artnae::Editor
         [[nodiscard]] EditorCamera& GetCamera() noexcept { return m_Camera; }
         [[nodiscard]] const EditorCamera& GetCamera() const noexcept { return m_Camera; }
         void ToggleProjectionMode() noexcept;
+        void SetGizmoTool(GizmoTool tool) noexcept;
+        void SetGizmoSpace(GizmoSpace space) noexcept;
+        [[nodiscard]] GizmoTool GetGizmoTool() const noexcept { return m_GizmoTool; }
+        [[nodiscard]] GizmoSpace GetGizmoSpace() const noexcept { return m_GizmoSpace; }
+        [[nodiscard]] GizmoHandle GetHoveredHandle() const noexcept { return m_HoveredHandle; }
+        [[nodiscard]] GizmoHandle GetActiveHandle() const noexcept { return m_ActiveHandle; }
 
     private:
         void BeginGesture(ViewportInteractionState state, ViewportMouseButton button) noexcept;
         void EndGesture() noexcept;
         void UpdateHeldStates(const ViewportInput& input) noexcept;
         void ApplyActiveNavigation(const ViewportInput& input, const Math::Vector2& delta) noexcept;
+        void CancelGizmo() noexcept;
+        [[nodiscard]] bool IsGizmoDragging() const noexcept;
 
         EditorCamera m_Camera;
         ViewportInteractionState m_State = ViewportInteractionState::Idle;
@@ -141,6 +157,12 @@ namespace Artnae::Editor
         float m_ClickThreshold = 4.0f;
         Math::Vector2 m_PickStart{0.0f};
         Scene* m_PickScene = nullptr;
+        GizmoTool m_GizmoTool = GizmoTool::Translate;
+        GizmoSpace m_GizmoSpace = GizmoSpace::World;
+        GizmoHandle m_HoveredHandle = GizmoHandle::None;
+        GizmoHandle m_ActiveHandle = GizmoHandle::None;
+        GizmoDrag m_GizmoDrag;
+        Scene* m_GizmoScene = nullptr;
         std::array<bool, static_cast<std::size_t>(ViewportMouseButton::Count)> m_ButtonHeld{};
         std::array<bool, static_cast<std::size_t>(ViewportNavigationKey::Count)> m_KeyHeld{};
     };

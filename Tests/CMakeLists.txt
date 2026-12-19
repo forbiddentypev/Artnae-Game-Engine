@@ -29,12 +29,12 @@ target_compile_definitions(ArtnaeTests PRIVATE
 )
 add_test(NAME ArtnaeTests COMMAND ArtnaeTests)
 
-add_executable(ArtnaeEditorTests EditorTests.cpp TransformMathTests.cpp ViewportPickingTests.cpp)
+add_executable(ArtnaeEditorTests EditorTests.cpp TransformMathTests.cpp ViewportPickingTests.cpp TransformGizmoTests.cpp)
 target_link_libraries(ArtnaeEditorTests PRIVATE ArtnaeEditor Catch2::Catch2WithMain)
 target_include_directories(ArtnaeEditorTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Artnae)
 add_test(NAME ArtnaeEditorTests COMMAND ArtnaeEditorTests)
 
-add_executable(ArtnaeGraphicsTests GraphicsTests.cpp)
+add_executable(ArtnaeGraphicsTests GraphicsTests.cpp GizmoGraphicsTests.cpp)
 target_link_libraries(ArtnaeGraphicsTests PRIVATE ArtnaeEditor Catch2::Catch2WithMain)
 target_include_directories(ArtnaeGraphicsTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Artnae)
 target_compile_definitions(ArtnaeGraphicsTests PRIVATE

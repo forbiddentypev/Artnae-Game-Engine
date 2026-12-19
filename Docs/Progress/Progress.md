@@ -2,6 +2,14 @@
 
 Updated: 2026-12-19
 
+## Editor Viewport 2.0 — Stage 6
+
+The viewport now supports translation, rotation and scaling through world and local gizmos. W, E and R select tools, and X switches space. Handles retain a constant screen size, highlight on hover and remain visible while active behind scene geometry.
+
+Drags are evaluated from the initial transform. Release commits the result, including outside the viewport. Escape, focus loss, hiding the panel or changing scenes cancels the drag and restores the original local transform. Operations requiring unsupported shear or invalid transforms are rejected under the Stage 4 math rules.
+
+The full build and all three CTest targets passed with offscreen OpenGL required. Focused gizmo tests passed 93 assertions and the graphics overlay test passed 41 assertions. The offscreen Sandbox started successfully. Interactive appearance was not visually inspected.
+
 ## Editor Viewport 2.0 — Stage 5
 
 Viewport clicks now select visible objects using the Renderer’s mesh bounds. Selection is shared with the Hierarchy and Inspector. Clicks are cancelled on drag, navigation, focus loss or scene changes, and empty clicks clear selection.

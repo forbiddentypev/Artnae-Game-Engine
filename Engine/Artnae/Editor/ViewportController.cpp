@@ -62,6 +62,40 @@ namespace Artnae::Editor
         m_Camera.ToggleProjectionMode();
     }
 
+    bool ViewportController::IsGizmoDragging() const noexcept
+    {
+        return m_State == ViewportInteractionState::GizmoDragTranslate ||
+            m_State == ViewportInteractionState::GizmoDragRotate ||
+            m_State == ViewportInteractionState::GizmoDragScale;
+    }
+
+    void ViewportController::CancelGizmo() noexcept
+    {
+        if (m_GizmoScene)
+            (void)TransformMath::Restore(*m_GizmoScene, m_GizmoDrag.Snapshot);
+        m_GizmoScene = nullptr;
+        m_ActiveHandle = GizmoHandle::None;
+        m_HoveredHandle = GizmoHandle::None;
+    }
+
+    void ViewportController::SetGizmoTool(GizmoTool tool) noexcept
+    {
+        if (m_GizmoTool != tool)
+        {
+            CancelInteraction();
+            m_GizmoTool = tool;
+        }
+    }
+
+    void ViewportController::SetGizmoSpace(GizmoSpace space) noexcept
+    {
+        if (m_GizmoSpace != space)
+        {
+            CancelInteraction();
+            m_GizmoSpace = space;
+        }
+    }
+
     void ViewportController::SetClickThreshold(float pixels) noexcept
     {
         if (std::isfinite(pixels) && pixels >= 0.0f)
@@ -99,6 +133,7 @@ namespace Artnae::Editor
 
     void ViewportController::CancelInteraction() noexcept
     {
+        CancelGizmo();
         m_State = ViewportInteractionState::Idle;
         m_Hovered = false;
         m_EscapeConsumed = false;
@@ -192,6 +227,14 @@ namespace Artnae::Editor
 
         if (IsInteracting())
         {
+            if (IsGizmoDragging() &&
+                (activeScene != m_GizmoScene || !selection || *selection != m_GizmoDrag.Snapshot.EntityId ||
+                    !activeScene || !activeScene->GetRegistry().IsAlive(*selection) ||
+                    activeScene->GetParent(*selection) != m_GizmoDrag.Snapshot.Parent))
+            {
+                CancelInteraction();
+                return;
+            }
             if (input.Escape.Pressed)
             {
                 CancelInteraction();
@@ -200,6 +243,23 @@ namespace Artnae::Editor
             }
 
             const ViewportButtonState& activeButton = input.GetButton(m_ActiveButton);
+            if (IsGizmoDragging())
+            {
+                if (std::isfinite(input.PointerPosition.x) && std::isfinite(input.PointerPosition.y))
+                {
+                    Transform result;
+                    if (TransformGizmo::EvaluateDrag(m_GizmoDrag, m_Camera, input.PointerPosition, result))
+                        activeScene->GetRegistry().Get<Transform>(*selection) = result;
+                }
+                if (!activeButton.Down || activeButton.Released)
+                {
+                    m_GizmoScene = nullptr; // Commit the last valid transform.
+                    m_ActiveHandle = GizmoHandle::None;
+                    m_HoveredHandle = GizmoHandle::None;
+                    EndGesture();
+                }
+                return;
+            }
             if (!activeButton.Down || activeButton.Released)
             {
                 EndGesture();
@@ -225,6 +285,13 @@ namespace Artnae::Editor
             m_PickPending = false;
             m_PickScene = nullptr;
         };
+
+        m_HoveredHandle = GizmoHandle::None;
+        GizmoFrame gizmoFrame;
+        const bool hasGizmo = activeScene && selection && *selection &&
+            TransformGizmo::MakeFrame(*activeScene, *selection, m_Camera, m_GizmoSpace, gizmoFrame);
+        if (hasGizmo && input.Hovered && !input.AltDown)
+            m_HoveredHandle = TransformGizmo::HitTest(gizmoFrame, m_GizmoTool, m_Camera, input.PointerPosition);
 
         if (m_PickPending)
         {
@@ -254,24 +321,41 @@ namespace Artnae::Editor
         }
 
         if (!input.Hovered)
-            return;
+        {
+            if (!input.WindowFocused)
+                return;
+        }
 
-        if (wheel != 0.0f)
+        if (!m_PickPending && input.Left.Pressed && !input.AltDown &&
+            !input.Right.Pressed && !input.Middle.Pressed && m_HoveredHandle != GizmoHandle::None && hasGizmo &&
+            TransformGizmo::BeginDrag(*activeScene, *selection, gizmoFrame, m_GizmoTool, m_GizmoSpace,
+                m_HoveredHandle, m_Camera, input.PointerPosition, m_GizmoDrag))
+        {
+            m_GizmoScene = activeScene;
+            m_ActiveHandle = m_HoveredHandle;
+            const auto state = m_GizmoTool == GizmoTool::Translate ? ViewportInteractionState::GizmoDragTranslate :
+                m_GizmoTool == GizmoTool::Rotate ? ViewportInteractionState::GizmoDragRotate :
+                ViewportInteractionState::GizmoDragScale;
+            BeginGesture(state, ViewportMouseButton::Left);
+            return;
+        }
+
+        if (input.Hovered && wheel != 0.0f)
             m_Camera.Zoom(wheel);
 
-        if (input.Right.Pressed)
+        if (input.Hovered && input.Right.Pressed)
         {
             BeginGesture(ViewportInteractionState::CameraFly, ViewportMouseButton::Right);
             ApplyActiveNavigation(input, delta);
             return;
         }
-        if (input.Left.Pressed && input.AltDown)
+        if (input.Hovered && input.Left.Pressed && input.AltDown)
         {
             BeginGesture(ViewportInteractionState::CameraOrbit, ViewportMouseButton::Left);
             ApplyActiveNavigation(input, delta);
             return;
         }
-        if (input.Middle.Pressed)
+        if (input.Hovered && input.Middle.Pressed)
         {
             BeginGesture(ViewportInteractionState::CameraPan, ViewportMouseButton::Middle);
             ApplyActiveNavigation(input, delta);
@@ -285,6 +369,14 @@ namespace Artnae::Editor
             m_PickScene = activeScene;
             if (input.Left.Released)
                 completePick();
+        }
+        if (!m_PickPending)
+        {
+            if (input.TranslateToolPressed) SetGizmoTool(GizmoTool::Translate);
+            else if (input.RotateToolPressed) SetGizmoTool(GizmoTool::Rotate);
+            else if (input.ScaleToolPressed) SetGizmoTool(GizmoTool::Scale);
+            if (input.ToggleSpacePressed)
+                SetGizmoSpace(m_GizmoSpace == GizmoSpace::World ? GizmoSpace::Local : GizmoSpace::World);
         }
     }
 }

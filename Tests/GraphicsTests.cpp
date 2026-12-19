@@ -756,10 +756,11 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
     REQUIRE(renderer.EndFrame());
     REQUIRE(editor.GetViewportViewMatrix() == viewMatrixAfterInput);
     {
+        // Sample the scene away from the selected entity's gizmo.
         const auto pixel = ReadTargetPixel(
             viewportView,
-            viewportView.Width / 2,
-            viewportView.Height / 2);
+            viewportView.Width / 2 + viewportView.Width / 12,
+            viewportView.Height / 2 + viewportView.Height / 12);
         REQUIRE(pixel[0] > 200);
         REQUIRE(pixel[1] < 50);
         REQUIRE(pixel[2] < 50);
@@ -791,8 +792,8 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
     {
         const auto pixel = ReadTargetPixel(
             viewportView,
-            viewportView.Width / 2,
-            viewportView.Height / 2);
+            viewportView.Width / 2 + viewportView.Width / 12,
+            viewportView.Height / 2 + viewportView.Height / 12);
         REQUIRE(pixel[0] > 200);
         REQUIRE(pixel[1] < 50);
         REQUIRE(pixel[2] < 50);

@@ -431,7 +431,7 @@ namespace Artnae::Editor
     {
         std::string localError;
         if (!m_ViewportRenderer.Render(
-                renderer, target, m_ActiveScene, m_ViewportController, &localError))
+                renderer, target, m_ActiveScene, m_ViewportController, &localError, m_Selection))
         {
             m_ViewportController.CancelInteraction();
             if (error)
