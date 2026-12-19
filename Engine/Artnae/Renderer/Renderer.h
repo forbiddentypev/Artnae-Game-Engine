@@ -10,11 +10,14 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 
 namespace Artnae
 {
+    class Scene;
+
     using RenderColor = GraphicsColor;
 
     using RenderVertex = GraphicsVertex;
@@ -31,6 +34,22 @@ namespace Artnae
         ShaderHandle Shader;
         RenderColor Tint{1.0f, 1.0f, 1.0f, 1.0f};
         TextureHandle Texture;
+    };
+
+    // Runtime ECS component linking an entity to renderer GPU handles.
+    // GPU handles are runtime-only and are not serialized by Scene::SaveToFile.
+    struct MeshRenderer
+    {
+        MeshHandle Mesh;
+        MaterialHandle Material;
+        bool Visible = true;
+        bool CastShadows = true;
+    };
+
+    // Reserved for scene draw options such as lighting and shadows in later stages.
+    // Default settings preserve the existing unlit material behavior.
+    struct SceneDrawSettings
+    {
     };
 
     class Renderer
@@ -102,6 +121,13 @@ namespace Artnae
             const Math::Matrix4& view,
             const Math::Matrix4& projection,
             const DrawState& state) noexcept;
+        // Draws visible MeshRenderer entities using their world transforms.
+        // Returns the number of meshes drawn successfully.
+        [[nodiscard]] std::size_t DrawScene(
+            const Scene& scene,
+            const Math::Matrix4& view,
+            const Math::Matrix4& projection,
+            const SceneDrawSettings& settings = {}) noexcept;
         [[nodiscard]] bool EndFrame() noexcept;
 
     private:

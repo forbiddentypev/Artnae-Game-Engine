@@ -1,5 +1,6 @@
 #include <Editor/Editor.h>
 #include <Renderer/Renderer.h>
+#include <Scene/Scene.h>
 #include <UI/UI.h>
 #include <Window/Window.h>
 
@@ -332,5 +333,114 @@ TEST_CASE("Renderer draw state restores GL state and mesh bounds are authoritati
     renderer.DestroyMaterial(greenMaterial);
     REQUIRE(renderer.DestroyShader(shader, &error));
     renderer.DestroyMesh(screenMesh);
+    renderer.Destroy();
+}
+
+TEST_CASE("Renderer::DrawScene draws visible meshes with world hierarchy and skips hidden or invalid entries")
+{
+    const char* display = std::getenv("DISPLAY");
+    const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
+    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
+        SKIP("No desktop display is available for the scene draw graphics test.");
+
+    Artnae::Window window;
+    std::string error;
+    if (!window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Scene Draw Test",
+        .Width = 64,
+        .Height = 64,
+        .Resizable = false,
+        .OpenGL = true
+    }, &error)) {
+        if (requireGraphics)
+            FAIL("Could not create the scene draw test window: " + error);
+        SKIP("Could not open a usable display: " + error);
+    }
+
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+
+    constexpr std::array<Artnae::RenderVertex, 4> quadVertices = {{
+        {{-0.1f, -0.1f, 0.0f}, white, {0.0f, 0.0f}},
+        {{ 0.1f, -0.1f, 0.0f}, white, {1.0f, 0.0f}},
+        {{ 0.1f,  0.1f, 0.0f}, white, {1.0f, 1.0f}},
+        {{-0.1f,  0.1f, 0.0f}, white, {0.0f, 1.0f}}
+    }};
+    constexpr std::array<std::uint32_t, 6> quadIndices{0, 1, 2, 0, 2, 3};
+    Artnae::MeshHandle mesh;
+    REQUIRE(renderer.CreateMesh(quadVertices, quadIndices, mesh, &error));
+
+    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
+    Artnae::ShaderHandle shader;
+    REQUIRE(renderer.CreateShaderFromFiles(
+        assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
+    Artnae::MaterialHandle redMaterial;
+    REQUIRE(renderer.CreateMaterial(
+        Artnae::MaterialDescription{shader, Artnae::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
+        redMaterial, &error));
+    Artnae::MaterialHandle greenMaterial;
+    REQUIRE(renderer.CreateMaterial(
+        Artnae::MaterialDescription{shader, Artnae::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
+        greenMaterial, &error));
+
+    Artnae::RenderTargetHandle target;
+    REQUIRE(renderer.CreateRenderTarget(64, 64, target, &error));
+
+    Artnae::Scene scene;
+    const auto parent = scene.CreateEntity();
+    scene.GetRegistry().Get<Artnae::Transform>(parent).Position = {0.5f, 0.0f, 0.0f};
+    const auto child = scene.CreateEntity();
+    scene.GetRegistry().Get<Artnae::Transform>(child).Position = {0.0f, 0.5f, 0.0f};
+    auto& childRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(child);
+    childRenderer.Mesh = mesh;
+    childRenderer.Material = redMaterial;
+    REQUIRE(scene.SetParent(child, parent));
+
+    const auto hidden = scene.CreateEntity();
+    auto& hiddenRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(hidden);
+    hiddenRenderer.Mesh = mesh;
+    hiddenRenderer.Material = greenMaterial;
+    hiddenRenderer.Visible = false;
+
+    const auto invalidMesh = scene.CreateEntity();
+    auto& invalidMeshRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(invalidMesh);
+    invalidMeshRenderer.Mesh = Artnae::MeshHandle{999999};
+    invalidMeshRenderer.Material = redMaterial;
+
+    const auto invalidMaterial = scene.CreateEntity();
+    auto& invalidMaterialRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(invalidMaterial);
+    invalidMaterialRenderer.Mesh = mesh;
+    invalidMaterialRenderer.Material = Artnae::MaterialHandle{999999};
+
+    const Artnae::Math::Matrix4 identity{1.0f};
+    REQUIRE(renderer.BeginRenderTarget(target, {0.0f, 0.0f, 1.0f, 1.0f}));
+    REQUIRE(renderer.DrawScene(scene, identity, identity) == 1);
+
+    const auto readPixel = [](int x, int y) {
+        std::array<unsigned char, 4> pixel{};
+        glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+        return pixel;
+    };
+    const auto isRed = [](const std::array<unsigned char, 4>& pixel) {
+        return pixel[0] > 250 && pixel[1] < 5 && pixel[2] < 5 && pixel[3] > 250;
+    };
+    const auto isBlue = [](const std::array<unsigned char, 4>& pixel) {
+        return pixel[0] < 5 && pixel[1] < 5 && pixel[2] > 250 && pixel[3] > 250;
+    };
+
+    REQUIRE(isRed(readPixel(48, 48)));
+    REQUIRE(isBlue(readPixel(32, 32)));
+    REQUIRE(isBlue(readPixel(32, 48)));
+    REQUIRE(isBlue(readPixel(48, 32)));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(renderer.EndRenderTarget());
+
+    renderer.DestroyRenderTarget(target);
+    renderer.DestroyMaterial(redMaterial);
+    renderer.DestroyMaterial(greenMaterial);
+    REQUIRE(renderer.DestroyShader(shader, &error));
+    renderer.DestroyMesh(mesh);
     renderer.Destroy();
 }

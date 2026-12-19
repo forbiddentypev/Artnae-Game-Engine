@@ -1,5 +1,7 @@
 #include "Renderer.h"
 
+#include <Scene/Scene.h>
+
 #include <stb_image.h>
 
 #include <algorithm>
@@ -519,6 +521,34 @@ namespace Artnae
         const auto& resource = found->second;
         return m_Impl->Device.DrawMesh(
             mesh, resource.Shader, resource.Texture, resource.Tint, model, view, projection, state);
+    }
+
+    std::size_t Renderer::DrawScene(
+        const Scene& scene,
+        const Math::Matrix4& view,
+        const Math::Matrix4& projection,
+        const SceneDrawSettings& settings) noexcept
+    {
+        (void)settings;
+        if (!IsReady())
+            return 0;
+        std::size_t drawn = 0;
+        const auto& registry = scene.GetRegistry();
+        registry.Each<Transform, MeshRenderer>(
+            [&](Entity entity, const Transform&, const MeshRenderer& renderer) {
+                if (!renderer.Visible || !m_Impl->Device.HasMesh(renderer.Mesh) || !renderer.Material)
+                    return;
+                const auto found = m_Impl->Materials.find(renderer.Material.Value);
+                if (found == m_Impl->Materials.end())
+                    return;
+                const auto& resource = found->second;
+                const Math::Matrix4 model = scene.GetWorldTransform(entity);
+                if (m_Impl->Device.DrawMesh(
+                        renderer.Mesh, resource.Shader, resource.Texture, resource.Tint,
+                        model, view, projection, DrawState{}))
+                    ++drawn;
+            });
+        return drawn;
     }
 
     bool Renderer::EndFrame() noexcept

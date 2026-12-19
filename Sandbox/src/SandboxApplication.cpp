@@ -189,13 +189,11 @@ namespace
             camera.SetAspectRatio(static_cast<float>(dimensions.first) / static_cast<float>(dimensions.second));
             if (!m_Renderer.BeginRenderTarget(target, {0.035f, 0.055f, 0.09f, 1.0f}))
                 return false;
-            const auto& registry = m_Scene.GetRegistry();
-            const auto& transform = registry.Get<Artnae::Transform>(m_Entity);
-            const bool drawSucceeded = m_Renderer.DrawMesh(
-                m_Mesh, m_Material, transform.GetMatrix(), camera.GetViewMatrix(cameraTransform),
-                camera.GetProjectionMatrix());
+            const auto view = camera.GetViewMatrix(cameraTransform);
+            const auto projection = camera.GetProjectionMatrix();
+            const std::size_t drawn = m_Renderer.DrawScene(m_Scene, view, projection);
             const bool endSucceeded = m_Renderer.EndRenderTarget();
-            if (!drawSucceeded || !endSucceeded)
+            if (drawn == 0 || !endSucceeded)
                 return false;
             return m_Renderer.GetRenderTargetView(target, image);
         }
@@ -258,6 +256,9 @@ namespace
                 m_Material,
                 &error))
                 return false;
+            auto& meshRenderer = m_Scene.GetRegistry().Emplace<Artnae::MeshRenderer>(m_Entity);
+            meshRenderer.Mesh = m_Mesh;
+            meshRenderer.Material = m_Material;
             return true;
         }
 
