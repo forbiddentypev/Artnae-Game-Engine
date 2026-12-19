@@ -391,6 +391,22 @@ namespace Artnae::Editor
         return true;
     }
 
+    bool Editor::InitializeViewportRenderer(
+        Renderer& renderer,
+        const ViewportEnvironmentSettings& settings,
+        std::string* error)
+    {
+        if (!m_ViewportRenderer.Initialize(renderer, settings, error))
+        {
+            m_ActiveRenderer = nullptr;
+            if (error && !error->empty())
+                AddConsoleMessage("Viewport renderer initialization failed: " + *error);
+            return false;
+        }
+        m_ActiveRenderer = &renderer;
+        return true;
+    }
+
     void Editor::ShutdownViewportRenderer(Renderer& renderer) noexcept
     {
         m_ViewportController.CancelInteraction();

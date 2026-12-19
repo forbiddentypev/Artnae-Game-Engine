@@ -1,4 +1,7 @@
 #include <Editor/Editor.h>
+#include <Editor/EditorCamera.h>
+#include <Editor/ViewportController.h>
+#include <Editor/ViewportRenderer.h>
 #include <Renderer/Renderer.h>
 #include <Scene/Scene.h>
 #include <UI/UI.h>
@@ -11,6 +14,7 @@
 #include <imgui.h>
 
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -56,6 +60,93 @@ namespace
                 if (std::abs(a[column][row] - b[column][row]) > 1e-5f)
                     return true;
         return false;
+    }
+
+    using Rgb = std::array<int, 3>;
+
+    Rgb ToRgb(const std::array<unsigned char, 4>& pixel) noexcept
+    {
+        return {pixel[0], pixel[1], pixel[2]};
+    }
+
+    int RgbDistance(const Rgb& a, const Rgb& b) noexcept
+    {
+        const int dr = a[0] - b[0];
+        const int dg = a[1] - b[1];
+        const int db = a[2] - b[2];
+        return dr * dr + dg * dg + db * db;
+    }
+
+    Rgb ExpectedRgb(const Artnae::RenderColor& color) noexcept
+    {
+        return {
+            static_cast<int>(std::lround(color.R * 255.0f)),
+            static_cast<int>(std::lround(color.G * 255.0f)),
+            static_cast<int>(std::lround(color.B * 255.0f))
+        };
+    }
+
+    std::array<unsigned char, 4> ReadScreenPixel(
+        const Artnae::RenderTargetView& view,
+        int screenX,
+        int screenY) noexcept
+    {
+        const int x = std::clamp(screenX, 0, view.Width - 1);
+        const int topY = std::clamp(screenY, 0, view.Height - 1);
+        return ReadTargetPixel(view, x, view.Height - 1 - topY);
+    }
+
+    bool ProjectWorldToScreenPixel(
+        const Artnae::Editor::EditorCamera& camera,
+        const Artnae::Math::Vector3& world,
+        const Artnae::RenderTargetView& view,
+        int& screenX,
+        int& screenY) noexcept
+    {
+        Artnae::Math::Vector2 screen{};
+        if (!camera.WorldToScreen(world, screen))
+            return false;
+        if (screen.x < 0.0f || screen.x >= static_cast<float>(view.Width) ||
+            screen.y < 0.0f || screen.y >= static_cast<float>(view.Height))
+            return false;
+        screenX = std::clamp(static_cast<int>(std::floor(screen.x)), 0, view.Width - 1);
+        screenY = std::clamp(static_cast<int>(std::floor(screen.y)), 0, view.Height - 1);
+        return true;
+    }
+
+    // Samples a small neighborhood around a projected world point and returns the pixel
+    // that deviates most from the given background color (the anti-aliased line core).
+    std::array<unsigned char, 4> ReadLinePixel(
+        const Artnae::RenderTargetView& view,
+        int centerX,
+        int centerY,
+        int radius,
+        const Rgb& background)
+    {
+        std::array<unsigned char, 4> best{};
+        int bestDistance = -1;
+        for (int dy = -radius; dy <= radius; ++dy)
+        {
+            for (int dx = -radius; dx <= radius; ++dx)
+            {
+                const auto pixel = ReadScreenPixel(view, centerX + dx, centerY + dy);
+                const int distance = RgbDistance(ToRgb(pixel), background);
+                if (distance > bestDistance)
+                {
+                    bestDistance = distance;
+                    best = pixel;
+                }
+            }
+        }
+        return best;
+    }
+
+    bool IsViewportGraphicsTestEnabled() noexcept
+    {
+        const char* display = std::getenv("DISPLAY");
+        const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
+        const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+        return requireGraphics || (display && *display) || (waylandDisplay && *waylandDisplay);
     }
 }
 
@@ -991,5 +1082,438 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     if (viewportTarget)
         renderer.DestroyRenderTarget(viewportTarget);
     ui.Shutdown();
+    renderer.Destroy();
+}
+
+TEST_CASE("Editor viewport environment renders procedural sky gradient and below-horizon color")
+{
+    if (!IsViewportGraphicsTestEnabled())
+        SKIP("No desktop display is available for the viewport environment sky test.");
+    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+
+    Artnae::Window window;
+    std::string error;
+    if (!window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Viewport Sky Test",
+        .Width = 64,
+        .Height = 64,
+        .Resizable = false,
+        .OpenGL = true
+    }, &error)) {
+        if (requireGraphics)
+            FAIL("Could not create the viewport sky test window: " + error);
+        SKIP("Could not open a usable display: " + error);
+    }
+
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    constexpr int width = 480;
+    constexpr int height = 360;
+    Artnae::RenderTargetHandle target;
+    REQUIRE(renderer.CreateRenderTarget(width, height, target, &error));
+    Artnae::RenderTargetView view;
+    REQUIRE(renderer.GetRenderTargetView(target, view));
+
+    Artnae::Editor::ViewportController controller;
+    auto& camera = controller.GetCamera();
+    camera.SetViewportSize(static_cast<float>(width), static_cast<float>(height));
+    camera.Reset();
+    // High above the plane so ground-derived passes are outside their fade range and
+    // the entire target shows the procedural sky above/below the horizon.
+    camera.Focus(Artnae::Math::Vector3{0.0f, 500.0f, 0.0f}, 1.0f);
+
+    Artnae::Editor::ViewportRenderer viewportRenderer;
+    REQUIRE(viewportRenderer.Initialize(renderer, &error));
+    REQUIRE(viewportRenderer.GetEnvironmentResourceHandles().IsComplete());
+    REQUIRE(viewportRenderer.Render(renderer, target, nullptr, controller, &error));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+
+    const auto top = ReadScreenPixel(view, width / 2, 2);
+    const auto upperMiddle = ReadScreenPixel(view, width / 2, height / 4);
+    const auto nearHorizon = ReadScreenPixel(view, width / 2, height / 2 - 12);
+    const auto bottom = ReadScreenPixel(view, width / 2, height - 3);
+    const auto clear = ExpectedRgb(Artnae::RenderColor{0.035f, 0.055f, 0.09f, 1.0f});
+    const auto below = ExpectedRgb(viewportRenderer.GetEnvironmentSettings().SkyBelowHorizonColor);
+
+    // Above-horizon sky follows the vertical zenith/horizon gradient.
+    REQUIRE(top[2] > top[0] + 40);
+    REQUIRE(RgbDistance(ToRgb(top), ToRgb(upperMiddle)) > 300);
+    REQUIRE(RgbDistance(ToRgb(upperMiddle), ToRgb(nearHorizon)) > 300);
+    REQUIRE(upperMiddle[0] > top[0] + 10);
+    REQUIRE(nearHorizon[0] > upperMiddle[0] + 10);
+    REQUIRE(nearHorizon[1] > upperMiddle[1] + 10);
+    REQUIRE(nearHorizon[2] > upperMiddle[2] + 5);
+
+    // Below the horizon the sky transitions to its distinct below-horizon color,
+    // unlike the render-target clear color and unlike the zenith gradient.
+    REQUIRE(RgbDistance(ToRgb(bottom), below) < 100);
+    REQUIRE(RgbDistance(ToRgb(bottom), clear) > 200);
+    REQUIRE(RgbDistance(ToRgb(bottom), ToRgb(top)) > 5000);
+    REQUIRE(bottom[2] < nearHorizon[2]);
+
+    viewportRenderer.Shutdown(renderer);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    renderer.DestroyRenderTarget(target);
+    renderer.Destroy();
+}
+
+TEST_CASE("Editor viewport environment renders ground, grid, axes, fade, and scene occlusion")
+{
+    if (!IsViewportGraphicsTestEnabled())
+        SKIP("No desktop display is available for the viewport environment grid test.");
+    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+
+    Artnae::Window window;
+    std::string error;
+    if (!window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Viewport Grid Test",
+        .Width = 64,
+        .Height = 64,
+        .Resizable = false,
+        .OpenGL = true
+    }, &error)) {
+        if (requireGraphics)
+            FAIL("Could not create the viewport grid test window: " + error);
+        SKIP("Could not open a usable display: " + error);
+    }
+
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    constexpr int width = 480;
+    constexpr int height = 360;
+    Artnae::RenderTargetHandle target;
+    REQUIRE(renderer.CreateRenderTarget(width, height, target, &error));
+    Artnae::RenderTargetView view;
+    REQUIRE(renderer.GetRenderTargetView(target, view));
+
+    Artnae::Editor::ViewportEnvironmentSettings settings;
+    settings.GroundColor = {0.16f, 0.28f, 0.20f, 1.0f};
+    settings.GroundFadeStart = 30.0f;
+    settings.GroundHalfExtent = 60.0f;
+    settings.GridMinorColor = {0.60f, 0.65f, 0.55f, 0.45f};
+    settings.GridMajorColor = {0.95f, 0.95f, 0.55f, 0.85f};
+    settings.AxisXColor = {0.95f, 0.10f, 0.10f, 1.0f};
+    settings.AxisZColor = {0.10f, 0.20f, 0.95f, 1.0f};
+    settings.GridMinorSpacing = 1.0f;
+    settings.GridMajorSpacing = 5.0f;
+    settings.GridFadeStart = 10.0f;
+    settings.GridFadeEnd = 22.0f;
+    REQUIRE(settings.IsValid());
+
+    Artnae::Editor::ViewportController controller;
+    auto& camera = controller.GetCamera();
+    camera.SetViewportSize(static_cast<float>(width), static_cast<float>(height));
+    camera.Reset();
+    camera.Focus(Artnae::Math::Vector3{0.0f, 0.0f, -3.0f}, 3.0f);
+    camera.Orbit(0.0f, -0.65f);
+
+    Artnae::Editor::ViewportRenderer viewportRenderer;
+    REQUIRE(viewportRenderer.Initialize(renderer, settings, &error));
+    REQUIRE(viewportRenderer.IsEnvironmentReady());
+    const auto handlesBefore = viewportRenderer.GetEnvironmentResourceHandles();
+    REQUIRE(handlesBefore.IsComplete());
+
+    const GLboolean depthTestBefore = glIsEnabled(GL_DEPTH_TEST);
+    GLboolean depthWriteBefore = GL_FALSE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWriteBefore);
+    const GLboolean blendBefore = glIsEnabled(GL_BLEND);
+    const GLboolean cullBefore = glIsEnabled(GL_CULL_FACE);
+    const GLboolean polygonOffsetBefore = glIsEnabled(GL_POLYGON_OFFSET_FILL);
+    GLint blendSourceBefore = 0;
+    GLint blendDestinationBefore = 0;
+    glGetIntegerv(GL_BLEND_SRC_RGB, &blendSourceBefore);
+    glGetIntegerv(GL_BLEND_DST_RGB, &blendDestinationBefore);
+
+    REQUIRE(viewportRenderer.Render(renderer, target, nullptr, controller, &error));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(viewportRenderer.GetEnvironmentResourceHandles() == handlesBefore);
+
+    // Draw-state isolation: the grid pass disables depth writes and enables blending
+    // only for its own draw; later default draws must see the original GL state.
+    REQUIRE(glIsEnabled(GL_DEPTH_TEST) == depthTestBefore);
+    GLboolean depthWriteAfter = GL_FALSE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWriteAfter);
+    REQUIRE(depthWriteAfter == depthWriteBefore);
+    REQUIRE(glIsEnabled(GL_BLEND) == blendBefore);
+    REQUIRE(glIsEnabled(GL_CULL_FACE) == cullBefore);
+    REQUIRE(glIsEnabled(GL_POLYGON_OFFSET_FILL) == polygonOffsetBefore);
+    GLint blendSourceAfter = 0;
+    GLint blendDestinationAfter = 0;
+    glGetIntegerv(GL_BLEND_SRC_RGB, &blendSourceAfter);
+    glGetIntegerv(GL_BLEND_DST_RGB, &blendDestinationAfter);
+    REQUIRE(blendSourceAfter == blendSourceBefore);
+    REQUIRE(blendDestinationAfter == blendDestinationBefore);
+
+    const auto ground = ExpectedRgb(settings.GroundColor);
+    int screenX = 0;
+    int screenY = 0;
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.5f, 0.0f, -4.5f}, view, screenX, screenY));
+    const auto groundPixel = ReadScreenPixel(view, screenX, screenY);
+    REQUIRE(RgbDistance(ToRgb(groundPixel), ground) < 100);
+
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.5f, 0.0f, -4.0f}, view, screenX, screenY));
+    const auto minorPixel = ReadLinePixel(view, screenX, screenY, 2, ground);
+    const int minorDeviation = RgbDistance(ToRgb(minorPixel), ground);
+    REQUIRE(minorDeviation > 1500);
+
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.5f, 0.0f, -5.0f}, view, screenX, screenY));
+    const auto majorPixel = ReadLinePixel(view, screenX, screenY, 2, ground);
+    const int majorDeviation = RgbDistance(ToRgb(majorPixel), ground);
+    REQUIRE(majorDeviation > minorDeviation);
+    REQUIRE(majorDeviation > 8000);
+    REQUIRE(RgbDistance(ToRgb(majorPixel), ToRgb(minorPixel)) > 3000);
+
+    // X axis at z = 0 and Z axis at x = 0 use their configured colors.
+    REQUIRE(ProjectWorldToScreenPixel(camera, {-2.5f, 0.0f, 0.0f}, view, screenX, screenY));
+    const auto axisXPixel = ReadLinePixel(view, screenX, screenY, 2, ground);
+    REQUIRE(axisXPixel[0] > 170);
+    REQUIRE(axisXPixel[0] > axisXPixel[1] + 100);
+    REQUIRE(axisXPixel[0] > axisXPixel[2] + 100);
+    REQUIRE(axisXPixel[1] < 90);
+    REQUIRE(axisXPixel[2] < 90);
+
+    REQUIRE(ProjectWorldToScreenPixel(camera, {0.0f, 0.0f, -2.5f}, view, screenX, screenY));
+    const auto axisZPixel = ReadLinePixel(view, screenX, screenY, 2, ground);
+    REQUIRE(axisZPixel[2] > 170);
+    REQUIRE(axisZPixel[2] > axisZPixel[0] + 100);
+    REQUIRE(axisZPixel[2] > axisZPixel[1] + 100);
+    REQUIRE(axisZPixel[0] < 90);
+    REQUIRE(axisZPixel[1] < 110);
+
+    // A visible grid intersection before adding an occluding scene mesh.
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.0f, 0.0f, -2.0f}, view, screenX, screenY));
+    const auto intersectionPixel = ReadLinePixel(view, screenX, screenY, 2, ground);
+    REQUIRE(RgbDistance(ToRgb(intersectionPixel), ground) > 1500);
+
+    // Distant lines fade toward the ground/background color while near lines stay strong.
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.5f, 0.0f, -12.5f}, view, screenX, screenY));
+    const auto farBackground = ReadScreenPixel(view, screenX, screenY);
+    REQUIRE(RgbDistance(ToRgb(farBackground), ground) < 100);
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.5f, 0.0f, -12.0f}, view, screenX, screenY));
+    const auto farPixel = ReadLinePixel(view, screenX, screenY, 2, ground);
+    const int farDeviation = RgbDistance(ToRgb(farPixel), ground);
+    REQUIRE(farDeviation > 100);
+    REQUIRE(farDeviation < minorDeviation * 3 / 4);
+
+    // Build a small red scene mesh above the grid intersection at (2, 0, -2).
+    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr std::array<Artnae::RenderVertex, 4> quadVertices = {{
+        {{-0.8f, 0.0f, -0.8f}, white, {0.0f, 0.0f}},
+        {{ 0.8f, 0.0f, -0.8f}, white, {1.0f, 0.0f}},
+        {{ 0.8f, 0.0f,  0.8f}, white, {1.0f, 1.0f}},
+        {{-0.8f, 0.0f,  0.8f}, white, {0.0f, 1.0f}}
+    }};
+    constexpr std::array<std::uint32_t, 6> quadIndices{0, 1, 2, 0, 2, 3};
+    Artnae::MeshHandle quadMesh;
+    REQUIRE(renderer.CreateMesh(quadVertices, quadIndices, quadMesh, &error));
+    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
+    Artnae::ShaderHandle meshShader;
+    REQUIRE(renderer.CreateShaderFromFiles(
+        assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", meshShader, &error));
+    Artnae::MaterialHandle redMaterial;
+    REQUIRE(renderer.CreateMaterial(
+        Artnae::MaterialDescription{meshShader, Artnae::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
+        redMaterial, &error));
+    Artnae::Scene scene;
+    const auto occluderEntity = scene.CreateEntity();
+    scene.GetRegistry().Get<Artnae::Transform>(occluderEntity).Position = {2.0f, 0.25f, -2.0f};
+    auto& meshRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(occluderEntity);
+    meshRenderer.Mesh = quadMesh;
+    meshRenderer.Material = redMaterial;
+
+    REQUIRE(viewportRenderer.Render(renderer, target, &scene, controller, &error));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.0f, 0.0f, -2.0f}, view, screenX, screenY));
+    const auto occludedPixel = ReadScreenPixel(view, screenX, screenY);
+    REQUIRE(occludedPixel[0] > 200);
+    REQUIRE(occludedPixel[0] > occludedPixel[1] + 150);
+    REQUIRE(occludedPixel[0] > occludedPixel[2] + 150);
+    REQUIRE(occludedPixel[1] < 60);
+    REQUIRE(occludedPixel[2] < 60);
+
+    // Default scene drawing after the viewport passes still works on a fresh target.
+    Artnae::RenderTargetHandle afterTarget;
+    REQUIRE(renderer.CreateRenderTarget(width, height, afterTarget, &error));
+    REQUIRE(renderer.BeginRenderTarget(afterTarget, {0.0f, 0.0f, 0.0f, 1.0f}));
+    REQUIRE(renderer.DrawScene(scene, camera.GetViewMatrix(), camera.GetProjectionMatrix()) == 1);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(renderer.EndRenderTarget());
+    Artnae::RenderTargetView afterView;
+    REQUIRE(renderer.GetRenderTargetView(afterTarget, afterView));
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.0f, 0.0f, -2.0f}, afterView, screenX, screenY));
+    const auto afterScenePixel = ReadScreenPixel(afterView, screenX, screenY);
+    REQUIRE(afterScenePixel[0] > 200);
+    REQUIRE(afterScenePixel[1] < 60);
+    REQUIRE(afterScenePixel[2] < 60);
+    renderer.DestroyRenderTarget(afterTarget);
+
+    // Repeated frames reuse the same environment resources and raise no GL errors.
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        REQUIRE(viewportRenderer.Render(renderer, target, &scene, controller, &error));
+        REQUIRE(glGetError() == GL_NO_ERROR);
+        REQUIRE(viewportRenderer.GetEnvironmentResourceHandles() == handlesBefore);
+    }
+
+    // Resizing the target keeps the environment resources stable and still renders.
+    constexpr int resizedWidth = 640;
+    constexpr int resizedHeight = 400;
+    REQUIRE(renderer.ResizeRenderTarget(target, resizedWidth, resizedHeight, &error));
+    REQUIRE(renderer.GetRenderTargetView(target, view));
+    camera.SetViewportSize(
+        static_cast<float>(resizedWidth), static_cast<float>(resizedHeight));
+    REQUIRE(viewportRenderer.Render(renderer, target, &scene, controller, &error));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(viewportRenderer.GetEnvironmentResourceHandles() == handlesBefore);
+    REQUIRE(ProjectWorldToScreenPixel(camera, {2.0f, 0.0f, -2.0f}, view, screenX, screenY));
+    const auto resizedPixel = ReadScreenPixel(view, screenX, screenY);
+    REQUIRE(resizedPixel[0] > 200);
+    REQUIRE(resizedPixel[1] < 60);
+    REQUIRE(resizedPixel[2] < 60);
+
+    viewportRenderer.Shutdown(renderer);
+    REQUIRE_FALSE(viewportRenderer.IsInitialized());
+    REQUIRE(viewportRenderer.GetEnvironmentResourceHandles().Count() == 0);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+
+    renderer.DestroyMaterial(redMaterial);
+    REQUIRE(renderer.DestroyShader(meshShader, &error));
+    renderer.DestroyMesh(quadMesh);
+    renderer.DestroyRenderTarget(target);
+    renderer.Destroy();
+}
+
+TEST_CASE("Editor viewport environment failure logs and leaves a safe fallback path")
+{
+    if (!IsViewportGraphicsTestEnabled())
+        SKIP("No desktop display is available for the viewport environment failure test.");
+    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+
+    Artnae::Window window;
+    std::string error;
+    if (!window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Viewport Failure Test",
+        .Width = 64,
+        .Height = 64,
+        .Resizable = false,
+        .OpenGL = true
+    }, &error)) {
+        if (requireGraphics)
+            FAIL("Could not create the viewport failure test window: " + error);
+        SKIP("Could not open a usable display: " + error);
+    }
+
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    constexpr int width = 64;
+    constexpr int height = 64;
+    Artnae::RenderTargetHandle target;
+    REQUIRE(renderer.CreateRenderTarget(width, height, target, &error));
+    Artnae::RenderTargetView view;
+    REQUIRE(renderer.GetRenderTargetView(target, view));
+    const auto clear = ExpectedRgb(Artnae::RenderColor{0.035f, 0.055f, 0.09f, 1.0f});
+
+    // Editor-level invalid resource settings fail with a console message and keep
+    // the viewport rendering the safe clear fallback until shutdown.
+    Artnae::Editor::Editor editor;
+    Artnae::Editor::ViewportEnvironmentSettings invalidSettings;
+    invalidSettings.GridMinorSpacing = 0.0f;
+    error.clear();
+    REQUIRE_FALSE(editor.InitializeViewportRenderer(renderer, invalidSettings, &error));
+    REQUIRE_FALSE(error.empty());
+    bool loggedFailure = false;
+    for (const std::string& message : editor.GetConsoleMessages())
+    {
+        if (message.find("Viewport renderer initialization failed") != std::string::npos)
+        {
+            loggedFailure = true;
+            break;
+        }
+    }
+    REQUIRE(loggedFailure);
+    REQUIRE(editor.RenderViewport(renderer, target, &error));
+    REQUIRE(error.empty());
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(RgbDistance(ToRgb(ReadScreenPixel(view, width / 2, height / 2)), clear) < 100);
+    editor.ShutdownViewportRenderer(renderer);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+
+    // Direct shader-creation failure after the sky shader was created must unwind
+    // partial resources, retain the clear fallback, and shutdown cleanly.
+    Artnae::Editor::ViewportRenderer viewportRenderer;
+    int shaderCreationCalls = 0;
+    viewportRenderer.SetShaderCreationCallbackForTesting(
+        [&](Artnae::Renderer& activeRenderer,
+            std::string_view vertexSource,
+            std::string_view fragmentSource,
+            Artnae::ShaderHandle& shader,
+            std::string* callbackError) {
+            ++shaderCreationCalls;
+            if (shaderCreationCalls == 2)
+            {
+                shader = {};
+                if (callbackError)
+                    *callbackError = "simulated shader initialization failure";
+                return false;
+            }
+            return activeRenderer.CreateShader(
+                vertexSource, fragmentSource, shader, callbackError);
+        });
+    error.clear();
+    REQUIRE_FALSE(viewportRenderer.Initialize(renderer, &error));
+    REQUIRE(shaderCreationCalls == 2);
+    REQUIRE(error.find("simulated shader initialization failure") != std::string::npos);
+    REQUIRE(viewportRenderer.IsInitialized());
+    REQUIRE_FALSE(viewportRenderer.IsEnvironmentReady());
+    REQUIRE(viewportRenderer.GetEnvironmentResourceHandles().Count() == 0);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+
+    Artnae::Editor::ViewportController controller;
+    controller.GetCamera().SetViewportSize(
+        static_cast<float>(width), static_cast<float>(height));
+    REQUIRE(viewportRenderer.Render(renderer, target, nullptr, controller, &error));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    REQUIRE(RgbDistance(ToRgb(ReadScreenPixel(view, width / 2, height / 2)), clear) < 100);
+
+    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr std::array<Artnae::RenderVertex, 4> vertices = {{
+        {{-0.8f, -0.8f, 0.0f}, white, {0.0f, 0.0f}},
+        {{ 0.8f, -0.8f, 0.0f}, white, {1.0f, 0.0f}},
+        {{ 0.8f,  0.8f, 0.0f}, white, {1.0f, 1.0f}},
+        {{-0.8f,  0.8f, 0.0f}, white, {0.0f, 1.0f}}
+    }};
+    constexpr std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
+    Artnae::MeshHandle mesh;
+    REQUIRE(renderer.CreateMesh(vertices, indices, mesh, &error));
+    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
+    Artnae::ShaderHandle shader;
+    REQUIRE(renderer.CreateShaderFromFiles(
+        assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
+    Artnae::MaterialHandle material;
+    REQUIRE(renderer.CreateMaterial(
+        Artnae::MaterialDescription{shader, Artnae::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
+        material, &error));
+    Artnae::Scene scene;
+    const auto entity = scene.CreateEntity();
+    auto& meshRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(entity);
+    meshRenderer.Mesh = mesh;
+    meshRenderer.Material = material;
+
+    REQUIRE(viewportRenderer.Render(renderer, target, &scene, controller, &error));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    const auto fallbackScenePixel = ReadScreenPixel(view, width / 2, height / 2);
+    REQUIRE(fallbackScenePixel[1] > 200);
+    REQUIRE(fallbackScenePixel[0] < 60);
+    REQUIRE(fallbackScenePixel[2] < 60);
+
+    viewportRenderer.Shutdown(renderer);
+    REQUIRE_FALSE(viewportRenderer.IsInitialized());
+    REQUIRE(viewportRenderer.GetEnvironmentResourceHandles().Count() == 0);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+
+    renderer.DestroyMaterial(material);
+    REQUIRE(renderer.DestroyShader(shader, &error));
+    renderer.DestroyMesh(mesh);
+    renderer.DestroyRenderTarget(target);
     renderer.Destroy();
 }

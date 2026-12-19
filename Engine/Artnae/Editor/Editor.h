@@ -71,6 +71,10 @@ namespace Artnae::Editor
             RenderTargetView gameImage = {},
             float deltaSeconds = 0.0f);
         [[nodiscard]] bool InitializeViewportRenderer(Renderer& renderer, std::string* error = nullptr);
+        [[nodiscard]] bool InitializeViewportRenderer(
+            Renderer& renderer,
+            const ViewportEnvironmentSettings& settings,
+            std::string* error = nullptr);
         void ShutdownViewportRenderer(Renderer& renderer) noexcept;
         [[nodiscard]] bool RenderViewport(
             Renderer& renderer,

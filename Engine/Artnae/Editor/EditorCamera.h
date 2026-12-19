@@ -42,6 +42,7 @@ namespace Artnae::Editor
 
         void SetFlySpeed(float speed) noexcept;
         void SetViewportSize(float width, float height) noexcept;
+        void Reset() noexcept;
         void SetProjectionMode(ProjectionType projectionType) noexcept;
         void ToggleProjectionMode() noexcept;
 

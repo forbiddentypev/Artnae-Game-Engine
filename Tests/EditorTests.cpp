@@ -1,8 +1,10 @@
 #include <Editor/Editor.h>
 #include <Editor/EditorCamera.h>
 #include <Editor/ViewportController.h>
+#include <Editor/ViewportRenderer.h>
 #include <Math/Math.h>
 #include <Project/Project.h>
+#include <Renderer/Renderer.h>
 #include <Scene/Scene.h>
 #include <Scripting/Scripting.h>
 
@@ -808,6 +810,151 @@ TEST_CASE("ViewportController ignores invalid or zero-sized viewport input")
         REQUIRE(glm::distance(controller.GetCamera().GetPosition(), positionBefore) ==
             Catch::Approx(0.0f).margin(1e-6f));
     }
+}
+
+TEST_CASE("EditorCamera Focus computes deterministic distance and orthographic scale")
+{
+    Artnae::Editor::EditorCamera camera;
+    camera.SetViewportSize(800.0f, 600.0f);
+    const Artnae::Math::Vector3 center{1.0f, 2.0f, 3.0f};
+    const float halfFov = glm::radians(camera.GetVerticalFovDegrees()) * 0.5f;
+    const float expectedPerspectiveDistance = 2.0f * 1.15f / std::sin(halfFov);
+    camera.Focus(center, 2.0f);
+    REQUIRE(camera.GetDistance() == Catch::Approx(expectedPerspectiveDistance).margin(1e-4f));
+    REQUIRE(camera.GetPosition().x == Catch::Approx(center.x).margin(1e-5f));
+    REQUIRE(camera.GetPosition().y == Catch::Approx(center.y).margin(1e-5f));
+    REQUIRE(camera.GetPosition().z ==
+        Catch::Approx(center.z + expectedPerspectiveDistance).margin(1e-4f));
+
+    camera.SetProjectionMode(Artnae::ProjectionType::Orthographic);
+    camera.Focus(center, 2.0f);
+    REQUIRE(camera.GetOrthographicHeight() == Catch::Approx(4.6f).margin(1e-4f));
+    REQUIRE(glm::distance(camera.GetPivot(), center) == Catch::Approx(0.0f).margin(1e-5f));
+
+    // Radius is clamped to a safe minimum for focus.
+    camera.Focus(center, -5.0f);
+    REQUIRE(camera.GetOrthographicHeight() == Catch::Approx(0.05f * 2.3f).margin(1e-5f));
+
+    // Invalid focus input leaves the existing pose unchanged.
+    const auto pivotGuard = camera.GetPivot();
+    const float orthoGuard = camera.GetOrthographicHeight();
+    camera.Focus({std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f}, 1.0f);
+    REQUIRE(glm::distance(camera.GetPivot(), pivotGuard) == Catch::Approx(0.0f).margin(1e-6f));
+    REQUIRE(camera.GetOrthographicHeight() == Catch::Approx(orthoGuard));
+}
+
+TEST_CASE("Editor camera reset restores defaults while preserving viewport aspect")
+{
+    Artnae::Editor::EditorCamera camera;
+    camera.SetViewportSize(800.0f, 400.0f);
+    camera.Orbit(0.6f, -0.3f);
+    camera.FlyMove(1.0f, 0.5f, 0.0f, 0.5f, true);
+    camera.Zoom(2.0f);
+    camera.SetProjectionMode(Artnae::ProjectionType::Orthographic);
+    camera.Focus({2.0f, 3.0f, 4.0f}, 2.0f);
+    REQUIRE(camera.GetAspectRatio() == Catch::Approx(2.0f));
+
+    camera.Reset();
+    REQUIRE(camera.GetProjectionType() == Artnae::ProjectionType::Perspective);
+    REQUIRE(camera.GetAspectRatio() == Catch::Approx(2.0f));
+    REQUIRE(camera.GetViewportWidth() == Catch::Approx(800.0f));
+    REQUIRE(camera.GetViewportHeight() == Catch::Approx(400.0f));
+    REQUIRE(camera.GetDistance() == Catch::Approx(3.5f));
+    REQUIRE(camera.GetPivot().x == Catch::Approx(0.0f));
+    REQUIRE(camera.GetPivot().y == Catch::Approx(0.0f));
+    REQUIRE(camera.GetPivot().z == Catch::Approx(0.0f));
+    REQUIRE(camera.GetYawRadians() == Catch::Approx(0.0f));
+    REQUIRE(camera.GetPitchRadians() == Catch::Approx(0.0f));
+    REQUIRE(camera.GetFlySpeed() == Catch::Approx(5.0f));
+    REQUIRE(camera.GetVerticalFovDegrees() == Catch::Approx(45.0f));
+    REQUIRE(camera.GetOrthographicHeight() == Catch::Approx(10.0f));
+    REQUIRE(camera.GetPosition().x == Catch::Approx(0.0f).margin(1e-5f));
+    REQUIRE(camera.GetPosition().y == Catch::Approx(0.0f).margin(1e-5f));
+    REQUIRE(camera.GetPosition().z == Catch::Approx(3.5f));
+    REQUIRE(glm::distance(camera.GetForward(), Artnae::Math::Vector3{0.0f, 0.0f, -1.0f}) ==
+        Catch::Approx(0.0f).margin(1e-5f));
+}
+
+TEST_CASE("Viewport environment settings validate ranges and compute fade helpers")
+{
+    Artnae::Editor::ViewportEnvironmentSettings settings;
+    REQUIRE(settings.IsValid());
+    REQUIRE(settings.GridFadeStart > 0.0f);
+    REQUIRE(settings.GridFadeEnd > settings.GridFadeStart);
+    REQUIRE(settings.ComputeGridFade(0.0f) == Catch::Approx(1.0f));
+    REQUIRE(settings.ComputeGridFade(settings.GridFadeStart) == Catch::Approx(1.0f));
+    REQUIRE(settings.ComputeGridFade(settings.GridFadeEnd) == Catch::Approx(0.0f));
+    REQUIRE(settings.ComputeGridFade(settings.GridFadeEnd + 50.0f) == Catch::Approx(0.0f));
+    const float gridMid = (settings.GridFadeStart + settings.GridFadeEnd) * 0.5f;
+    REQUIRE(settings.ComputeGridFade(gridMid) == Catch::Approx(0.5f).margin(1e-5f));
+    const float gridQuarter =
+        settings.GridFadeStart + (settings.GridFadeEnd - settings.GridFadeStart) * 0.25f;
+    REQUIRE(settings.ComputeGridFade(gridQuarter) ==
+        Catch::Approx(1.0f - (0.25f * 0.25f * (3.0f - 2.0f * 0.25f))).margin(1e-5f));
+
+    REQUIRE(settings.ComputeGroundFade(0.0f) == Catch::Approx(1.0f));
+    REQUIRE(settings.ComputeGroundFade(settings.GroundFadeStart) == Catch::Approx(1.0f));
+    REQUIRE(settings.ComputeGroundFade(settings.GroundHalfExtent) == Catch::Approx(0.0f));
+    const float groundMid = (settings.GroundFadeStart + settings.GroundHalfExtent) * 0.5f;
+    REQUIRE(settings.ComputeGroundFade(groundMid) == Catch::Approx(0.5f).margin(1e-5f));
+    REQUIRE(settings.ComputeGridFade(std::numeric_limits<float>::quiet_NaN()) ==
+        Catch::Approx(0.0f));
+    REQUIRE(settings.ComputeGroundFade(std::numeric_limits<float>::infinity()) ==
+        Catch::Approx(0.0f));
+
+    auto invalid = settings;
+    invalid.GridMinorSpacing = 0.0f;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.GridMajorSpacing = 0.25f;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.GridFadeEnd = invalid.GridFadeStart;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.GroundFadeStart = invalid.GroundHalfExtent;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.AxisXColor.R = std::numeric_limits<float>::quiet_NaN();
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.GroundColor.A = 1.5f;
+    REQUIRE_FALSE(invalid.IsValid());
+}
+
+TEST_CASE("Viewport renderer resource initialization failure is reported safely")
+{
+    Artnae::Renderer unreadyRenderer;
+    Artnae::Editor::ViewportRenderer viewportRenderer;
+    std::string error;
+    REQUIRE_FALSE(viewportRenderer.Initialize(unreadyRenderer, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(viewportRenderer.IsInitialized());
+    REQUIRE_FALSE(viewportRenderer.IsEnvironmentReady());
+    viewportRenderer.Shutdown(unreadyRenderer);
+    viewportRenderer.Shutdown(unreadyRenderer);
+
+    Artnae::Editor::ViewportRenderer invalidSettingsRenderer;
+    invalidSettingsRenderer.Shutdown(unreadyRenderer);
+    Artnae::Editor::ViewportEnvironmentSettings invalidSettings;
+    invalidSettings.GridMinorSpacing = 0.0f;
+    error.clear();
+    REQUIRE_FALSE(invalidSettingsRenderer.Initialize(unreadyRenderer, invalidSettings, &error));
+    REQUIRE_FALSE(error.empty());
+    invalidSettingsRenderer.Shutdown(unreadyRenderer);
+
+    Artnae::Editor::Editor editor;
+    Artnae::Renderer unreadyForEditor;
+    error.clear();
+    REQUIRE_FALSE(editor.InitializeViewportRenderer(unreadyForEditor, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(ContainsMessageContaining(
+        editor.GetConsoleMessages(), "Viewport renderer initialization failed"));
+    editor.ShutdownViewportRenderer(unreadyForEditor);
+    Artnae::RenderTargetHandle target;
+    error.clear();
+    REQUIRE_FALSE(editor.RenderViewport(unreadyForEditor, target, &error));
+    REQUIRE_FALSE(error.empty());
 }
 
 TEST_CASE("ViewportController CancelInteraction is idempotent and SetActiveScene cancels interaction")

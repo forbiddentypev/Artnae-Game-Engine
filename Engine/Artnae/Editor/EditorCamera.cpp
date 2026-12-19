@@ -112,6 +112,23 @@ namespace Artnae::Editor
         m_Camera.SetAspectRatio(m_AspectRatio);
     }
 
+    void EditorCamera::Reset() noexcept
+    {
+        m_Pivot = Math::Vector3{0.0f};
+        m_Distance = 3.5f;
+        m_YawRadians = 0.0f;
+        m_PitchRadians = 0.0f;
+        m_VerticalFovDegrees = 45.0f;
+        m_OrthographicHeight = 10.0f;
+        m_NearPlane = 0.1f;
+        m_FarPlane = 1000.0f;
+        m_FlySpeed = 5.0f;
+        if (!std::isfinite(m_AspectRatio) || m_AspectRatio <= 0.0f)
+            m_AspectRatio = 16.0f / 9.0f;
+        m_Camera.SetPerspective(m_VerticalFovDegrees, m_AspectRatio, m_NearPlane, m_FarPlane);
+        UpdatePositionFromPivot();
+    }
+
     void EditorCamera::SetProjectionMode(ProjectionType projectionType) noexcept
     {
         if (m_Camera.GetProjectionType() == projectionType)

@@ -82,6 +82,18 @@ namespace Artnae::Editor
             if (ImGui::Button(perspective ? "Perspective" : "Orthographic"))
                 context.Viewport->ToggleProjectionMode();
             ImGui::SameLine();
+            if (ImGui::Button("Reset View"))
+            {
+                context.Viewport->CancelInteraction();
+                context.Viewport->GetCamera().Reset();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Focus Origin"))
+            {
+                context.Viewport->CancelInteraction();
+                context.Viewport->GetCamera().Focus(Math::Vector3{0.0f}, 1.0f);
+            }
+            ImGui::SameLine();
             ImGui::TextUnformatted("RMB Fly | Alt+LMB Orbit | MMB Pan | Wheel Zoom");
         }
         else
