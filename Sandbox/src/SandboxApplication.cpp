@@ -77,8 +77,11 @@ namespace
                 if (!m_Editor.InitializeViewportRenderer(m_Renderer, &error))
                 {
                     ARTNAE_CORE_ERROR("Failed to initialize viewport renderer: {}", error);
-                    Close();
-                    return;
+                    if (!m_Editor.IsViewportRendererInitialized())
+                    {
+                        Close();
+                        return;
+                    }
                 }
                 if (!m_Editor.SetLayoutFile(Artnae::Editor::Editor::GetDefaultLayoutFilePath(), &error))
                 {

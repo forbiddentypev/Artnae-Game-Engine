@@ -76,6 +76,10 @@ namespace Artnae::Editor
             const ViewportEnvironmentSettings& settings,
             std::string* error = nullptr);
         void ShutdownViewportRenderer(Renderer& renderer) noexcept;
+        [[nodiscard]] bool IsViewportRendererInitialized() const noexcept
+        {
+            return m_ViewportRenderer.IsInitialized();
+        }
         [[nodiscard]] bool RenderViewport(
             Renderer& renderer,
             RenderTargetHandle target,

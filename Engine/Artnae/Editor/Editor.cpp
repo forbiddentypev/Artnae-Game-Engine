@@ -382,7 +382,7 @@ namespace Artnae::Editor
     {
         if (!m_ViewportRenderer.Initialize(renderer, error))
         {
-            m_ActiveRenderer = nullptr;
+            m_ActiveRenderer = m_ViewportRenderer.IsInitialized() ? &renderer : nullptr;
             if (error && !error->empty())
                 AddConsoleMessage("Viewport renderer initialization failed: " + *error);
             return false;
@@ -398,7 +398,7 @@ namespace Artnae::Editor
     {
         if (!m_ViewportRenderer.Initialize(renderer, settings, error))
         {
-            m_ActiveRenderer = nullptr;
+            m_ActiveRenderer = m_ViewportRenderer.IsInitialized() ? &renderer : nullptr;
             if (error && !error->empty())
                 AddConsoleMessage("Viewport renderer initialization failed: " + *error);
             return false;

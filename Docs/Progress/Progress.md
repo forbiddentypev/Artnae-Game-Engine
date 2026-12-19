@@ -1,6 +1,12 @@
 # Artnae Development Progress
 
-Updated: 2026-12-17
+Updated: 2026-12-19
+
+## Editor Viewport 2.0 — Stage 3
+
+The procedural sky, horizon, ground reference and world grid use the existing Renderer. The viewport reuses its resources across frames and resizes. Failed environment initialization falls back to scene rendering and reports the error in the Editor Console.
+
+The full build and all three CTest targets passed with offscreen OpenGL required. Graphics tests cover pixel colors, grid axes and fading, scene occlusion, state restoration, resize and failure recovery. The Sandbox started in an offscreen smoke run. Interactive appearance was not visually inspected. Stage 4 transform algebra remains pending.
 
 ## Current Status
 

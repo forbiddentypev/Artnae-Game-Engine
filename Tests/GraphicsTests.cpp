@@ -1420,6 +1420,7 @@ TEST_CASE("Editor viewport environment failure logs and leaves a safe fallback p
     invalidSettings.GridMinorSpacing = 0.0f;
     error.clear();
     REQUIRE_FALSE(editor.InitializeViewportRenderer(renderer, invalidSettings, &error));
+    REQUIRE(editor.IsViewportRendererInitialized());
     REQUIRE_FALSE(error.empty());
     bool loggedFailure = false;
     for (const std::string& message : editor.GetConsoleMessages())
