@@ -29,7 +29,7 @@ target_compile_definitions(ArtnaeTests PRIVATE
 )
 add_test(NAME ArtnaeTests COMMAND ArtnaeTests)
 
-add_executable(ArtnaeEditorTests EditorTests.cpp TransformMathTests.cpp)
+add_executable(ArtnaeEditorTests EditorTests.cpp TransformMathTests.cpp ViewportPickingTests.cpp)
 target_link_libraries(ArtnaeEditorTests PRIVATE ArtnaeEditor Catch2::Catch2WithMain)
 target_include_directories(ArtnaeEditorTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Artnae)
 add_test(NAME ArtnaeEditorTests COMMAND ArtnaeEditorTests)

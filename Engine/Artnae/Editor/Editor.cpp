@@ -47,6 +47,18 @@ namespace Artnae::Editor
         m_Selection = {};
     }
 
+    bool Editor::SetSelection(Entity entity) noexcept
+    {
+        if (entity && (!m_ActiveScene || !m_ActiveScene->GetRegistry().IsAlive(entity)))
+            return false;
+        if (m_Selection != entity)
+        {
+            m_ViewportController.CancelInteraction();
+            m_Selection = entity;
+        }
+        return true;
+    }
+
     bool Editor::SetProjectRoot(const std::filesystem::path& root, std::string* error)
     {
         if (error)

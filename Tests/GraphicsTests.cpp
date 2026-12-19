@@ -1,6 +1,7 @@
 #include <Editor/Editor.h>
 #include <Editor/EditorCamera.h>
 #include <Editor/ViewportController.h>
+#include <Editor/ViewportPicking.h>
 #include <Editor/ViewportRenderer.h>
 #include <Renderer/Renderer.h>
 #include <Scene/Scene.h>
@@ -695,11 +696,17 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
     };
     ImGuiIO& io = ImGui::GetIO();
 
-    // Focus the viewport with a reserved left click (no camera gesture).
+    // A click selects the rendered mesh through its authoritative GPU bounds.
+    const auto candidates = Artnae::Editor::BuildViewportPickCandidates(scene, renderer);
+    REQUIRE(candidates.size() == 1);
+    REQUIRE(candidates[0].EntityId == entity);
     io.AddMousePosEvent(viewportCenter.x, viewportCenter.y);
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
     FullFrame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportPanel().IsImageActive());
+    REQUIRE(editor.GetViewportPanel().GetLastInput().Left.Pressed);
+    REQUIRE(editor.GetViewportPanel().GetLastInput().Hovered);
+    REQUIRE(editor.GetViewportController().IsPicking());
     REQUIRE_FALSE(editor.IsViewportInteracting());
 
     io.AddMousePosEvent(viewportCenter.x, viewportCenter.y);
@@ -709,6 +716,23 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
     REQUIRE(editor.GetViewportPanel().IsImageHovered());
     REQUIRE_FALSE(editor.GetViewportPanel().IsImageActive());
     REQUIRE_FALSE(editor.IsViewportInteracting());
+    REQUIRE(editor.GetSelection() == entity);
+
+    const ImVec2 emptyPoint{
+        imagePosition.x + imageSize.Width * 0.05f,
+        imagePosition.y + imageSize.Height * 0.05f
+    };
+    io.AddMousePosEvent(emptyPoint.x, emptyPoint.y);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    FullFrame(1.0f / 60.0f);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    FullFrame(1.0f / 60.0f);
+    REQUIRE_FALSE(editor.GetSelection());
+    REQUIRE(editor.SetSelection(entity));
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    // Restore viewport focus and the pointer baseline after programmatic selection.
+    io.AddMousePosEvent(viewportCenter.x, viewportCenter.y);
+    FullFrame(1.0f / 60.0f);
 
     // A wheel event must be observable after Editor::Render and used by RenderViewport
     // in the very same frame.
@@ -774,6 +798,9 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
         REQUIRE(pixel[2] < 50);
     }
 
+    REQUIRE(scene.DestroyEntity(entity));
+    FullFrame(1.0f / 60.0f);
+    REQUIRE_FALSE(editor.GetSelection());
     editor.ShutdownViewportRenderer(renderer);
     if (viewportTarget)
         renderer.DestroyRenderTarget(viewportTarget);

@@ -1,4 +1,5 @@
 #include "ViewportController.h"
+#include "ViewportPicking.h"
 
 #include <algorithm>
 #include <cmath>
@@ -61,10 +62,18 @@ namespace Artnae::Editor
         m_Camera.ToggleProjectionMode();
     }
 
+    void ViewportController::SetClickThreshold(float pixels) noexcept
+    {
+        if (std::isfinite(pixels) && pixels >= 0.0f)
+            m_ClickThreshold = pixels;
+    }
+
     void ViewportController::BeginGesture(
         ViewportInteractionState state,
         ViewportMouseButton button) noexcept
     {
+        m_PickPending = false;
+        m_PickScene = nullptr;
         m_State = state;
         m_ActiveButton = button;
     }
@@ -93,6 +102,8 @@ namespace Artnae::Editor
         m_State = ViewportInteractionState::Idle;
         m_Hovered = false;
         m_EscapeConsumed = false;
+        m_PickPending = false;
+        m_PickScene = nullptr;
         m_ButtonHeld.fill(false);
         m_KeyHeld.fill(false);
         m_SuppressNextInput = true;
@@ -147,11 +158,8 @@ namespace Artnae::Editor
         const ViewportInput& input,
         Scene* activeScene,
         Entity* selection,
-        const Renderer* renderer) noexcept
+        const Renderer* renderer)
     {
-        (void)activeScene;
-        (void)selection;
-        (void)renderer;
         m_EscapeConsumed = false;
 
         const bool validViewportSize = std::isfinite(input.ViewportWidth) &&
@@ -202,6 +210,49 @@ namespace Artnae::Editor
             return;
         }
 
+        const auto insideImage = [&input]() {
+            const auto& p = input.PointerPosition;
+            return input.Hovered && std::isfinite(p.x) && std::isfinite(p.y) &&
+                p.x >= 0.0f && p.y >= 0.0f && p.x < input.ViewportWidth && p.y < input.ViewportHeight;
+        };
+        const auto completePick = [&]() {
+            if (renderer && renderer->IsReady())
+            {
+                const auto ray = m_Camera.ScreenPointToRay(input.PointerPosition.x, input.PointerPosition.y);
+                const auto candidates = BuildViewportPickCandidates(*activeScene, *renderer);
+                *selection = PickViewport(ray, candidates).EntityId;
+            }
+            m_PickPending = false;
+            m_PickScene = nullptr;
+        };
+
+        if (m_PickPending)
+        {
+            if (input.Escape.Pressed)
+            {
+                CancelInteraction();
+                m_EscapeConsumed = true;
+                return;
+            }
+            const bool cancelled = activeScene != m_PickScene || !selection ||
+                input.Right.Pressed || input.Middle.Pressed || input.AltDown ||
+                !insideImage() || glm::length(input.PointerPosition - m_PickStart) >= m_ClickThreshold;
+            if (cancelled)
+            {
+                m_PickPending = false;
+                m_PickScene = nullptr;
+            }
+            else if (input.Left.Released)
+            {
+                completePick();
+            }
+            else if (!input.Left.Down)
+            {
+                m_PickPending = false;
+                m_PickScene = nullptr;
+            }
+        }
+
         if (!input.Hovered)
             return;
 
@@ -225,6 +276,15 @@ namespace Artnae::Editor
             BeginGesture(ViewportInteractionState::CameraPan, ViewportMouseButton::Middle);
             ApplyActiveNavigation(input, delta);
             return;
+        }
+        if (!m_PickPending && input.Left.Pressed && !input.AltDown &&
+            activeScene && selection && insideImage())
+        {
+            m_PickPending = true;
+            m_PickStart = input.PointerPosition;
+            m_PickScene = activeScene;
+            if (input.Left.Released)
+                completePick();
         }
     }
 }

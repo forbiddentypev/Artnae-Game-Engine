@@ -99,8 +99,7 @@ namespace Artnae::Editor
         [[nodiscard]] const ViewportKeyState& GetKey(ViewportNavigationKey key) const noexcept;
     };
 
-    // Headless viewport interaction state machine. Stage 2 owns camera navigation only;
-    // unpressed left clicks are intentionally reserved for later picking/gizmo stages.
+    // Headless viewport interaction state machine.
     class ViewportController
     {
     public:
@@ -110,12 +109,14 @@ namespace Artnae::Editor
             const ViewportInput& input,
             Scene* activeScene,
             Entity* selection,
-            const Renderer* renderer = nullptr) noexcept;
+            const Renderer* renderer = nullptr);
         void CancelInteraction() noexcept;
 
         [[nodiscard]] ViewportInteractionState GetInteractionState() const noexcept { return m_State; }
         [[nodiscard]] bool IsInteracting() const noexcept { return m_State != ViewportInteractionState::Idle; }
         [[nodiscard]] bool IsHovered() const noexcept { return m_Hovered; }
+        [[nodiscard]] bool IsPicking() const noexcept { return m_PickPending; }
+        void SetClickThreshold(float pixels) noexcept;
         [[nodiscard]] bool WasEscapeConsumed() const noexcept { return m_EscapeConsumed; }
         [[nodiscard]] bool IsButtonHeld(ViewportMouseButton button) const noexcept;
         [[nodiscard]] bool IsKeyHeld(ViewportNavigationKey key) const noexcept;
@@ -136,6 +137,10 @@ namespace Artnae::Editor
         bool m_Hovered = false;
         bool m_EscapeConsumed = false;
         bool m_SuppressNextInput = false;
+        bool m_PickPending = false;
+        float m_ClickThreshold = 4.0f;
+        Math::Vector2 m_PickStart{0.0f};
+        Scene* m_PickScene = nullptr;
         std::array<bool, static_cast<std::size_t>(ViewportMouseButton::Count)> m_ButtonHeld{};
         std::array<bool, static_cast<std::size_t>(ViewportNavigationKey::Count)> m_KeyHeld{};
     };

@@ -86,6 +86,8 @@ namespace Artnae::Editor
             std::string* error = nullptr);
 
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
+        // An empty entity clears selection. Invalid entities leave it unchanged.
+        [[nodiscard]] bool SetSelection(Entity entity) noexcept;
         [[nodiscard]] const std::vector<std::string>& GetConsoleMessages() const noexcept
         {
             return m_ConsoleMessages;

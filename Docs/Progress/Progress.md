@@ -2,6 +2,12 @@
 
 Updated: 2026-12-19
 
+## Editor Viewport 2.0 — Stage 5
+
+Viewport clicks now select visible objects using the Renderer’s mesh bounds. Selection is shared with the Hierarchy and Inspector. Clicks are cancelled on drag, navigation, focus loss or scene changes, and empty clicks clear selection.
+
+The full build and all three CTest targets passed with offscreen OpenGL required. ImGui graphics tests exercised object and empty-space clicks and selection deletion. The offscreen Sandbox started successfully. Picking uses bounds, so it can select empty space inside a mesh’s bounds. Transform gizmos remain for Stage 6.
+
 ## Editor Viewport 2.0 — Stage 4
 
 The editor now has a headless `TransformMath` module for hierarchy aware world and local operations and drag snapshots. Translation supports invertible parent matrices. World rotation requires a rigid or uniformly scaled parent, and world scaling rejects results that require shear. The Scene and Transform types remain unchanged.

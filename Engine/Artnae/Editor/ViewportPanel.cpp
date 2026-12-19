@@ -208,7 +208,8 @@ namespace Artnae::Editor
             ? context.DeltaSeconds
             : 0.0f;
 
-        const bool viewportWasInteracting = context.Viewport && context.Viewport->IsInteracting();
+        const bool viewportWasInteracting = context.Viewport &&
+            (context.Viewport->IsInteracting() || context.Viewport->IsPicking());
         const bool viewportHasInputFocus = !inputBlocked &&
             (viewportItemHovered || viewportItemActive || viewportWasInteracting);
         input.AltDown = viewportHasInputFocus && io.KeyAlt;
