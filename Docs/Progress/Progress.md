@@ -2,6 +2,12 @@
 
 Updated: 2026-12-19
 
+## Sandbox Empty Scene — 2026-12-20
+
+Removed the rotating demo cube, its animation and its Sandbox-owned mesh and
+material setup. The editor environment and Game target remain available with an
+empty scene. Shader and texture fixtures remain available to graphics tests.
+
 ## Editor Viewport 2.0 — Completed
 
 Stages 0–8 establish the editor camera, procedural environment and grid,
@@ -77,7 +83,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `ArtnaeUI` owns ImGui context and SDL3/OpenGL3 backend lifecycle while borrowing Window and Graphics context ownership. It receives native SDL events through an opaque Window callback, exposes capture state, and renders without swapping the application's buffers.
 - `ArtnaeEditor` is a separate consumer of UI and public engine interfaces, with dedicated Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings panels. The Sandbox demonstrates the dockable panels over the existing scene renderer.
 - Renderer shader compilation, indexed mesh upload with vertex color and UV coordinates, depth testing, texture sampling, camera/model matrix uniforms, and buffer swapping.
-- Sandbox animates and draws a textured indexed cube using file-backed shader and material assets, and exits through its named `Exit` action or the window close event.
+- Sandbox starts with an empty scene and exits through its named `Exit` action or the window close event.
 - GraphicsDevice owns persistent indexed mesh buffers, shader programs, and OpenGL textures. Renderer loads GLSL and image files, parses a small `.artmat` material format, retains material dependencies, rejects destroying referenced shader/texture handles, and releases file-material dependencies when the material is destroyed. Device shutdown releases remaining GPU objects before the context is destroyed.
 - Catch2/CTest coverage for Core event queue, timing, and allocation; ECS generation, lifecycle, component iteration; Math vector, transform, and camera behavior; and a separate OpenGL resource smoke test. GitHub Actions builds and runs these tests with Xvfb and Mesa software rendering.
 - `.gitmodules` retains the canonical `Engine/External/ImGui` submodule and no longer registers a duplicate lowercase `imgui` path.

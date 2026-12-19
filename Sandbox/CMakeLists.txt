@@ -18,10 +18,6 @@ target_precompile_headers(Sandbox PRIVATE
 
 target_link_libraries(Sandbox PRIVATE ArtnaeEditor)
 
-target_compile_definitions(Sandbox PRIVATE
-    "ARTNAE_SANDBOX_ASSET_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets\""
-)
-
 add_custom_command(TARGET Sandbox POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/assets"

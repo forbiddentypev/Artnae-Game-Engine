@@ -18,7 +18,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context and displays a rotating indexed cube in the Editor. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
+The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
 
 For headless graphics verification on Linux with a usable offscreen OpenGL driver run
 
@@ -77,7 +77,7 @@ Launch the Sandbox directly into an existing project:
 ./build/bin/Sandbox path/to/Project.art
 ```
 
-The `.art` path can also come from an operating-system file association that launches the executable with the project path as its first argument. Artnae only supports this command-line invocation; it does not register OS file associations or install an association handler. With no project argument, the Sandbox opens the Project Hub over the demo cube scene.
+The `.art` path can also come from an operating-system file association that launches the executable with the project path as its first argument. Artnae only supports this command-line invocation; it does not register OS file associations or install an association handler. With no project argument, the Sandbox opens the Project Hub over the empty scene.
 
 ## Implemented foundation
 
@@ -97,13 +97,13 @@ The `.art` path can also come from an operating-system file association that lau
 - Project system: `.art` project files, `ProjectSettings`, `ProjectFile`, `Project`, and headless `ProjectManager` create/open/import flows with rollback and active-project preservation.
 - Project Hub and Project menu for Create/Open/Import, native SDL3 dialogs with headless text-field fallback, Project Settings displaying real persisted settings and database state, and project/registry warnings surfaced in the Console.
 - ImGui docking UI infrastructure in the separate `ArtnaeUI` target, with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
-- A separate `ArtnaeEditor` target with modular Viewport, Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, Code Editor, and Project Hub panels. Its centralized Artnae theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox demonstrates the editor over the rendered cube.
+- A separate `ArtnaeEditor` target with modular Viewport, Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, Code Editor, and Project Hub panels. Its centralized Artnae theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox starts with an empty scene.
 - Code Editor re-keys open documents after asset rename/move while preserving unsaved edits, and warns about externally rewritten or removed files with an explicit reload action.
 - Scripting build guard: `ScriptEngine::BuildCurrentProject` refuses a project without a root `CMakeLists.txt` instead of walking up to build the Artnae workspace.
 - Perspective and orthographic cameras with transform-based view matrices.
 - SDL-managed OpenGL 3.3 core context creation and GLAD function loading.
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.
-- Sandbox rendering of a rotating, vertex-colored cube through the indexed mesh path.
+- Sandbox starts with an empty scene and displays the editor environment.
 - Renderer-managed persistent mesh, shader, and texture resources. Shaders load from GLSL files, and `.artmat` files describe shader paths, optional texture paths, and tint; materials keep their dependencies alive.
 - Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor integration, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
 - Core logging through spdlog.

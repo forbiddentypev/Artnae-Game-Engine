@@ -506,7 +506,7 @@ A directory's existence does not mean its subsystem is implemented.
 - **Scripting/Reflection:** Header tool, reflection metadata (`NObject`, `NCLASS`, descriptors), build system, and `ScriptEngine` project build coordination with the missing-`CMakeLists.txt` guard.
 - **UI:** Separate `ArtnaeUI` target wrapping ImGui docking with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
 - **Editor:** Separate `ArtnaeEditor` target with Viewport, Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, Code Editor, and Project Hub; renderer-owned off-screen targets, centralized theme, default/resettable dock layout, persisted layout files, project/registry-backed panels, warnings, rename/move with code-editor re-keying, external file rewrite warnings/reload, and Project menu.
-- **Sandbox:** Rotating indexed cube over the demo cube scene; accepts an optional `.art` path argument to open a project and otherwise shows the Project Hub without forcing `Sandbox/assets` as the project root.
+- **Sandbox:** Starts with an empty scene; accepts an optional `.art` path argument to open a project and otherwise shows the Project Hub without forcing `Sandbox/assets` as the project root.
 - **Tests:** Catch2 suites for Core, ECS, Math, Assets, ProjectManager, Editor integration, and an offscreen OpenGL graphics smoke test. CI runs the graphics smoke test with Xvfb/Mesa.
 
 ### Known limitations and planned work
