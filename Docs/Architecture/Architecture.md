@@ -163,7 +163,7 @@ while `texture` and four-component `tint` are optional. Materials
 created from files own their loaded shader and texture dependencies.
 Manually assembled materials borrow these handles, and the Renderer
 prevents referenced shaders or textures from being destroyed. Render
-graphs, queues, and full resource caching are future work.
+graphs and queues are future work. Runtime resource caching is provided by `ResourceManager`.
 
 Graphics handles low-level GPU infrastructure; Renderer handles how the
 scene is rendered.
@@ -278,9 +278,9 @@ must not depend on the Editor, UI, ImGui, or OpenGL.
     manually. The default ignore rules skip VCS/build directories,
     `.artnae`, hidden entries, and `.art` project files.
 
-Assets currently provide identity, metadata, dependency tracking, and
-persistence only; runtime resource loading and GPU upload remain
-separate systems.
+Assets provide identity, metadata, dependency tracking, and persistence.
+The runtime resource manager resolves these identities, and renderer bindings
+own GPU uploads.
 
 ### 2.9 Project
 
@@ -354,17 +354,17 @@ Manages worlds, scenes, and object organization.
 -   **SceneGraph:** Object hierarchy.
 -   **SceneManager:** Scene lifecycle and switching.
 -   **GameObject:** Scene object representation.
--   **Transform:** Position, rotation, and scale. Scene uses the shared
-    Serialization system for versioned scene persistence.
+-   **Transform:** Position, rotation, and scale. Scene uses its own
+    versioned persistence format.
 
 Scene integrates with ECS and other engine systems through defined
 interfaces. The current Scene supports parent-child relationships,
 cycle-safe reparenting, world-transform evaluation, clear/reset, and
-versioned file persistence for hierarchy and built-in Transform values.
+versioned file persistence for hierarchy, transforms, names and registered components.
 Reparenting and detaching preserve local transforms; destroying an
 entity removes only that entity and promotes its direct children to
-roots while retaining their local transforms. Arbitrary ECS component
-serialization and broader scene lifecycle remain future work.
+roots while retaining their local transforms. Runtime components register
+versioned serializers and persist asset references.
 
 ### 2.13 Audio
 
@@ -842,8 +842,8 @@ A directory's existence does not mean its subsystem is implemented.
     loading, depth-tested indexed mesh rendering, shader compilation,
     and persistent Renderer-owned mesh/shader/texture handles. Materials
     load from `.artmat` descriptions with relative shader/texture paths,
-    optional texture, and tint. No cross-API RHI, RenderGraph, or
-    general resource cache exists yet.
+    optional texture, and tint. The runtime resource layer provides caching.
+    Cross-API rendering and RenderGraph remain deferred.
 -   **Assets:** Persistent GUID identity, extension classification,
     content hashing, versioned asset database with atomic
     save/`.bak`/`.corrupt` recovery, dependency extraction for `.artmat`
@@ -887,7 +887,7 @@ A directory's existence does not mean its subsystem is implemented.
     shader or texture referenced by `.artmat`) can leave relative
     `.artmat` paths broken; the registry reports dependent assets as
     warnings but requires manual editing. Runtime resource
-    loading/caching and scene asset serialization are not implemented.
+    loading and scene asset references are described in the v0.1 section below.
 -   Project creation/opening/import is headless-safe; Project Hub fields
     are simple text fields, there is no recent-project list or project
     template system, and native SDL3 dialogs require a real windowed
@@ -899,12 +899,8 @@ A directory's existence does not mean its subsystem is implemented.
     files can be passed to Sandbox via CLI or an existing association.
 -   External file change detection is refresh/frame based rather than a
     background file watcher.
--   Audio, Physics, Animation (including Animation Graph), Navigation,
-    Networking, Particles, Terrain, the shared Serialization subsystem,
-    Jobs, Profiling, a runtime resource system, a broad
-    RenderGraph/render hardware interface, arbitrary ECS component
-    serialization, and asset references in scenes remain planned or
-    unimplemented.
+-   Animation Graph, Navigation, Networking, Particles, Terrain, shared
+    Serialization, Jobs, Profiling and RenderGraph remain planned.
 -   Existing Project, Assets, and Scene persistence use system-specific
     implementations. Introducing the shared Serialization subsystem is
     an architectural consolidation, not a claim that those systems
@@ -912,3 +908,37 @@ A directory's existence does not mean its subsystem is implemented.
 -   Current third-party dependencies are SDL3, GLM, Bullet, OpenAL Soft,
     Assimp, stb, ImGui, spdlog, glad, and Catch2; no additional
     third-party libraries were introduced for the project/asset system.
+
+
+## Native runtime v0.1
+
+`ArtnaeRuntime` provides the native game lifecycle through
+`RuntimeApplication`. It links the engine UI layer for optional in-game UI
+and has no dependency on `ArtnaeEditor`. The application opens a project,
+loads the startup scene, processes input, runs a fixed physics timestep,
+evaluates animation and audio, and submits the scene through the existing
+OpenGL renderer. Games implement lifecycle hooks and access public engine
+services. The editor remains a separate target.
+
+`ResourceManager` resolves persistent AssetIds through the existing registry.
+Repeated loads acquire the same typed CPU payload and require matching releases.
+Assimp imports OBJ and glTF models, stb decodes textures, WAV decoding produces
+PCM, and material descriptions refer to shader and optional texture files.
+Runtime renderer bindings own GPU meshes, shaders, textures and materials.
+Static meshes and materials are shared, while skinned meshes have per-instance
+vertex storage updated from sampled poses.
+
+Scenes persist names, hierarchy, transforms and registered versioned component
+records. Call `RegisterRuntimeComponents` before reading or writing runtime
+components outside the application. Unsupported component versions and unknown
+components produce load warnings. Camera data is registered by Scene.
+Bullet owns rigid bodies and emits contact transitions during fixed steps.
+OpenAL owns its device, context, sources and shared buffers. Shutdown releases
+audio and physics before resource data, and GPU bindings before the renderer
+and window.
+
+The first version uses CPU skinning and a single primary camera. Supported
+colliders are box, sphere and capsule. Native games build with CMake and use
+the public lifecycle hooks; see `Games/OrbitDemo`. Networking, terrain,
+particles, advanced navigation, animation graphs, RenderGraph, additional
+graphics backends, profiling and a complete scripting language are deferred.

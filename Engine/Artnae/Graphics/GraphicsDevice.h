@@ -138,6 +138,7 @@ namespace Artnae
         void DestroyMesh(MeshHandle mesh) noexcept;
         [[nodiscard]] bool HasMesh(MeshHandle mesh) const noexcept;
         [[nodiscard]] bool GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept;
+        [[nodiscard]] bool UpdateMeshVertices(MeshHandle mesh, std::span<const GraphicsVertex> vertices) noexcept;
 
         [[nodiscard]] bool CreateShader(
             std::string_view vertexSource,

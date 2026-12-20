@@ -1,0 +1,19 @@
+ARTNAE_SCENE 2
+entities 4
+entity 0 -1 0 -0.5 0 0 0 0 1 20 1 20
+entity 1 -1 0 2 0 0 0 0 1 1 1 1
+entity 2 -1 3 1 0 0 0 0 1 1 1 1
+entity 3 -1 0 5 10 -0.22975292054736118 0 0 0.9732489894677302 1 1 1
+name 0 Ground
+name 1 Player
+name 2 Beacon
+name 3 Camera
+component 0 Renderable 1 model=00000000-0000-4000-8000-000000000001 material=00000000-0000-4000-8000-000000000002 mesh=0 skinned=0 visible=1 shadows=1
+component 0 RigidBody 1 shape=0 extents=0.5,0.5,0.5 radius=0.5 height=1 mass=0 friction=0.5 group=1 mask=65535 kinematic=0
+component 1 Renderable 1 model=00000000-0000-4000-8000-000000000001 material=00000000-0000-4000-8000-000000000003 mesh=0 skinned=0 visible=1 shadows=1
+component 1 RigidBody 1 shape=0 extents=0.5,0.5,0.5 radius=0.5 height=1 mass=1 friction=0.5 group=1 mask=65535 kinematic=0
+component 1 AudioSource 1 clip=00000000-0000-4000-8000-000000000006 volume=0.5 pitch=1 loop=0 spatial=1 reference=1 maximum=100 rolloff=1
+component 2 Renderable 1 model=00000000-0000-4000-8000-000000000004 material=00000000-0000-4000-8000-000000000005 mesh=0 skinned=1 visible=1 shadows=1
+component 2 Animator 1 model=00000000-0000-4000-8000-000000000004 clip=Pulse time=0 speed=1 loop=1 playing=1
+component 3 Camera 1 orthographic=0 primary=1 verticalFov=45 orthographicHeight=10 nearPlane=0.1 farPlane=100
+component 3 AudioListener 1 primary=1

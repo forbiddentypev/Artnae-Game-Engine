@@ -6,7 +6,9 @@
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <mutex>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 
@@ -15,13 +17,24 @@ namespace Artnae
     namespace
     {
         constexpr std::string_view SceneSignature = "ARTNAE_SCENE";
-        constexpr std::uint32_t SceneFormatVersion = 1;
+        constexpr std::uint32_t SceneFormatVersion = 2;
+        constexpr std::uint32_t MinimumSupportedVersion = 1;
         constexpr std::size_t NoParent = std::numeric_limits<std::size_t>::max();
 
         struct EntityRecord
         {
             std::size_t Parent = NoParent;
             Transform LocalTransform;
+            std::string Name;
+            bool HasName = false;
+        };
+
+        struct ComponentRecord
+        {
+            std::size_t Entity = 0;
+            std::string Name;
+            std::uint32_t Version = 0;
+            std::string Payload;
         };
 
         std::uint64_t EntityKey(Entity entity) noexcept
@@ -61,10 +74,60 @@ namespace Artnae
             }
             return true;
         }
+
+        void AddWarning(std::vector<std::string>* warnings, std::string message)
+        {
+            if (warnings)
+                warnings->push_back(std::move(message));
+        }
+
+        // Registers the scene-owned camera component once. Runtime systems register their own components.
+        void RegisterBuiltInComponentSerializers()
+        {
+            static std::once_flag once;
+            std::call_once(once, [] {
+                RegisterComponentSerializer(MakeComponentSerializer<CameraComponent>(
+                    "Camera",
+                    1,
+                    [](const CameraComponent& camera, ComponentWriter& writer, std::string&) {
+                        writer.Bool("orthographic", camera.Orthographic);
+                        writer.Bool("primary", camera.Primary);
+                        writer.Float("verticalFov", camera.VerticalFovDegrees);
+                        writer.Float("orthographicHeight", camera.OrthographicHeight);
+                        writer.Float("nearPlane", camera.NearPlane);
+                        writer.Float("farPlane", camera.FarPlane);
+                        return true;
+                    },
+                    [](CameraComponent& camera, const ComponentReader& reader, std::string& error) {
+                        if (!reader.Bool("orthographic", camera.Orthographic) ||
+                            !reader.Bool("primary", camera.Primary) ||
+                            !reader.Float("verticalFov", camera.VerticalFovDegrees) ||
+                            !reader.Float("orthographicHeight", camera.OrthographicHeight) ||
+                            !reader.Float("nearPlane", camera.NearPlane) ||
+                            !reader.Float("farPlane", camera.FarPlane))
+                        {
+                            error = "Camera component is missing or has invalid fields.";
+                            return false;
+                        }
+                        if (!reader.Finish(error))
+                            return false;
+                        if (camera.VerticalFovDegrees <= 0.0f || camera.VerticalFovDegrees >= 180.0f ||
+                            camera.OrthographicHeight <= 0.0f || camera.NearPlane <= 0.0f ||
+                            camera.FarPlane <= camera.NearPlane)
+                        {
+                            error = "Camera component contains invalid projection values.";
+                            return false;
+                        }
+                        return true;
+                    }));
+            });
+        }
     }
 
     bool Scene::SaveToFile(const std::filesystem::path& file, std::string* error) const
     {
+        RegisterBuiltInComponentSerializers();
+
         std::vector<Entity> entities;
         m_Registry.Each<Hierarchy>([&entities](Entity entity, const Hierarchy&) {
             entities.push_back(entity);
@@ -115,6 +178,40 @@ namespace Artnae
                 << transform.Rotation.z << ' ' << transform.Rotation.w << ' '
                 << transform.Scale.x << ' ' << transform.Scale.y << ' ' << transform.Scale.z << '\n';
         }
+
+        for (std::size_t index = 0; index < entities.size(); ++index)
+        {
+            const Entity entity = entities[index];
+            if (!m_Registry.Has<NameComponent>(entity))
+                continue;
+            const std::string& name = m_Registry.Get<NameComponent>(entity).Value;
+            if (name.empty())
+                continue;
+            output << "name " << index << ' ' << EncodeComponentString(name) << '\n';
+        }
+
+        for (const Entity entity : entities)
+        {
+            const auto index = static_cast<std::size_t>(recordIds.at(EntityKey(entity)));
+            for (const ComponentSerializer* serializer : GetComponentSerializers())
+            {
+                ComponentWriter writer;
+                std::string componentError;
+                if (!serializer->Save(m_Registry, entity, writer, componentError))
+                {
+                    if (!componentError.empty())
+                    {
+                        if (error)
+                            *error = "Could not save component '" + serializer->Name + "': " + componentError;
+                        return false;
+                    }
+                    continue;
+                }
+                output << "component " << index << ' ' << serializer->Name << ' ' << serializer->Version << ' '
+                    << writer.GetPayload() << '\n';
+            }
+        }
+
         if (!output)
         {
             if (error)
@@ -126,8 +223,13 @@ namespace Artnae
         return true;
     }
 
-    bool Scene::LoadFromFile(const std::filesystem::path& file, std::string* error)
+    bool Scene::LoadFromFile(
+        const std::filesystem::path& file,
+        std::string* error,
+        std::vector<std::string>* warnings)
     {
+        RegisterBuiltInComponentSerializers();
+
         const auto setError = [error](const std::string& message) {
             if (error)
                 *error = message;
@@ -146,7 +248,8 @@ namespace Artnae
         std::string entitiesLabel;
         std::size_t entityCount = 0;
         if (!(input >> signature >> version >> entitiesLabel >> entityCount) ||
-            signature != SceneSignature || version != SceneFormatVersion || entitiesLabel != "entities")
+            signature != SceneSignature || version < MinimumSupportedVersion ||
+            version > SceneFormatVersion || entitiesLabel != "entities")
         {
             setError("Scene file has an invalid header or unsupported version.");
             return false;
@@ -189,17 +292,85 @@ namespace Artnae
             records[index].LocalTransform = transform;
         }
 
-        std::string trailing;
-        if (input >> trailing)
+        std::vector<ComponentRecord> componentRecords;
+        if (version == 1)
         {
-            setError("Scene file contains unexpected data after its entity records.");
-            return false;
+            std::string trailing;
+            if (input >> trailing)
+            {
+                setError("Scene file contains unexpected data after its entity records.");
+                return false;
+            }
+            if (!input.eof())
+            {
+                setError("Scene file could not be parsed completely.");
+                return false;
+            }
         }
-        if (!input.eof())
+        else
         {
-            setError("Scene file could not be parsed completely.");
-            return false;
+            std::string line;
+            while (std::getline(input, line))
+            {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                if (line.empty())
+                    continue;
+
+                std::istringstream parser(line);
+                std::string label;
+                parser >> label;
+                if (label == "name")
+                {
+                    std::size_t entityIndex = 0;
+                    std::string encoded;
+                    std::string trailing;
+                    if (!(parser >> entityIndex >> encoded) || (parser >> trailing) ||
+                        entityIndex >= entityCount)
+                    {
+                        setError("Scene file contains an invalid entity name record.");
+                        return false;
+                    }
+                    std::string name;
+                    std::string decodeError;
+                    if (!DecodeComponentString(encoded, name, decodeError))
+                    {
+                        setError("Scene file contains an invalid entity name: " + decodeError);
+                        return false;
+                    }
+                    records[entityIndex].Name = std::move(name);
+                    records[entityIndex].HasName = true;
+                }
+                else if (label == "component")
+                {
+                    std::size_t entityIndex = 0;
+                    std::string componentName;
+                    std::uint32_t componentVersion = 0;
+                    if (!(parser >> entityIndex >> componentName >> componentVersion) ||
+                        entityIndex >= entityCount || componentName.empty())
+                    {
+                        setError("Scene file contains an invalid component record.");
+                        return false;
+                    }
+                    std::string payload;
+                    std::getline(parser, payload);
+                    if (!payload.empty() && payload.front() == ' ')
+                        payload.erase(payload.begin());
+                    componentRecords.push_back({entityIndex, componentName, componentVersion, std::move(payload)});
+                }
+                else
+                {
+                    setError("Scene file contains an unknown record '" + label + "'.");
+                    return false;
+                }
+            }
+            if (!input.eof())
+            {
+                setError("Scene file could not be parsed completely.");
+                return false;
+            }
         }
+
         if (!ValidateHierarchy(records))
         {
             setError("Scene file contains a parent cycle.");
@@ -215,12 +386,40 @@ namespace Artnae
             {
                 const Entity entity = CreateEntity();
                 m_Registry.Get<Transform>(entity) = record.LocalTransform;
+                if (record.HasName)
+                    m_Registry.Emplace<NameComponent>(entity, NameComponent{record.Name});
                 entities.push_back(entity);
             }
             for (std::size_t index = 0; index < records.size(); ++index)
             {
                 if (records[index].Parent != NoParent && !SetParent(entities[index], entities[records[index].Parent]))
                     throw std::logic_error("Validated scene hierarchy could not be restored.");
+            }
+
+            for (const ComponentRecord& record : componentRecords)
+            {
+                const ComponentSerializer* serializer = FindComponentSerializer(record.Name);
+                if (!serializer)
+                {
+                    AddWarning(warnings, "Scene component '" + record.Name + "' is not registered and was skipped.");
+                    continue;
+                }
+                if (serializer->Version != record.Version)
+                {
+                    AddWarning(warnings, "Scene component '" + record.Name + "' version " +
+                        std::to_string(record.Version) + " is unsupported (expected " +
+                        std::to_string(serializer->Version) + ") and was skipped.");
+                    continue;
+                }
+
+                ComponentReader reader;
+                std::string componentError;
+                if (!reader.Parse(record.Payload, componentError) ||
+                    !serializer->Load(m_Registry, entities[record.Entity], reader, componentError) ||
+                    !reader.Finish(componentError))
+                {
+                    throw std::runtime_error("Could not restore component '" + record.Name + "': " + componentError);
+                }
             }
         }
         catch (const std::exception& exception)

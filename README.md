@@ -6,7 +6,7 @@ Artnae is a modular game engine foundation written in C++20. The project aims to
 
 Requirements:
 
-- CMake 3.20 or newer.
+- CMake 3.22 or newer.
 - A C++20 compiler and a C compiler for the vendored SDL3 build.
 - SDL3 platform development dependencies for the native video backend. On Linux, SDL3 detects the available X11 and Wayland development packages during configuration.
 
@@ -18,13 +18,57 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
+The default build includes SDL3, GLAD, the static `Artnae` library, `Sandbox`, and `OrbitDemo`. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
 
 For headless graphics verification on Linux with a usable offscreen OpenGL driver run
 
 ```sh
 SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
+
+## Native runtime and Orbit Demo
+
+The runtime links through `ArtnaeRuntime` and does not require the Editor. Build
+and launch the included game from the repository root:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build --target OrbitDemo --parallel
+./build/bin/RelWithDebInfo/OrbitDemo
+```
+
+Use WASD to move the player. The player falls onto the ground and plays a sound
+on contact. The beacon uses a skeletal animation. Pass a different `.art` file
+as the first argument to open another project. For a finite smoke run, pass
+`--frames 120`. On Linux without a display or audio device, an available
+Mesa offscreen driver and OpenAL's null backend can be used:
+
+```sh
+SDL_VIDEODRIVER=offscreen ALSOFT_DRIVERS=null ./build/bin/RelWithDebInfo/OrbitDemo --frames 120
+```
+
+### Build a native game
+
+See [Games/OrbitDemo](Games/OrbitDemo) for the game entry point, project files,
+assets and CMake integration. A game subclasses `RuntimeApplication` from
+`<Runtime/Runtime.h>` and implements the start, frame, fixed-update, collision
+and stop hooks as needed. Link against `ArtnaeRuntime`. Create an empty
+project with `ProjectManager::CreateProject` or the Editor, add assets and a
+startup scene, and set the project path passed to the application.
+
+The demo also builds independently against this checkout:
+
+```sh
+cmake -S Games/OrbitDemo -B build-orbit -DARTNAE_ROOT="$PWD"
+cmake --build build-orbit --target OrbitDemo --parallel
+./build-orbit/OrbitDemo
+```
+
+For a separate game, adapt the demo CMake file and provide the Artnae checkout
+as `ARTNAE_ROOT`. The demo copies its project assets beside the executable on
+build. OpenAL requires a working device unless the null backend is selected
+for testing. Runtime scene formats and ownership are described in the
+[architecture guide](Docs/Architecture/Architecture.md#native-runtime-v01).
 
 ## Editor Viewport 2.0
 
@@ -63,8 +107,8 @@ Tool shortcuts apply when the Viewport is focused and input is available.
 Picking uses transformed mesh bounds, which can include empty space within a
 mesh. Transform storage is TRS, so operations requiring shear or singular
 transforms are rejected. World rotation under a nonuniformly scaled parent is
-unsupported. Scene files do not yet serialize `MeshRenderer` settings or
-handles. Per-instance picking bounds, undo/redo, multi-selection and snapping
+unsupported. Scene files persist runtime asset references through registered components;
+transient `MeshRenderer` handles are not serialized. Per-instance picking bounds, undo/redo, multi-selection and snapping
 remain future work.
 
 The editor ground receives directional shadows. Custom material shaders must
@@ -124,7 +168,7 @@ The `.art` path can also come from an operating-system file association that lau
 - Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor and lazy panel lifecycle integration, Asset Browser folder/search/icon/browser interaction behavior, default layout placement, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
 - Core logging through spdlog.
 
-The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files currently persist hierarchy and built-in Transform values; arbitrary ECS components and asset references in scenes are not serialized yet. Assets provide identity, metadata, dependency tracking, and persistence; runtime resource loading/caching and GPU asset import are not implemented yet. Project settings and asset metadata are persisted in `.art` and `.artnae/assets.artdb`; the Editor supports creating, opening, importing, and working with projects, including rename/move and open-code-document re-keying.
+The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files persist hierarchy, transforms, names and registered components with asset references. The runtime resolves these references into cached resources and renderer bindings. Project settings and asset metadata are persisted in `.art` and `.artnae/assets.artdb`; the Editor supports creating, opening, importing, and working with projects, including rename/move and open-code-document re-keying.
 
 Current limitations:
 - Renaming/moving a dependency asset can leave relative `.artmat` paths broken. Dependency tracking reports affected assets as warnings but does not rewrite source files.
@@ -132,7 +176,7 @@ Current limitations:
 - Building a user project requires a root `CMakeLists.txt`; Artnae does not generate project build configuration.
 - Native dialogs require a real windowed video driver; headless modes use text fields.
 - No recent-project list, project templates, multi-project editing, or OS file-association installer is provided.
-- Render graphs, audio, physics, animation, a runtime resource system, and full scripting bindings remain planned or in progress. ECS currently provides the entity registry and component storage foundation.
+- Render graphs, advanced animation graphs, networking, terrain, particles and full scripting bindings remain future work.
 
 The presence of a subsystem header does not mean that subsystem is implemented.
 

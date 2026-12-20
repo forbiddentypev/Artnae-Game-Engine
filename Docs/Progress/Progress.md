@@ -624,3 +624,42 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - The layout version migration deliberately discards customized layouts written before this schema change once; later user layouts are preserved.
 - The C++ Editor placeholder window remains until closed by the user when no documents are open; closing it releases the panel instance.
 - Build is still required to create the Game Panel, so the Game tab is not available before the first Build invocation.
+
+## Native runtime v0.1 (2026-12-20)
+
+### Delivered
+
+- Added typed runtime resource caching and ownership using the existing asset
+  registry, with OBJ/glTF import through Assimp, texture and material loading,
+  and WAV decoding.
+- Extended scene persistence with names, versioned component records and
+  asset references. Existing version 1 scenes remain loadable.
+- Integrated Bullet rigid bodies, fixed steps, collision filtering and
+  contact transitions, OpenAL Soft sources/listeners and shared buffers, and
+  skeletal sampling and CPU skinning.
+- Added `ArtnaeRuntime` and native game lifecycle hooks. It uses the existing
+  renderer and optional engine UI without linking the Editor.
+- Added the standalone-capable Orbit Demo in `Games/OrbitDemo`, including
+  scene, assets, native game code and a finite verification mode.
+- Added runtime tests for resource ownership, imported animation, scene
+  round trips, physics synchronization and audio lifecycle.
+
+### Decisions and limitations
+
+- GPU resources remain owned by the existing OpenGL renderer. Static meshes
+  and materials are shared, and skinned meshes use per-instance vertex data.
+- Assimp import is limited to OBJ and glTF/GLB in this build. Audio clips
+  use WAV PCM decoding. Audio device availability depends on the host.
+- The runtime uses one primary camera and CPU skinning. Advanced animation
+  graphs, networking, terrain, particles, navigation, RenderGraph, additional
+  graphics backends, profiling and full scripting bindings remain deferred.
+
+### Verification
+
+- Full RelWithDebInfo workspace configuration and build succeeded.
+- CTest passed all four suites with offscreen OpenGL and the OpenAL null
+  backend, including the existing graphics tests and new runtime tests.
+- `OrbitDemo --verify` ran with offscreen OpenGL and null audio and confirmed
+  player motion, collision and animation. Physical audio output and a visible
+  desktop window were not verified in this environment.
+- Standalone build verification is documented in the final delivery report.

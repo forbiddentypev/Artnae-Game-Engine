@@ -24,6 +24,16 @@ set(ARTNAE_SOURCES
     Artnae/Renderer/Renderer.cpp
     Artnae/Renderer/StbImage.cpp
     Artnae/Scene/Scene.cpp
+    Artnae/Scene/ComponentSerialization.cpp
+    Artnae/Animation/Skeleton.cpp
+    Artnae/Animation/AnimationSampler.cpp
+    Artnae/Animation/AnimationSystem.cpp
+    Artnae/Animation/Skinning.cpp
+    Artnae/Resources/ResourceManager.cpp
+    Artnae/Resources/ModelLoader.cpp
+    Artnae/Resources/WavLoader.cpp
+    Artnae/Physics/PhysicsWorld.cpp
+    Artnae/Audio/AudioSystem.cpp
     Artnae/Reflection/Reflection.cpp
     Artnae/Scripting/BuildSystem.cpp
     Artnae/Scripting/ScriptEngine.cpp
@@ -73,6 +83,41 @@ add_subdirectory(External/glad/cmake glad_cmake)
 glad_add_library(glad_gl_core_33 STATIC REPRODUCIBLE API gl:core=3.3 EXTENSIONS NONE)
 target_link_libraries(Artnae PUBLIC glad_gl_core_33)
 
+# Build only the vendor libraries used by the runtime. Keep their options local
+# so their defaults do not change the rest of the workspace.
+function(artnae_runtime_dependencies)
+    set(BUILD_SHARED_LIBS OFF)
+    set(ASSIMP_BUILD_TESTS OFF)
+    set(ASSIMP_BUILD_SAMPLES OFF)
+    set(ASSIMP_BUILD_ASSIMP_TOOLS OFF)
+    set(ASSIMP_INSTALL OFF)
+    set(ASSIMP_WARNINGS_AS_ERRORS OFF)
+    set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF)
+    set(ASSIMP_BUILD_OBJ_IMPORTER ON)
+    set(ASSIMP_BUILD_GLTF_IMPORTER ON)
+    set(ASSIMP_BUILD_ALL_EXPORTERS_BY_DEFAULT OFF)
+    set(ASSIMP_BUILD_DRACO OFF)
+    add_subdirectory(External/Assimp EXCLUDE_FROM_ALL)
+
+    set(BULLET_PHYSICS_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/External/Bullet)
+    set(BULLET_VERSION 3.25)
+    set(INSTALL_LIBS OFF)
+    add_subdirectory(External/Bullet/src/LinearMath EXCLUDE_FROM_ALL)
+    add_subdirectory(External/Bullet/src/BulletCollision EXCLUDE_FROM_ALL)
+    add_subdirectory(External/Bullet/src/BulletDynamics EXCLUDE_FROM_ALL)
+
+    set(LIBTYPE STATIC)
+    set(ALSOFT_ENABLE_MODULES OFF)
+    set(ALSOFT_EXAMPLES OFF)
+    set(ALSOFT_UTILS OFF)
+    set(ALSOFT_INSTALL OFF)
+    set(ALSOFT_TESTS OFF)
+    add_subdirectory(External/OpenALSoft EXCLUDE_FROM_ALL)
+endfunction()
+artnae_runtime_dependencies()
+target_include_directories(Artnae PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/External/Bullet/src)
+target_link_libraries(Artnae PUBLIC assimp::assimp BulletDynamics BulletCollision LinearMath OpenAL::OpenAL)
+
 ######################################
 
 # ImGui docking and the Engine-owned UI integration layer.
@@ -92,6 +137,11 @@ add_library(ArtnaeUI STATIC Artnae/UI/ImGuiLayer.cpp)
 target_include_directories(ArtnaeUI PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
 target_precompile_headers(ArtnaeUI PRIVATE Artnae/PCH/pch.h)
 target_link_libraries(ArtnaeUI PUBLIC Artnae ArtnaeImGui)
+
+add_library(ArtnaeRuntime STATIC Artnae/Runtime/RuntimeApplication.cpp)
+target_include_directories(ArtnaeRuntime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
+target_precompile_headers(ArtnaeRuntime PRIVATE Artnae/PCH/pch.h)
+target_link_libraries(ArtnaeRuntime PUBLIC ArtnaeUI)
 
 set(ARTNAE_EDITOR_ICON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Artnae/Editor/Icons)
 set(ARTNAE_EDITOR_ICON_FILES

@@ -1,0 +1,3 @@
+vertex = basic.vert
+fragment = basic.frag
+tint = 0.12, 0.75, 0.95, 1

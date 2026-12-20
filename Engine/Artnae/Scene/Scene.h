@@ -1,13 +1,17 @@
 #pragma once
 
+#include "ComponentSerialization.h"
+#include "Components.h"
 #include "Transform.h"
 
 #include <ECS/ECS.h>
 
 #include <algorithm>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Artnae
@@ -24,6 +28,13 @@ namespace Artnae
             const Entity entity = m_Registry.Create();
             m_Registry.Emplace<Transform>(entity);
             m_Registry.Emplace<Hierarchy>(entity);
+            return entity;
+        }
+
+        [[nodiscard]] Entity CreateEntity(std::string name)
+        {
+            const Entity entity = CreateEntity();
+            m_Registry.Emplace<NameComponent>(entity, NameComponent{std::move(name)});
             return entity;
         }
 
@@ -134,8 +145,40 @@ namespace Artnae
             return world;
         }
 
+        void SetName(Entity entity, std::string name)
+        {
+            if (!IsSceneEntity(entity))
+                throw std::invalid_argument("Cannot name an invalid scene entity.");
+            if (m_Registry.Has<NameComponent>(entity))
+                m_Registry.Get<NameComponent>(entity).Value = std::move(name);
+            else
+                m_Registry.Emplace<NameComponent>(entity, NameComponent{std::move(name)});
+        }
+
+        [[nodiscard]] std::string_view GetName(Entity entity) const noexcept
+        {
+            if (!IsSceneEntity(entity) || !m_Registry.Has<NameComponent>(entity))
+                return {};
+            return m_Registry.Get<NameComponent>(entity).Value;
+        }
+
+        [[nodiscard]] std::optional<Entity> FindEntityByName(std::string_view name) const
+        {
+            std::optional<Entity> result;
+            m_Registry.Each<NameComponent>([&](Entity entity, const NameComponent& component) {
+                if (!result && component.Value == name)
+                    result = entity;
+            });
+            return result;
+        }
+
+        // Version 2 adds optional entity names and registered ECS component records. Version 1 files
+        // remain loadable. Component serializers must be registered before saving/loading them.
         [[nodiscard]] bool SaveToFile(const std::filesystem::path& file, std::string* error = nullptr) const;
-        [[nodiscard]] bool LoadFromFile(const std::filesystem::path& file, std::string* error = nullptr);
+        [[nodiscard]] bool LoadFromFile(
+            const std::filesystem::path& file,
+            std::string* error = nullptr,
+            std::vector<std::string>* warnings = nullptr);
 
         [[nodiscard]] Registry& GetRegistry() noexcept { return m_Registry; }
         [[nodiscard]] const Registry& GetRegistry() const noexcept { return m_Registry; }

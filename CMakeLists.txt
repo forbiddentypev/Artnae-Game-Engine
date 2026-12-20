@@ -1,8 +1,10 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.22)
 
 project(ArtnaeWorkspace)
 
-include(CTest)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(CTest)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,10 +17,13 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE})
 
 # Add subdirectories
 add_subdirectory(Engine)
-add_subdirectory(Tools/ArtnaeHeaderTool)
-add_subdirectory(Sandbox)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    add_subdirectory(Tools/ArtnaeHeaderTool)
+    add_subdirectory(Sandbox)
+    add_subdirectory(Games/OrbitDemo)
 
-if(BUILD_TESTING)
-    add_subdirectory(Engine/External/Catch2)
-    add_subdirectory(Tests)
+    if(BUILD_TESTING)
+        add_subdirectory(Engine/External/Catch2)
+        add_subdirectory(Tests)
+    endif()
 endif()

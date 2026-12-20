@@ -43,3 +43,11 @@ target_compile_definitions(ArtnaeGraphicsTests PRIVATE
 
 add_test(NAME ArtnaeGraphicsTests COMMAND ArtnaeGraphicsTests)
 set_tests_properties(ArtnaeGraphicsTests PROPERTIES SKIP_RETURN_CODE 4)
+
+add_executable(ArtnaeRuntimeTests RuntimeTests.cpp)
+target_link_libraries(ArtnaeRuntimeTests PRIVATE ArtnaeRuntime Catch2::Catch2WithMain)
+target_compile_definitions(ArtnaeRuntimeTests PRIVATE
+    "ARTNAE_DEMO_PROJECT_DIR=\"${CMAKE_SOURCE_DIR}/Games/OrbitDemo/Project\""
+)
+add_test(NAME ArtnaeRuntimeTests COMMAND ArtnaeRuntimeTests)
+set_tests_properties(ArtnaeRuntimeTests PROPERTIES ENVIRONMENT "ALSOFT_DRIVERS=null")

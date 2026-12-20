@@ -347,6 +347,11 @@ void main() {}
             m_Impl->Device.DestroyMesh(mesh);
     }
 
+    bool Renderer::UpdateMeshVertices(MeshHandle mesh, std::span<const RenderVertex> vertices) noexcept
+    {
+        return IsReady() && m_Impl->Device.UpdateMeshVertices(mesh, vertices);
+    }
+
     bool Renderer::GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept
     {
         return IsReady() && m_Impl->Device.GetMeshBounds(mesh, bounds);

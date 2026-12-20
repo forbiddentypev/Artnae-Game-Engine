@@ -1,5 +1,3 @@
 #pragma once
 
-namespace Artnae
-{
-}
+#include "ResourceManager.h"

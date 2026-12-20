@@ -38,6 +38,7 @@ namespace Artnae
             GLuint VertexBuffer = 0;
             GLuint IndexBuffer = 0;
             GLsizei IndexCount = 0;
+            std::size_t VertexCount = 0;
             MeshBounds Bounds;
         };
 
@@ -802,6 +803,7 @@ namespace Artnae
         ClearGraphicsErrors();
         MeshObjects objects;
         objects.IndexCount = static_cast<GLsizei>(indices.size());
+        objects.VertexCount = vertices.size();
         objects.Bounds = ComputeMeshBounds(vertices);
         glGenVertexArrays(1, &objects.VertexArray);
         glGenBuffers(1, &objects.VertexBuffer);
@@ -874,6 +876,22 @@ namespace Artnae
     bool GraphicsDevice::HasMesh(MeshHandle mesh) const noexcept
     {
         return IsReady() && mesh && m_Impl->Meshes.contains(mesh.Value);
+    }
+
+    bool GraphicsDevice::UpdateMeshVertices(MeshHandle mesh, std::span<const GraphicsVertex> vertices) noexcept
+    {
+        if (!HasMesh(mesh) || vertices.empty() || !m_Impl->MakeCurrent()) return false;
+        auto& object = m_Impl->Meshes.at(mesh.Value);
+        if (vertices.size() != object.VertexCount) return false;
+        GLint previous = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous);
+        ClearGraphicsErrors();
+        glBindBuffer(GL_ARRAY_BUFFER, object.VertexBuffer);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(vertices.size_bytes()), vertices.data());
+        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previous));
+        if (glGetError() != GL_NO_ERROR) return false;
+        object.Bounds = ComputeMeshBounds(vertices);
+        return true;
     }
 
     bool GraphicsDevice::GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept
