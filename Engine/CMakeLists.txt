@@ -41,6 +41,7 @@ set(ARTNAE_SOURCES
 )
 
 add_library(Artnae STATIC ${ARTNAE_SOURCES})
+target_compile_features(Artnae PUBLIC cxx_std_20)
 
 target_precompile_headers(Artnae PRIVATE
     Artnae/PCH/pch.h

@@ -662,4 +662,6 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - `OrbitDemo --verify` ran with offscreen OpenGL and null audio and confirmed
   player motion, collision and animation. Physical audio output and a visible
   desktop window were not verified in this environment.
-- Standalone build verification is documented in the final delivery report.
+- The standalone Orbit Demo configuration, build and offscreen verification
+  passed. This uncovered a missing public C++20 target requirement, which is
+  now propagated through the Artnae library target.
