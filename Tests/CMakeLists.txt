@@ -39,6 +39,7 @@ target_link_libraries(ArtnaeGraphicsTests PRIVATE ArtnaeEditor Catch2::Catch2Wit
 target_include_directories(ArtnaeGraphicsTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Artnae)
 target_compile_definitions(ArtnaeGraphicsTests PRIVATE
     "ARTNAE_TEST_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/Sandbox/assets\""
+    "ARTNAE_TEST_DEMO_DIR=\"${CMAKE_SOURCE_DIR}/Games/OrbitDemo/Project\""
 )
 
 add_test(NAME ArtnaeGraphicsTests COMMAND ArtnaeGraphicsTests)

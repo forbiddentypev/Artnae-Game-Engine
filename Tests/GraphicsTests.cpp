@@ -4,6 +4,7 @@
 #include <Editor/ViewportPicking.h>
 #include <Editor/ViewportRenderer.h>
 #include <Renderer/Renderer.h>
+#include <Runtime/RuntimeComponents.h>
 #include <Scene/Scene.h>
 #include <UI/UI.h>
 #include <Window/Window.h>
@@ -1935,4 +1936,74 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
     ui.Shutdown();
     renderer.Destroy();
     std::filesystem::remove_all(projectDir, cleanupError);
+}
+
+TEST_CASE("Editor Play Mode isolates scene changes and restores selection")
+{
+    if (!IsViewportGraphicsTestEnabled())
+        SKIP("No desktop display is available for the Play Mode test.");
+
+    Artnae::Window window;
+    std::string error;
+    REQUIRE(window.Create({.Title="Artnae Play Mode Test", .Width=320, .Height=240,
+        .Resizable=false, .OpenGL=true}, &error));
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+
+    const auto root = std::filesystem::temp_directory_path() /
+        ("artnae-play-test-" + Artnae::AssetId::Generate().ToString());
+    struct Cleanup {
+        std::filesystem::path Path;
+        ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(Path, ignored); }
+    } cleanup{root};
+    std::filesystem::copy(ARTNAE_TEST_DEMO_DIR, root, std::filesystem::copy_options::recursive);
+
+    {
+        Artnae::Scene scene;
+        Artnae::Editor::Editor editor;
+        editor.SetActiveScene(&scene);
+        REQUIRE(editor.InitializeViewportRenderer(renderer, &error));
+        REQUIRE(editor.OpenProject(root / "Orbit.art", &error));
+        editor.TickPlay(0);
+        const auto player = scene.FindEntityByName("Player");
+        REQUIRE(player);
+        REQUIRE(scene.GetRegistry().Has<Artnae::MeshRenderer>(*player));
+        REQUIRE(editor.SetSelection(*player));
+        const float originalY = scene.GetRegistry().Get<Artnae::Transform>(*player).Position.y;
+
+        REQUIRE(editor.StartPlay(&error));
+        REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Playing);
+        REQUIRE(editor.GetActiveScene() != &scene);
+        auto* playing = editor.GetActiveScene();
+        const auto runtimePlayer = playing->FindEntityByName("Player");
+        REQUIRE(runtimePlayer);
+        REQUIRE_FALSE(editor.SaveScene(&error));
+        for (int i = 0; i < 10; ++i) editor.TickPlay(0.1f);
+        const float fallingY = playing->GetRegistry().Get<Artnae::Transform>(*runtimePlayer).Position.y;
+        REQUIRE(fallingY < originalY);
+        REQUIRE(scene.GetRegistry().Get<Artnae::Transform>(*player).Position.y == Catch::Approx(originalY));
+
+        editor.PausePlay();
+        REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Paused);
+        editor.TickPlay(0.25f);
+        REQUIRE(playing->GetRegistry().Get<Artnae::Transform>(*runtimePlayer).Position.y == Catch::Approx(fallingY));
+        REQUIRE(editor.StartPlay(&error));
+        editor.TickPlay(0.1f);
+        editor.StopPlay();
+        REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+        REQUIRE(editor.GetActiveScene() == &scene);
+        REQUIRE(editor.GetSelection() == *player);
+        REQUIRE(scene.GetRegistry().Get<Artnae::Transform>(*player).Position.y == Catch::Approx(originalY));
+        REQUIRE(editor.SaveScene(&error));
+        auto& renderable = scene.GetRegistry().Get<Artnae::RenderableComponent>(*player);
+        const auto model = renderable.Model;
+        renderable.Model = {};
+        REQUIRE_FALSE(editor.StartPlay(&error));
+        REQUIRE_FALSE(error.empty());
+        REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+        REQUIRE(editor.GetActiveScene() == &scene);
+        renderable.Model = model;
+        editor.ShutdownViewportRenderer(renderer);
+    }
+    renderer.Destroy();
 }

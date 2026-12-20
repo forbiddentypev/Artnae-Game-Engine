@@ -23,7 +23,7 @@ namespace Artnae
 
     struct AudioSystem::Impl
     {
-        struct Source { ALuint Id = 0; ResourceHandle Clip; AssetId Asset; AudioPlayback Last = AudioPlayback::Stopped; };
+        struct Source { ALuint Id = 0; ResourceHandle Clip; AssetId Asset; AudioPlayback Last = AudioPlayback::Stopped; bool Suspended = false; };
         struct Buffer { ALuint Id = 0; std::size_t References = 0; };
         ALCdevice* Device = nullptr;
         ALCcontext* Context = nullptr;
@@ -80,6 +80,27 @@ namespace Artnae
         alcDestroyContext(m_Impl->Context);
         alcCloseDevice(m_Impl->Device);
         m_Impl.reset();
+    }
+
+    void AudioSystem::SetPaused(bool paused)
+    {
+        if (!m_Impl || !alcMakeContextCurrent(m_Impl->Context)) return;
+        for (auto& [key, source] : m_Impl->Sources)
+        {
+            (void)key;
+            if (!source.Id) continue;
+            if (paused)
+            {
+                ALint state = AL_INITIAL;
+                alGetSourcei(source.Id, AL_SOURCE_STATE, &state);
+                if (state == AL_PLAYING) { alSourcePause(source.Id); source.Suspended = true; }
+            }
+            else if (source.Suspended)
+            {
+                alSourcePlay(source.Id);
+                source.Suspended = false;
+            }
+        }
     }
 
     bool AudioSystem::Update(Scene& scene, ResourceManager& resources, std::string* error)

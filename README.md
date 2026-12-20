@@ -70,6 +70,17 @@ build. OpenAL requires a working device unless the null backend is selected
 for testing. Runtime scene formats and ownership are described in the
 [architecture guide](Docs/Architecture/Architecture.md#native-runtime-v01).
 
+## Editor Play Mode
+
+Open a project in Sandbox. Its startup scene loads automatically, or double-click
+a scene in the Asset Browser. Use **Play**, **Pause**, **Resume** and **Stop**
+on the workspace menu bar. Play simulates an isolated scene copy. Stop restores
+the edit scene and selection. Use **Scene → Save Scene** to save edits.
+
+The Game panel uses the primary camera in the scene. Editor Play Mode runs
+registered scene systems. Native C++ game hooks currently run in standalone
+game executables. See [the architecture guide](Docs/Architecture/Architecture.md#editor-play-mode).
+
 ## Editor Viewport 2.0
 
 The default editor workspace places the Viewport across the centre, Hierarchy

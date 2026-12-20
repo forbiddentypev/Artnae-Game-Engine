@@ -14,6 +14,7 @@
 #include "ViewportRenderer.h"
 
 #include <Project/Project.h>
+#include <Runtime/SceneRuntime.h>
 #include <UI/UI.h>
 #include <Scripting/Scripting.h>
 
@@ -29,6 +30,8 @@
 
 namespace Artnae::Editor
 {
+    enum class PlayState { Editing, Playing, Paused };
+
     // Editor tools borrow the Scene and UI layer. They do not own application or rendering systems.
     class Editor
     {
@@ -37,6 +40,15 @@ namespace Artnae::Editor
         ~Editor();
 
         void SetActiveScene(Scene* scene) noexcept;
+        [[nodiscard]] PlayState GetPlayState() const noexcept { return m_PlayState; }
+        [[nodiscard]] Scene* GetActiveScene() noexcept { return m_ActiveScene; }
+        [[nodiscard]] bool StartPlay(std::string* error = nullptr);
+        void PausePlay();
+        void StopPlay() noexcept;
+        void TickPlay(float seconds);
+        void DrawPlayScene(int width, int height);
+        [[nodiscard]] bool OpenScene(const std::filesystem::path& file, std::string* error = nullptr);
+        [[nodiscard]] bool SaveScene(std::string* error = nullptr);
         // Transient no-.art asset root mode for tests and tools.
         [[nodiscard]] bool SetProjectRoot(const std::filesystem::path& root, std::string* error = nullptr);
         [[nodiscard]] bool CreateProject(
@@ -156,6 +168,7 @@ namespace Artnae::Editor
         }
 
     private:
+        void LoadProjectScene();
         void RenderDockspace();
         void PollBuildCompletion();
         void BuildDockLayout(bool reset);
@@ -166,6 +179,16 @@ namespace Artnae::Editor
         void LogProjectWarnings(const Project& project);
 
         Scene* m_ActiveScene = nullptr;
+        Scene* m_EditScene = nullptr;
+        std::unique_ptr<Scene> m_PlayScene;
+        std::unique_ptr<SceneRuntime> m_PlayRuntime;
+        std::unique_ptr<SceneRuntime> m_EditRuntime;
+        float m_PreviewRetry = 0;
+        bool m_PreviewErrorReported = false;
+        PlayState m_PlayState = PlayState::Editing;
+        Entity m_EditSelection;
+        float m_PlayAccumulator = 0;
+        std::filesystem::path m_SceneFile;
         Entity m_Selection;
         std::filesystem::path m_LayoutFile;
         std::string m_LayoutFileUtf8;

@@ -38,6 +38,7 @@ namespace Artnae
         AudioSystem& operator=(const AudioSystem&) = delete;
         bool Initialize(std::string* error = nullptr);
         void Shutdown() noexcept;
+        void SetPaused(bool paused);
         bool Update(Scene& scene, ResourceManager& resources, std::string* error = nullptr);
         static void RegisterSerializers();
     private:

@@ -126,6 +126,24 @@ namespace Artnae
 
     bool Scene::SaveToFile(const std::filesystem::path& file, std::string* error) const
     {
+        std::ostringstream contents;
+        if (!Save(contents, error)) return false;
+        std::ofstream output(file);
+        if (!output) {
+            if (error) *error = "Could not open scene file for writing: " + file.string();
+            return false;
+        }
+        output << contents.str();
+        output.flush();
+        if (!output) {
+            if (error) *error = "Could not write scene file: " + file.string();
+            return false;
+        }
+        return true;
+    }
+
+    bool Scene::Save(std::ostream& output, std::string* error) const
+    {
         RegisterBuiltInComponentSerializers();
 
         std::vector<Entity> entities;
@@ -151,13 +169,6 @@ namespace Artnae
             }
         }
 
-        std::ofstream output(file);
-        if (!output)
-        {
-            if (error)
-                *error = "Could not open scene file for writing: " + file.string();
-            return false;
-        }
         output.imbue(std::locale::classic());
 
         output << SceneSignature << ' ' << SceneFormatVersion << '\n';
@@ -215,7 +226,7 @@ namespace Artnae
         if (!output)
         {
             if (error)
-                *error = "Failed while writing scene file: " + file.string();
+                *error = "Failed while writing scene data.";
             return false;
         }
         if (error)
@@ -223,24 +234,23 @@ namespace Artnae
         return true;
     }
 
-    bool Scene::LoadFromFile(
-        const std::filesystem::path& file,
-        std::string* error,
+    bool Scene::LoadFromFile(const std::filesystem::path& file, std::string* error,
         std::vector<std::string>* warnings)
     {
-        RegisterBuiltInComponentSerializers();
-
-        const auto setError = [error](const std::string& message) {
-            if (error)
-                *error = message;
-        };
-
         std::ifstream input(file);
-        if (!input)
-        {
-            setError("Could not open scene file for reading: " + file.string());
+        if (!input) {
+            if (error) *error = "Could not open scene file for reading: " + file.string();
             return false;
         }
+        return Load(input, error, warnings);
+    }
+
+    bool Scene::Load(std::istream& input, std::string* error, std::vector<std::string>* warnings)
+    {
+        RegisterBuiltInComponentSerializers();
+        const auto setError = [error](const std::string& message) {
+            if (error) *error = message;
+        };
         input.imbue(std::locale::classic());
 
         std::string signature;
@@ -262,12 +272,17 @@ namespace Artnae
             setError("Scene entity count exceeds the supported limit.");
             return false;
         }
-        std::error_code fileSizeError;
-        const std::uintmax_t fileSize = std::filesystem::file_size(file, fileSizeError);
-        if (!fileSizeError && entityCount > fileSize / 10)
+        const auto position = input.tellg();
+        if (position != std::streampos(-1))
         {
-            setError("Scene entity count is larger than the file can contain.");
-            return false;
+            input.seekg(0, std::ios::end);
+            const auto end = input.tellg();
+            input.seekg(position);
+            if (!input || end < position || entityCount > static_cast<std::uintmax_t>(end - position) / 10)
+            {
+                setError("Scene entity count is larger than the stream can contain.");
+                return false;
+            }
         }
         records.resize(entityCount);
 

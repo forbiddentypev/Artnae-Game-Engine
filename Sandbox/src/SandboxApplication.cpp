@@ -1,4 +1,5 @@
 #include <Artnae/Engine.h>
+#include <Runtime/Runtime.h>
 
 #include <utility>
 
@@ -105,6 +106,7 @@ namespace
                 return;
             }
 
+            m_Editor.TickPlay(deltaTime.GetSeconds());
             m_Editor.PrepareFrame(m_UI);
 
             Artnae::RenderTargetView gameImage;
@@ -206,13 +208,30 @@ namespace
             if (dimensions.first <= 0 || dimensions.second <= 0)
                 return true;
 
-            m_Camera.SetAspectRatio(static_cast<float>(dimensions.first) / static_cast<float>(dimensions.second));
             if (!m_Renderer.BeginRenderTarget(m_GameTarget, {0.035f, 0.055f, 0.09f, 1.0f}))
                 return false;
-            const auto view = m_Camera.GetViewMatrix(m_CameraTransform);
-            const auto projection = m_Camera.GetProjectionMatrix();
-            // An empty scene still has a valid cleared Game target.
-            (void)m_Renderer.DrawScene(m_Scene, view, projection);
+            if (m_Editor.GetPlayState() != Artnae::Editor::PlayState::Editing)
+                m_Editor.DrawPlayScene(dimensions.first, dimensions.second);
+            else if (auto* scene = m_Editor.GetActiveScene())
+            {
+                bool cameraFound = false;
+                scene->GetRegistry().Each<Artnae::CameraComponent, Artnae::Transform>(
+                    [&](Artnae::Entity entity, const auto& camera, const auto&) {
+                        if (!camera.Primary || cameraFound) return;
+                        cameraFound = true;
+                        const float aspect = float(dimensions.first) / float(dimensions.second);
+                        Artnae::Camera projection;
+                        if (camera.Orthographic)
+                            projection.SetOrthographic(camera.OrthographicHeight, aspect, camera.NearPlane, camera.FarPlane);
+                        else projection.SetPerspective(camera.VerticalFovDegrees, aspect, camera.NearPlane, camera.FarPlane);
+                        (void)m_Renderer.DrawScene(*scene, glm::inverse(scene->GetWorldTransform(entity)), projection.GetProjectionMatrix());
+                    });
+                if (!cameraFound)
+                {
+                    m_Camera.SetAspectRatio(float(dimensions.first) / float(dimensions.second));
+                    (void)m_Renderer.DrawScene(*scene, m_Camera.GetViewMatrix(m_CameraTransform), m_Camera.GetProjectionMatrix());
+                }
+            }
             const bool endSucceeded = m_Renderer.EndRenderTarget();
             return endSucceeded;
         }

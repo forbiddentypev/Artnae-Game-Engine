@@ -1,5 +1,6 @@
 #include "Editor.h"
 
+#include <Runtime/RuntimeComponents.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <system_error>
 #include <sstream>
+#include <cmath>
 #include <utility>
 
 namespace Artnae::Editor
@@ -66,6 +68,8 @@ namespace Artnae::Editor
 
     Editor::~Editor()
     {
+        StopPlay();
+        m_EditRuntime.reset();
         if (m_ActiveRenderer)
             m_AssetsBrowserPanel.ReleaseGraphicsResources(*m_ActiveRenderer);
         else
@@ -74,9 +78,196 @@ namespace Artnae::Editor
 
     void Editor::SetActiveScene(Scene* scene) noexcept
     {
+        StopPlay();
+        m_EditRuntime.reset();
         m_ViewportController.CancelInteraction();
-        m_ActiveScene = scene;
+        m_EditScene = m_ActiveScene = scene;
+        m_SceneFile.clear();
         m_Selection = {};
+    }
+
+    bool Editor::StartPlay(std::string* error)
+    {
+        if (m_PlayState == PlayState::Paused)
+        {
+            m_PlayRuntime->SetPaused(false);
+            m_PlayState = PlayState::Playing;
+            return true;
+        }
+        if (m_PlayState == PlayState::Playing) return true;
+        auto* assets = GetAssetRegistry();
+        if (!m_EditScene || !m_ActiveRenderer || !m_ActiveRenderer->IsReady() || !assets)
+        {
+            if (error) *error = "Open a project and initialize the renderer before playing.";
+            return false;
+        }
+        RegisterRuntimeComponents();
+        std::stringstream snapshot;
+        std::string message;
+        auto scene = std::make_unique<Scene>();
+        std::vector<std::string> warnings;
+        if (!m_EditScene->Save(snapshot, &message) || !scene->Load(snapshot, &message, &warnings))
+        {
+            if (error) *error = message;
+            return false;
+        }
+        if (!warnings.empty())
+        {
+            if (error) *error = warnings.front();
+            return false;
+        }
+        auto runtime = std::make_unique<SceneRuntime>();
+        if (!runtime->Initialize(*scene, *m_ActiveRenderer, *assets, GetProjectRoot(), {}, &message))
+        {
+            if (error) *error = message;
+            return false;
+        }
+        m_ViewportController.CancelInteraction();
+        m_EditSelection = m_Selection;
+        m_Selection = {};
+        m_PlayScene = std::move(scene);
+        m_PlayRuntime = std::move(runtime);
+        m_ActiveScene = m_PlayScene.get();
+        m_PlayAccumulator = 0;
+        m_PlayState = PlayState::Playing;
+        if (!m_GamePanel) m_GamePanel = std::make_unique<GamePanel>();
+        m_GamePanel->SetOpen(true);
+        AddConsoleMessage("Play started.");
+        if (error) error->clear();
+        return true;
+    }
+
+    void Editor::PausePlay()
+    {
+        if (m_PlayState != PlayState::Playing) return;
+        m_PlayRuntime->SetPaused(true);
+        m_PlayState = PlayState::Paused;
+    }
+
+    void Editor::StopPlay() noexcept
+    {
+        if (m_PlayState == PlayState::Editing) return;
+        m_ViewportController.CancelInteraction();
+        m_PlayRuntime.reset();
+        m_PlayScene.reset();
+        m_ActiveScene = m_EditScene;
+        m_Selection = m_EditScene && m_EditScene->GetRegistry().IsAlive(m_EditSelection) ? m_EditSelection : Entity{};
+        m_EditSelection = {};
+        m_PlayAccumulator = 0;
+        m_PlayState = PlayState::Editing;
+    }
+
+    void Editor::TickPlay(float seconds)
+    {
+        if (!std::isfinite(seconds)) return;
+        if (m_PlayState == PlayState::Editing)
+        {
+            m_PreviewRetry -= std::max(seconds, 0.0f);
+            if (!m_EditRuntime && m_PreviewRetry <= 0 && m_EditScene && m_ActiveRenderer && GetAssetRegistry())
+            {
+                auto preview = std::make_unique<SceneRuntime>();
+                std::string error;
+                if (preview->Initialize(*m_EditScene, *m_ActiveRenderer, *GetAssetRegistry(), GetProjectRoot(),
+                        {.Audio = false}, &error))
+                {
+                    m_EditRuntime = std::move(preview);
+                    m_PreviewErrorReported = false;
+                }
+                else
+                {
+                    if (!m_PreviewErrorReported) AddConsoleMessage("Scene preview failed: " + error);
+                    m_PreviewErrorReported = true;
+                    m_PreviewRetry = 2.0f;
+                }
+            }
+            if (m_EditRuntime)
+            {
+                std::string error;
+                if (!m_EditRuntime->Update(0, &error))
+                {
+                    m_EditRuntime.reset();
+                    m_PreviewRetry = 2.0f;
+                    if (!m_PreviewErrorReported) AddConsoleMessage("Scene preview failed: " + error);
+                    m_PreviewErrorReported = true;
+                }
+            }
+            return;
+        }
+        if (m_PlayState != PlayState::Playing) return;
+        constexpr float fixed = 1.0f / 60.0f;
+        const float dt = std::clamp(seconds, 0.0f, 0.25f);
+        m_PlayAccumulator += dt;
+        std::string error;
+        while (m_PlayAccumulator >= fixed)
+        {
+            if (!m_PlayRuntime->StepFixed(fixed, &error)) break;
+            m_PlayAccumulator -= fixed;
+        }
+        if (error.empty() && m_PlayRuntime->Update(dt, &error)) return;
+        StopPlay();
+        AddConsoleMessage("Play stopped: " + error);
+    }
+
+    void Editor::DrawPlayScene(int width, int height)
+    {
+        if (m_PlayRuntime) m_PlayRuntime->Draw(width, height);
+    }
+
+    bool Editor::OpenScene(const std::filesystem::path& file, std::string* error)
+    {
+        if (!m_EditScene || m_PlayState != PlayState::Editing)
+        { if (error) *error = "Stop Play Mode before opening a scene."; return false; }
+        RegisterRuntimeComponents();
+        Scene validation;
+        std::vector<std::string> warnings;
+        if (!validation.LoadFromFile(file, error, &warnings)) return false;
+        m_EditRuntime.reset();
+        m_PreviewRetry = 0;
+        m_PreviewErrorReported = false;
+        if (!m_EditScene->LoadFromFile(file, error)) return false;
+        for (const auto& warning : warnings) AddConsoleMessage(warning);
+        m_ViewportController.CancelInteraction();
+        m_Selection = {};
+        m_SceneFile = file;
+        return true;
+    }
+
+    bool Editor::SaveScene(std::string* error)
+    {
+        if (!m_EditScene || m_PlayState != PlayState::Editing || GetProjectRoot().empty())
+        { if (error) *error = "An editable scene and project are required."; return false; }
+        auto file = m_SceneFile.empty() ? GetProjectRoot() / "scenes/Untitled.scene" : m_SceneFile;
+        std::error_code ec;
+        std::filesystem::create_directories(file.parent_path(), ec);
+        if (ec) { if (error) *error = ec.message(); return false; }
+        RegisterRuntimeComponents();
+        if (!m_EditScene->SaveToFile(file, error)) return false;
+        m_SceneFile = file;
+        if (auto* assets = GetAssetRegistry())
+        {
+            std::string registryError;
+            if (!assets->Scan(&registryError) || !assets->Save(&registryError))
+                AddConsoleMessage("Scene saved, but asset registry refresh failed: " + registryError);
+        }
+        AddConsoleMessage("Saved scene: " + file.string());
+        return true;
+    }
+
+    void Editor::LoadProjectScene()
+    {
+        if (!m_EditScene) return;
+        m_EditRuntime.reset();
+        m_PreviewRetry = 0;
+        m_PreviewErrorReported = false;
+        m_EditScene->Clear();
+        m_Selection = {};
+        m_SceneFile.clear();
+        if (const auto* project = GetActiveProject(); project && !project->GetSettings().StartupScene.empty())
+        {
+            std::string error;
+            if (!OpenScene(project->GetRoot() / project->GetSettings().StartupScene, &error))
+                AddConsoleMessage("Could not open startup scene: " + error);
+        }
     }
 
     bool Editor::SetSelection(Entity entity) noexcept
@@ -93,6 +284,8 @@ namespace Artnae::Editor
 
     bool Editor::SetProjectRoot(const std::filesystem::path& root, std::string* error)
     {
+        StopPlay();
+        m_EditRuntime.reset();
         if (error)
             error->clear();
         if (root.empty())
@@ -130,6 +323,8 @@ namespace Artnae::Editor
         std::string_view projectName,
         std::string* error)
     {
+        StopPlay();
+        m_EditRuntime.reset();
         if (error)
             error->clear();
         std::string message;
@@ -144,12 +339,15 @@ namespace Artnae::Editor
         AddConsoleMessage("Created project: " + project->GetSettings().Name + " (" +
             project->GetProjectFilePath().string() + ")");
         LogProjectWarnings(*project);
+        LoadProjectScene();
         MarkProjectHubCloseRequested();
         return true;
     }
 
     bool Editor::OpenProject(const std::filesystem::path& projectFile, std::string* error)
     {
+        StopPlay();
+        m_EditRuntime.reset();
         if (error)
             error->clear();
         std::string message;
@@ -164,6 +362,7 @@ namespace Artnae::Editor
         AddConsoleMessage("Opened project: " + project->GetSettings().Name + " (" +
             project->GetProjectFilePath().string() + ")");
         LogProjectWarnings(*project);
+        LoadProjectScene();
         MarkProjectHubCloseRequested();
         return true;
     }
@@ -173,6 +372,8 @@ namespace Artnae::Editor
         std::string_view projectName,
         std::string* error)
     {
+        StopPlay();
+        m_EditRuntime.reset();
         if (error)
             error->clear();
         std::string message;
@@ -187,15 +388,21 @@ namespace Artnae::Editor
         AddConsoleMessage("Imported project folder: " + project->GetRoot().string() + " as " +
             project->GetSettings().Name);
         LogProjectWarnings(*project);
+        LoadProjectScene();
         MarkProjectHubCloseRequested();
         return true;
     }
 
     void Editor::CloseProject()
     {
+        StopPlay();
+        m_EditRuntime.reset();
         const bool hadProject = HasActiveProject() || IsTransientProjectRoot();
         m_ProjectManager.CloseProject();
         m_TransientRegistry.Clear();
+        if (m_EditScene) m_EditScene->Clear();
+        m_SceneFile.clear();
+        m_Selection = {};
         if (hadProject)
             AddConsoleMessage("Closed project.");
     }
@@ -545,6 +752,8 @@ namespace Artnae::Editor
 
     void Editor::ShutdownViewportRenderer(Renderer& renderer) noexcept
     {
+        StopPlay();
+        m_EditRuntime.reset();
         m_AssetsBrowserPanel.ReleaseGraphicsResources(renderer);
         m_ViewportController.CancelInteraction();
         m_ViewportRenderer.Shutdown(renderer);
@@ -803,6 +1012,11 @@ namespace Artnae::Editor
             }
             if (ImGui::BeginMenu("Scene"))
             {
+                if (ImGui::MenuItem("Save Scene", nullptr, false, m_PlayState == PlayState::Editing && HasActiveProject()))
+                {
+                    std::string error;
+                    if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);
+                }
                 if (ImGui::MenuItem("Create Entity") && m_ActiveScene)
                     m_Selection = m_ActiveScene->CreateEntity();
                 if (ImGui::MenuItem("Delete Selected") && m_ActiveScene && m_Selection)
@@ -858,6 +1072,15 @@ namespace Artnae::Editor
                     m_ResetLayoutRequested = true;
                 ImGui::EndMenu();
             }
+            ImGui::Separator();
+            if (ImGui::MenuItem(m_PlayState == PlayState::Paused ? "Resume" : "Play", nullptr, false,
+                    m_PlayState != PlayState::Playing && m_ActiveRenderer && GetAssetRegistry()))
+            {
+                std::string error;
+                if (!StartPlay(&error)) AddConsoleMessage("Play failed: " + error);
+            }
+            if (ImGui::MenuItem("Pause", nullptr, false, m_PlayState == PlayState::Playing)) PausePlay();
+            if (ImGui::MenuItem("Stop", nullptr, false, m_PlayState != PlayState::Editing)) StopPlay();
             ImGui::EndMenuBar();
         }
 

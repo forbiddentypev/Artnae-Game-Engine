@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iosfwd>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -174,6 +175,9 @@ namespace Artnae
 
         // Version 2 adds optional entity names and registered ECS component records. Version 1 files
         // remain loadable. Component serializers must be registered before saving/loading them.
+        [[nodiscard]] bool Save(std::ostream& output, std::string* error = nullptr) const;
+        [[nodiscard]] bool Load(std::istream& input, std::string* error = nullptr,
+            std::vector<std::string>* warnings = nullptr);
         [[nodiscard]] bool SaveToFile(const std::filesystem::path& file, std::string* error = nullptr) const;
         [[nodiscard]] bool LoadFromFile(
             const std::filesystem::path& file,

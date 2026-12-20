@@ -818,6 +818,12 @@ namespace Artnae::Editor
             }
             if (clicked)
                 SelectAsset(*record);
+            if (doubleClicked && context.Owner && record->Type == AssetType::Scene)
+            {
+                std::string error;
+                if (!context.Owner->OpenScene(registry.GetRoot() / record->RelativePath, &error) && context.ConsoleMessages)
+                    context.ConsoleMessages->push_back("Open scene failed: " + error);
+            }
             if (doubleClicked && context.Owner &&
                 CodeEditorPanel::IsSupportedSourcePath(record->RelativePath))
             {

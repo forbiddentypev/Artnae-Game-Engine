@@ -665,3 +665,20 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - The standalone Orbit Demo configuration, build and offscreen verification
   passed. This uncovered a missing public C++20 target requirement, which is
   now propagated through the Artnae library target.
+
+## Editor Play Mode (2026-12-21)
+
+- Extracted shared scene simulation and GPU binding ownership into
+  `SceneRuntime`, used by standalone games and the Editor.
+- Added Play, Pause, Resume and Stop controls. Play uses an in-memory scene
+  snapshot, and Stop restores the edit scene and selection.
+- Added startup-scene loading, scene opening from the Asset Browser and
+  Scene → Save Scene. Edit previews use runtime resource bindings without
+  stepping simulation.
+- Added tests for invalid starts and graphics-backed scene isolation,
+  pause/resume and restoration.
+- Editor simulation currently runs registered scene components. Native game
+  application hooks remain available through standalone execution.
+- Verification passed for the full workspace build, all four CTest suites,
+  the graphics-backed Play Mode test (26 assertions), and the standalone
+  Orbit Demo offscreen verification with null audio.

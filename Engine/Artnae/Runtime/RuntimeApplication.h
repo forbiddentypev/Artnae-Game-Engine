@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RuntimeComponents.h"
+#include "SceneRuntime.h"
 
 #include <Animation/Animation.h>
 #include <Audio/Audio.h>
@@ -17,14 +18,6 @@
 
 namespace Artnae
 {
-    struct RuntimeOptions
-    {
-        float FixedSeconds = 1.0f / 60.0f;
-        bool Audio = true;
-        bool RequireAudio = false;
-        bool UI = false;
-    };
-
     // Native games subclass this application. Runtime services are available during the hooks.
     class RuntimeApplication : public Application
     {
@@ -49,8 +42,6 @@ namespace Artnae
         void OnUpdate(TimeStep delta) final;
         void OnShutdown() noexcept final;
         bool Initialize(std::string& error);
-        bool SyncRenderables(std::string& error);
-        void ClearBindings() noexcept;
         void Fail(const std::string& error);
         struct Impl;
         std::unique_ptr<Impl> m_Impl;

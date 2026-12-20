@@ -1347,3 +1347,18 @@ TEST_CASE("ViewportController CancelInteraction is idempotent and SetActiveScene
     REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
         Artnae::Editor::ViewportMouseButton::Right));
 }
+
+TEST_CASE("Play Mode rejects missing scene and renderer without changing state")
+{
+    Artnae::Editor::Editor editor;
+    Artnae::Scene scene;
+    editor.SetActiveScene(&scene);
+    std::string error;
+    REQUIRE_FALSE(editor.StartPlay(&error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+    REQUIRE(editor.GetActiveScene() == &scene);
+    editor.PausePlay();
+    editor.StopPlay();
+    REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+}

@@ -139,7 +139,10 @@ target_include_directories(ArtnaeUI PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
 target_precompile_headers(ArtnaeUI PRIVATE Artnae/PCH/pch.h)
 target_link_libraries(ArtnaeUI PUBLIC Artnae ArtnaeImGui)
 
-add_library(ArtnaeRuntime STATIC Artnae/Runtime/RuntimeApplication.cpp)
+add_library(ArtnaeRuntime STATIC
+    Artnae/Runtime/RuntimeApplication.cpp
+    Artnae/Runtime/SceneRuntime.cpp
+)
 target_include_directories(ArtnaeRuntime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
 target_precompile_headers(ArtnaeRuntime PRIVATE Artnae/PCH/pch.h)
 target_link_libraries(ArtnaeRuntime PUBLIC ArtnaeUI)
@@ -193,7 +196,7 @@ add_library(ArtnaeEditor STATIC
 target_include_directories(ArtnaeEditor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
 target_include_directories(ArtnaeEditor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/External/nanosvg)
 target_precompile_headers(ArtnaeEditor PRIVATE Artnae/PCH/pch.h)
-target_link_libraries(ArtnaeEditor PUBLIC ArtnaeUI)
+target_link_libraries(ArtnaeEditor PUBLIC ArtnaeRuntime)
 
 
 if (WIN32)

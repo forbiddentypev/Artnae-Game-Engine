@@ -161,6 +161,8 @@ TEST_CASE("Runtime scenes round trip and audio sources shut down")
     AudioSystem audio;
     REQUIRE(audio.Initialize(&error));
     REQUIRE(audio.Update(loaded, resources, &error));
+    audio.SetPaused(true);
+    audio.SetPaused(false);
     source.Pause();
     REQUIRE(audio.Update(loaded, resources, &error));
     source.Stop();

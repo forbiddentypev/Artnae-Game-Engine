@@ -942,3 +942,21 @@ colliders are box, sphere and capsule. Native games build with CMake and use
 the public lifecycle hooks; see `Games/OrbitDemo`. Networking, terrain,
 particles, advanced navigation, animation graphs, RenderGraph, additional
 graphics backends, profiling and a complete scripting language are deferred.
+
+## Editor Play Mode
+
+The Editor uses the shared `SceneRuntime` for simulation and renderer bindings.
+Opening a project loads its startup scene when configured. Scene assets can
+also be opened from the Asset Browser. The editable scene owns its preview
+bindings, which are refreshed without advancing physics or audio.
+
+Play serializes the registered scene components into an in-memory snapshot and
+loads a separate runtime scene. Fixed physics steps, animation and audio run
+on that copy. The Game panel uses the primary scene camera. Pause freezes
+simulation and active audio sources, and Resume continues the same copy.
+Stop releases runtime resources and restores the original scene and selection.
+Saving is available only in Edit mode through Scene → Save Scene.
+
+Native `RuntimeApplication` game hooks run in standalone executables.
+Editor Play Mode currently simulates registered scene components. It does not
+load or execute a native game's executable or C++ hooks inside the Editor.
