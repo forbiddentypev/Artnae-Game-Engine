@@ -18,7 +18,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
+The default build includes SDL3, GLAD, the static `Artnae` library, and the `Sandbox` executable. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
 
 For headless graphics verification on Linux with a usable offscreen OpenGL driver run
 
@@ -27,6 +27,20 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ```
 
 ## Editor Viewport 2.0
+
+The default editor workspace places the Viewport across the centre, Hierarchy
+above Inspector in an even split down the right column, and Console with Asset
+Browser as bottom-centre tabs (Console selected by default). The Asset Tree is
+hidden by default and remains available from the **Panels** menu. Persisted
+layouts from older schema versions are discarded once so the new default
+applies.
+
+The C++ Editor is created on demand when a supported source file is opened
+(for example by double-clicking a `.cpp` or `.h` file in the Asset Browser, or
+by clicking a Console diagnostic); further files reuse the same editor and
+closing it with no open documents releases it. The Game Panel is absent at
+startup and is created/shown when **Build** is invoked, reusing its instance on
+later builds and releasing its render target when closed and on shutdown.
 
 The Viewport tab provides an editor camera, procedural sky and grid, lit ground,
 scene picking and transform gizmos. The Game tab displays the application camera
@@ -77,7 +91,7 @@ Launch the Sandbox directly into an existing project:
 ./build/bin/Sandbox path/to/Project.art
 ```
 
-The `.art` path can also come from an operating-system file association that launches the executable with the project path as its first argument. Artnae only supports this command-line invocation; it does not register OS file associations or install an association handler. With no project argument, the Sandbox opens the Project Hub over the empty scene.
+The `.art` path can also come from an operating-system file association that launches the executable with the project path as its first argument. Artnae only supports this command-line invocation; it does not register OS file associations or install an association handler. With no project argument, the Sandbox opens with only the Project Hub; a failed project open keeps the hub alive with the error and prefilled path, while a successful Create/Open/Import closes and destroys the hub and shows the workspace. Use **Project → Switch Project...** in the workspace to return to the Project Hub.
 
 ## Implemented foundation
 
@@ -95,9 +109,9 @@ The `.art` path can also come from an operating-system file association that lau
 - Versioned asset database (`.artnae/assets.artdb`, format 1) with atomic save, `.bak` recovery copy, `.corrupt` backups, typed load statuses, and corrupt-database recovery warnings.
 - `AssetImporter` for `.artmat` dependency extraction and validation; `AssetRegistry` transactional disk scanning, GUID-preserving rename/move with dependent warnings, ignore rules (`.artnae`, VCS/build directories, hidden entries, `.art`), and legacy read-only `AssetCatalog` scanning.
 - Project system: `.art` project files, `ProjectSettings`, `ProjectFile`, `Project`, and headless `ProjectManager` create/open/import flows with rollback and active-project preservation.
-- Project Hub and Project menu for Create/Open/Import, native SDL3 dialogs with headless text-field fallback, Project Settings displaying real persisted settings and database state, and project/registry warnings surfaced in the Console.
+- Project Hub and Project menu for Create/Open/Import, native SDL3 dialogs with headless text-field fallback, Project Settings displaying real persisted settings and database state, and project/registry warnings surfaced in the Console. The hub is the first-launch interface and is destroyed after a successful project operation; failed or cancelled operations keep it alive.
 - ImGui docking UI infrastructure in the separate `ArtnaeUI` target, with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
-- A separate `ArtnaeEditor` target with modular Viewport, Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, Code Editor, and Project Hub panels. Its centralized Artnae theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox starts with an empty scene.
+- A separate `ArtnaeEditor` target with a default Unreal-inspired docking layout: centre Viewport over bottom-centre Console/Asset Browser tabs, right-column Hierarchy over Inspector, and Asset Tree hidden but toggleable from **Panels**. It includes Viewport, on-demand Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, on-demand Code Editor, and lazy Project Hub panels. Its centralized Artnae theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox starts with an empty scene.
 - Code Editor re-keys open documents after asset rename/move while preserving unsaved edits, and warns about externally rewritten or removed files with an explicit reload action.
 - Scripting build guard: `ScriptEngine::BuildCurrentProject` refuses a project without a root `CMakeLists.txt` instead of walking up to build the Artnae workspace.
 - Perspective and orthographic cameras with transform-based view matrices.
@@ -105,7 +119,7 @@ The `.art` path can also come from an operating-system file association that lau
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.
 - Sandbox starts with an empty scene and displays the editor environment.
 - Renderer-managed persistent mesh, shader, and texture resources. Shaders load from GLSL files, and `.artmat` files describe shader paths, optional texture paths, and tint; materials keep their dependencies alive.
-- Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor integration, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
+- Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor and lazy panel lifecycle integration, default layout placement, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
 - Core logging through spdlog.
 
 The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files currently persist hierarchy and built-in Transform values; arbitrary ECS components and asset references in scenes are not serialized yet. Assets provide identity, metadata, dependency tracking, and persistence; runtime resource loading/caching and GPU asset import are not implemented yet. Project settings and asset metadata are persisted in `.art` and `.artnae/assets.artdb`; the Editor supports creating, opening, importing, and working with projects, including rename/move and open-code-document re-keying.

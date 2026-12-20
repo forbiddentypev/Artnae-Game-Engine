@@ -461,6 +461,11 @@ namespace Artnae::Editor
 
     CodeEditorPanel::CodeEditorPanel() : EditorPanel("C++ Editor") {}
 
+    bool CodeEditorPanel::IsSupportedSourcePath(const std::filesystem::path& path) noexcept
+    {
+        return IsSourceExtension(path);
+    }
+
     bool CodeEditorPanel::OpenSource(std::filesystem::path path, std::string* error)
     {
         if (error)
@@ -754,9 +759,10 @@ namespace Artnae::Editor
         PanelContext& context,
         std::vector<std::string>& closedKeys)
     {
-        if (document.NeedsInitialDock && m_DefaultDockId != 0)
+        if (m_DefaultDockId != 0 && (document.NeedsInitialDock || m_RedockDocuments))
         {
-            ImGui::SetNextWindowDockID(m_DefaultDockId, ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowDockID(m_DefaultDockId,
+                m_RedockDocuments ? ImGuiCond_Always : ImGuiCond_FirstUseEver);
             document.NeedsInitialDock = false;
         }
         if (document.FocusRequested)
@@ -1184,6 +1190,7 @@ namespace Artnae::Editor
         std::vector<std::string> closedKeys;
         for (auto& [key, document] : m_Documents)
             RenderDocumentWindow(key, document, context, closedKeys);
+        m_RedockDocuments = false;
 
         for (const std::string& closedKey : closedKeys)
         {

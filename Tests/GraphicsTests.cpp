@@ -13,6 +13,7 @@
 #include <glad/gl.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -193,7 +194,8 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     REQUIRE(editor.GetAssetRegistry() != nullptr);
     editor.ShowProjectHub(true);
     REQUIRE(editor.IsProjectHubVisible());
-    editor.GetProjectHub().SetCreateName("Graphics Hub Preview");
+    REQUIRE(editor.GetProjectHub() != nullptr);
+    editor.GetProjectHub()->SetCreateName("Graphics Hub Preview");
     {
         std::ofstream assetOut(projectDir / "assets/smoke.txt", std::ios::binary);
         assetOut << "smoke";
@@ -260,7 +262,7 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
         cOut << "#include \"Player.h\"\nvoid Player::Move(float dt) {}\n";
     }
 
-    auto& codeEditor = editor.GetCodeEditorPanel();
+    auto& codeEditor = editor.GetOrCreateCodeEditorPanel();
     REQUIRE_FALSE(codeEditor.OpenSource(codeTestDir / "Missing.cpp"));
     REQUIRE_FALSE(codeEditor.OpenSource(assets / "materials/checker.artmat", &error));
     REQUIRE_FALSE(error.empty());
@@ -1601,4 +1603,141 @@ TEST_CASE("Game panel displays its own target independently of the editor viewpo
     ui.Shutdown();
     renderer.DestroyRenderTarget(game);
     renderer.DestroyRenderTarget(viewport);
+}
+
+TEST_CASE("Editor default dock layout matches the reference workspace arrangement")
+{
+    if (!IsViewportGraphicsTestEnabled())
+        SKIP("No desktop display is available for the editor layout test.");
+
+    Artnae::Window window;
+    std::string error;
+    REQUIRE(window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Editor Layout Test",
+        .Width = 1280,
+        .Height = 720,
+        .Resizable = false,
+        .OpenGL = true
+    }, &error));
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    Artnae::UI::ImGuiLayer ui;
+    REQUIRE(ui.Initialize(window, {}, &error));
+
+    const std::filesystem::path projectDir =
+        std::filesystem::temp_directory_path() / "artnae_layout_project_test";
+    std::error_code cleanupError;
+    std::filesystem::remove_all(projectDir, cleanupError);
+    std::filesystem::create_directories(projectDir, cleanupError);
+
+    {
+        Artnae::Editor::Editor editor;
+        REQUIRE(editor.CreateProject(projectDir, "Layout Test", &error));
+        // The workspace is rendered directly when no Project Hub is open.
+        REQUIRE(editor.GetProjectHub() == nullptr);
+        REQUIRE(editor.GetCodeEditorPanel() == nullptr);
+        REQUIRE_FALSE(editor.HasGamePanel());
+        REQUIRE_FALSE(editor.IsPanelVisible("Asset Tree"));
+        REQUIRE(editor.IsPanelVisible("Asset Browser"));
+        REQUIRE_FALSE(editor.IsPanelVisible("C++ Editor"));
+
+        auto renderFrame = [&]() {
+            REQUIRE(renderer.BeginFrame({0.02f, 0.03f, 0.05f, 1.0f}));
+            REQUIRE(ui.BeginFrame());
+            editor.PrepareFrame(ui);
+            editor.Render(ui);
+            REQUIRE(ui.EndFrame());
+            REQUIRE(renderer.EndFrame());
+        };
+        renderFrame();
+        renderFrame();
+        renderFrame();
+
+        ImGuiWindow* hierarchy = ImGui::FindWindowByName("Hierarchy");
+        ImGuiWindow* inspector = ImGui::FindWindowByName("Inspector");
+        ImGuiWindow* viewport = ImGui::FindWindowByName("Viewport");
+        ImGuiWindow* console = ImGui::FindWindowByName("Console");
+        ImGuiWindow* browser = ImGui::FindWindowByName("Asset Browser");
+        REQUIRE(hierarchy != nullptr);
+        REQUIRE(inspector != nullptr);
+        REQUIRE(viewport != nullptr);
+        REQUIRE(console != nullptr);
+        REQUIRE(browser != nullptr);
+        REQUIRE(hierarchy->DockNode != nullptr);
+        REQUIRE(inspector->DockNode != nullptr);
+        REQUIRE(viewport->DockNode != nullptr);
+        REQUIRE(console->DockNode != nullptr);
+        REQUIRE(browser->DockNode != nullptr);
+        REQUIRE(console->DockNode == browser->DockNode);
+        REQUIRE(ImGui::FindWindowByName("Asset Tree") == nullptr);
+        REQUIRE(ImGui::FindWindowByName("C++ Editor") == nullptr);
+        REQUIRE(ImGui::FindWindowByName("Game") == nullptr);
+
+        const ImGuiViewport* mainViewport = ImGui::GetMainViewport();
+        const ImVec2 workspacePos = mainViewport->Pos;
+        const ImVec2 workspaceSize = mainViewport->Size;
+        const ImVec2 hierarchyPos = hierarchy->DockNode->Pos;
+        const ImVec2 hierarchySize = hierarchy->DockNode->Size;
+        const ImVec2 inspectorPos = inspector->DockNode->Pos;
+        const ImVec2 inspectorSize = inspector->DockNode->Size;
+        const ImVec2 viewportPos = viewport->DockNode->Pos;
+        const ImVec2 viewportSize = viewport->DockNode->Size;
+        const ImVec2 consolePos = console->DockNode->Pos;
+        const ImVec2 consoleSize = console->DockNode->Size;
+
+        // The Viewport occupies the large centre region; there is no left column.
+        REQUIRE(viewportPos.x <= workspacePos.x + 12.0f);
+        REQUIRE(viewportSize.x > workspaceSize.x * 0.6f);
+        REQUIRE(viewportSize.y > workspaceSize.y * 0.5f);
+        // Hierarchy and Inspector share an approximately even right column.
+        REQUIRE(hierarchyPos.x > viewportPos.x + viewportSize.x - 4.0f);
+        REQUIRE(std::abs(hierarchyPos.x - inspectorPos.x) < 4.0f);
+        REQUIRE(std::abs(hierarchySize.x - inspectorSize.x) < 4.0f);
+        REQUIRE(hierarchyPos.y + hierarchySize.y <= inspectorPos.y + 4.0f);
+        REQUIRE(inspectorPos.y + inspectorSize.y <= workspacePos.y + workspaceSize.y + 4.0f);
+        REQUIRE(std::abs(hierarchySize.y - inspectorSize.y) < workspaceSize.y * 0.03f);
+        // Console and Asset Browser share the bottom-centre dock; Console is selected.
+        REQUIRE(consolePos.y >= viewportPos.y + viewportSize.y - 4.0f);
+        REQUIRE(std::abs(consolePos.x - viewportPos.x) < 4.0f);
+        REQUIRE(std::abs(consoleSize.x - viewportSize.x) < 4.0f);
+        REQUIRE(console->DockNode->TabBar != nullptr);
+        REQUIRE(console->DockNode->TabBar->SelectedTabId == console->TabId);
+
+        // Build creates the Game Panel docked beside the Viewport; it was absent before.
+        editor.TriggerProjectBuild();
+        REQUIRE(editor.HasGamePanel());
+        REQUIRE(editor.IsPanelVisible("Game"));
+        renderFrame();
+        renderFrame();
+        ImGuiWindow* game = ImGui::FindWindowByName("Game");
+        REQUIRE(game != nullptr);
+        REQUIRE(game->DockNode != nullptr);
+        REQUIRE(game->DockNode == viewport->DockNode);
+
+        // While the Project Hub is visible only the hub renders; success destroys it and restores the workspace.
+        const std::filesystem::path switchDir = projectDir / "switch_project";
+        std::filesystem::create_directories(switchDir, cleanupError);
+        editor.ShowProjectHub(true);
+        REQUIRE(editor.IsProjectHubVisible());
+        renderFrame();
+        REQUIRE(editor.GetViewportRenderSize() == std::pair<int, int>{0, 0});
+        REQUIRE(ImGui::FindWindowByName("Project Hub") != nullptr);
+        REQUIRE(ImGui::FindWindowByName("Project Hub")->Active);
+        Artnae::Editor::ProjectHub* hub = editor.GetProjectHub();
+        REQUIRE(hub != nullptr);
+        hub->ShowCreateTab();
+        hub->SetCreateName("Switch Project");
+        hub->SetCreateLocation(switchDir);
+        REQUIRE(hub->SubmitCreate(editor, &error));
+        REQUIRE(error.empty());
+        editor.PollProjectHubLifecycle();
+        REQUIRE(editor.GetProjectHub() == nullptr);
+        renderFrame();
+        REQUIRE(editor.GetViewportRenderSize().first > 0);
+        REQUIRE(editor.GetViewportRenderSize().second > 0);
+    }
+
+    ui.Shutdown();
+    renderer.Destroy();
+    std::filesystem::remove_all(projectDir, cleanupError);
 }

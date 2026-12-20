@@ -38,6 +38,7 @@ namespace Artnae::Editor
     public:
         CodeEditorPanel();
 
+        [[nodiscard]] static bool IsSupportedSourcePath(const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool OpenSource(std::filesystem::path path, std::string* error = nullptr);
         [[nodiscard]] bool OpenAtLocation(
             std::filesystem::path path,
@@ -65,6 +66,8 @@ namespace Artnae::Editor
         [[nodiscard]] std::size_t GetOpenDocumentCount() const noexcept { return m_Documents.size(); }
 
         void SetDefaultDockId(unsigned int dockId) noexcept { m_DefaultDockId = dockId; }
+        // Forces open document windows back into the current default dock on the next render.
+        void QueueDocumentRedock() noexcept { m_RedockDocuments = true; }
         void Render(PanelContext& context) override;
 
     private:
@@ -78,5 +81,6 @@ namespace Artnae::Editor
         std::string m_ActiveKey;
         std::filesystem::path m_ActiveDocumentPath;
         unsigned int m_DefaultDockId = 0;
+        bool m_RedockDocuments = false;
     };
 }

@@ -79,7 +79,7 @@ namespace
                         ARTNAE_CORE_ERROR("Failed to open project '{}': {}",
                             m_StartupProjectFile.string(), projectError);
                         m_Editor.AddConsoleMessage("Failed to open project: " + projectError);
-                        m_Editor.GetProjectHub().SetOpenProjectPath(m_StartupProjectFile);
+                        m_Editor.GetOrCreateProjectHub().SetOpenProjectPath(m_StartupProjectFile);
                         m_Editor.ShowProjectHub(true);
                     }
                     else
@@ -146,7 +146,15 @@ namespace
         {
             image = {};
             if (dimensions.first <= 0 || dimensions.second <= 0)
+            {
+                // Release the GPU target when its panel is closed or not yet created.
+                if (target)
+                {
+                    m_Renderer.DestroyRenderTarget(target);
+                    target = {};
+                }
                 return true;
+            }
 
             std::string error;
             if (!target)

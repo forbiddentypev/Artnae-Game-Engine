@@ -559,3 +559,68 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Native SDL3 file/folder dialogs require a real windowed video driver; offscreen/dummy/headless modes fall back to text fields.
 - No recent-project list, project templates, simultaneous multi-project editing, or OS file-association installer/registry changes are provided. `.art` CLI launching requires the path as the Sandbox's first argument or an existing user-configured association.
 - Runtime resource loading/caching, asset references in scenes, arbitrary ECS component serialization, RenderGraph/render hardware abstraction, Audio, Physics, Animation, and broader scripting bindings remain future work.
+
+## Editor Layout and Workspace Lifecycle Redesign (2026-12-20)
+
+### Summary
+
+- Redesigned the default Artnae Editor dock layout to match the Unreal-inspired reference while retaining the existing warm charcoal/copper-orange/ivory theme:
+  - Centre: Viewport occupying the majority of the workspace, with the Game Panel docking as a tab beside it once created.
+  - Right column: Hierarchy over Inspector in an even vertical split.
+  - Bottom centre: Console and Asset Browser tabs, with Console selected by default; Asset Browser remains part of the default workspace with its existing functionality.
+  - Removed the left column and kept Asset Tree hidden by default while leaving it registered and toggleable from the Panels menu.
+  - Added a layout-schema `.version` marker beside `EditorLayout.ini` so persisted layouts from the previous schema are discarded once and the new default layout is built.
+- Made the C++ Editor on demand:
+  - `Editor` now owns `CodeEditorPanel` through `std::unique_ptr`; `GetCodeEditorPanel()` returns null until needed.
+  - Added `Editor::GetOrCreateCodeEditorPanel`, `OpenSourceFile`, `OpenSourceAtLocation`, and `PollEditorPanelLifecycle`.
+  - `PanelContext` now carries `Editor* Owner` instead of a raw code-editor pointer; Asset Browser double-click opens supported `.cpp`/`.h` (and existing supported source extensions) on demand and Console diagnostic jumps open at the requested location.
+  - One editor instance is reused across files and destroyed once closed with no open documents; open document windows are re-docked after Reset Layout. Syntax highlighting, line numbers, editing, save/reload, external-change warnings, and rename/move re-keying remain intact.
+- Made the Game Panel lifecycle lazy:
+  - `Editor` owns `GamePanel` through `std::unique_ptr`; no instance exists at startup or before Build.
+  - `TriggerProjectBuild` creates and shows the Game Panel once (reusing it on repeated builds) and the panel docks beside the Viewport.
+  - Sandbox releases the Game render target when the reported panel size becomes zero (panel closed/hidden), alongside existing shutdown cleanup.
+- Made the Project Hub the first interface with lazy lifetime:
+  - `Editor` owns `ProjectHub` through `std::unique_ptr`; `GetProjectHub()` is nullable and `ShowProjectHub(true)` / `GetOrCreateProjectHub` create it on demand.
+  - While the hub is visible, only the Project Hub renders: workspace dock layout and panel measuring are skipped and render target sizes are zero, so no render targets are created behind it.
+  - Successful Create/Open/Import mark the hub for deferred destruction after rendering (`PollProjectHubLifecycle`), avoiding destroying it inside its own callback; failed or cancelled operations keep the hub alive with inline state.
+  - Project menu replaces the old Project Hub visibility toggle with **Switch Project...**, which recreates/shows the hub; New Project/Open Project/Import Folder open their respective hub tabs.
+  - Sandbox startup unchanged in workflow: valid `.art` CLI argument opens directly, no argument shows only the Project Hub, failed open prefills the hub and keeps it alive.
+- Added tests:
+  - Default visibility of every panel, Asset Tree/Browser toggles, and unknown-panel handling.
+  - C++ Editor lazy creation, reuse across files, release after closing with no documents, diagnostic goto, and Panels-menu creation/release.
+  - Game Panel absent before Build, creation on Build, reuse across repeated Build calls, visibility toggles, and scope release.
+  - Project Hub creation, deferred destruction after successful Create/Open/Import, failed operations retaining the hub, hiding retaining the instance, and recreation after destruction.
+  - Layout schema migration discarding stale layout files once while preserving later user layouts.
+  - Offscreen graphics layout test asserting Viewport centre position, right-side Hierarchy/Inspector split, bottom-centre Console/Asset Browser tabs with Console selected, absence of Asset Tree/C++ Editor/Game at startup, Game docking beside Viewport after Build, hub-only rendering with zero viewport size, and workspace restoration after successful hub submission.
+- Updated `README.md` and `Docs/Architecture/Architecture.md` for the new default layout, versioned layout migration, on-demand panel ownership/lifecycles, and Project Hub first-launch flow.
+
+### Files modified
+
+- `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`
+- `Engine/Artnae/Editor/EditorPanel.h`
+- `Engine/Artnae/Editor/CodeEditorPanel.h`, `CodeEditorPanel.cpp`
+- `Engine/Artnae/Editor/AssetsBrowserPanel.cpp`
+- `Engine/Artnae/Editor/ConsolePanel.cpp`
+- `Sandbox/src/SandboxApplication.cpp`
+- `Tests/EditorTests.cpp`, `Tests/GraphicsTests.cpp`
+- `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`
+- Planning document kept locally at `Agents/Stages.md` (the `Agents/` folder is git-ignored).
+
+### Verification
+
+```sh
+cmake --build build --clean-first -j
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+- Clean rebuild succeeded with no compiler warnings.
+- Full CTest passed 3/3 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`).
+- `ArtnaeEditorTests`: 36 test cases / 702 assertions passed.
+- `ArtnaeGraphicsTests`: 13 test cases / 854 assertions passed under offscreen OpenGL.
+- New graphics layout test verifies the reference arrangement, default tab selection, lazy panel absence, Game docking, and Hub/workspace transition.
+
+### Known limitations
+
+- The layout version migration deliberately discards customized layouts written before this schema change once; later user layouts are preserved.
+- The C++ Editor placeholder window remains until closed by the user when no documents are open; closing it releases the panel instance.
+- Build is still required to create the Game Panel, so the Game tab is not available before the first Build invocation.

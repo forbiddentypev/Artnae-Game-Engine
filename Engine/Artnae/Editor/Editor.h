@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <future>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,11 +50,15 @@ namespace Artnae::Editor
             std::string_view projectName = {},
             std::string* error = nullptr);
         void CloseProject();
+        // Creates the Project Hub on demand when visible; hiding keeps the instance alive.
         void ShowProjectHub(bool visible = true) noexcept;
         [[nodiscard]] bool IsProjectHubVisible() const noexcept;
         void SetNativeWindowHandle(void* handle) noexcept;
-        [[nodiscard]] ProjectHub& GetProjectHub() noexcept { return m_ProjectHub; }
-        [[nodiscard]] const ProjectHub& GetProjectHub() const noexcept { return m_ProjectHub; }
+        [[nodiscard]] ProjectHub* GetProjectHub() noexcept { return m_ProjectHub.get(); }
+        [[nodiscard]] const ProjectHub* GetProjectHub() const noexcept { return m_ProjectHub.get(); }
+        [[nodiscard]] ProjectHub& GetOrCreateProjectHub();
+        // Destroys the Project Hub once a Create/Open/Import operation has completed successfully.
+        void PollProjectHubLifecycle() noexcept;
         [[nodiscard]] bool HasActiveProject() const noexcept;
         [[nodiscard]] bool IsTransientProjectRoot() const noexcept;
         [[nodiscard]] Project* GetActiveProject() noexcept;
@@ -92,7 +97,27 @@ namespace Artnae::Editor
         {
             return m_ConsoleMessages;
         }
-        [[nodiscard]] CodeEditorPanel& GetCodeEditorPanel() noexcept { return m_CodeEditorPanel; }
+        // C++ Editor is created on demand; GetCodeEditorPanel returns null until then.
+        [[nodiscard]] CodeEditorPanel& GetOrCreateCodeEditorPanel();
+        [[nodiscard]] CodeEditorPanel* GetCodeEditorPanel() noexcept { return m_CodeEditorPanel.get(); }
+        [[nodiscard]] const CodeEditorPanel* GetCodeEditorPanel() const noexcept
+        {
+            return m_CodeEditorPanel.get();
+        }
+        [[nodiscard]] bool OpenSourceFile(
+            const std::filesystem::path& path,
+            std::string* error = nullptr);
+        [[nodiscard]] bool OpenSourceAtLocation(
+            const std::filesystem::path& path,
+            int line,
+            int column = 1,
+            std::string* error = nullptr);
+        // Destroys the C++ Editor instance once it is closed with no open documents.
+        void PollEditorPanelLifecycle() noexcept;
+        // Game Panel is created only when a project build is invoked.
+        [[nodiscard]] GamePanel* GetGamePanel() noexcept { return m_GamePanel.get(); }
+        [[nodiscard]] const GamePanel* GetGamePanel() const noexcept { return m_GamePanel.get(); }
+        [[nodiscard]] bool HasGamePanel() const noexcept { return m_GamePanel != nullptr; }
         [[nodiscard]] const std::vector<Scripting::BuildDiagnostic>& GetBuildDiagnostics() const noexcept
         {
             return m_BuildDiagnostics;
@@ -100,6 +125,7 @@ namespace Artnae::Editor
         [[nodiscard]] bool IsBuildInProgress() const noexcept { return m_BuildInProgress; }
         void TriggerProjectBuild();
         [[nodiscard]] bool SetPanelVisible(std::string_view panelName, bool visible) noexcept;
+        [[nodiscard]] bool IsPanelVisible(std::string_view panelName) const noexcept;
         void ResetLayout() noexcept;
         [[nodiscard]] std::pair<int, int> GetViewportRenderSize() const noexcept;
         [[nodiscard]] std::pair<int, int> GetGameRenderSize() const noexcept;
@@ -132,6 +158,9 @@ namespace Artnae::Editor
         void RenderDockspace();
         void PollBuildCompletion();
         void BuildDockLayout(bool reset);
+        [[nodiscard]] EditorPanel* FindPanel(std::string_view panelName) noexcept;
+        [[nodiscard]] const EditorPanel* FindPanel(std::string_view panelName) const noexcept;
+        void MarkProjectHubCloseRequested() noexcept;
         [[nodiscard]] std::pair<int, int> ToPixelSize(PanelSize size) const noexcept;
         void LogProjectWarnings(const Project& project);
 
@@ -141,14 +170,16 @@ namespace Artnae::Editor
         std::string m_LayoutFileUtf8;
         ProjectManager m_ProjectManager;
         AssetRegistry m_TransientRegistry;
-        ProjectHub m_ProjectHub;
+        std::unique_ptr<ProjectHub> m_ProjectHub;
+        bool m_ProjectHubCloseRequested = false;
+        void* m_NativeWindowHandle = nullptr;
         std::vector<std::string> m_ConsoleMessages;
         std::vector<Scripting::BuildDiagnostic> m_BuildDiagnostics;
         std::future<Scripting::BuildResult> m_ActiveBuild;
         bool m_BuildInProgress = false;
 
         ViewportPanel m_ViewportPanel;
-        GamePanel m_GamePanel;
+        std::unique_ptr<GamePanel> m_GamePanel;
         ViewportController m_ViewportController;
         ViewportRenderer m_ViewportRenderer;
         Renderer* m_ActiveRenderer = nullptr;
@@ -158,8 +189,9 @@ namespace Artnae::Editor
         AssetsBrowserPanel m_AssetsBrowserPanel;
         ConsolePanel m_ConsolePanel;
         ProjectSettingsPanel m_ProjectSettingsPanel;
-        CodeEditorPanel m_CodeEditorPanel;
-        std::array<EditorPanel*, 9> m_Panels;
+        std::unique_ptr<CodeEditorPanel> m_CodeEditorPanel;
+        unsigned int m_CodeEditorDockId = 0;
+        std::array<EditorPanel*, 7> m_Panels;
         PanelSize m_ViewportContentSize;
         PanelSize m_GameContentSize;
         float m_FramebufferScaleX = 1.0f;

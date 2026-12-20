@@ -12,6 +12,7 @@
 
 namespace Artnae::Editor
 {
+    class Editor;
     class CodeEditorPanel;
     class ViewportController;
 
@@ -23,6 +24,8 @@ namespace Artnae::Editor
 
     struct PanelContext
     {
+        // Owner resolves on-demand panels (C++ Editor) through Editor APIs.
+        Editor* Owner = nullptr;
         Scene* ActiveScene = nullptr;
         Project* ActiveProject = nullptr;
         AssetRegistry* Assets = nullptr;

@@ -4,9 +4,11 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <system_error>
 #include <sstream>
 #include <utility>
@@ -16,28 +18,50 @@ namespace Artnae::Editor
     namespace
     {
         constexpr const char* DockspaceName = "ArtnaeEditorDockspace";
+        // Increment when the default dock layout changes so persisted layouts migrate once.
+        constexpr const char* LayoutSchemaVersion = "2";
+        constexpr const char* LayoutVersionSuffix = ".version";
+
+        constexpr std::array<const char*, 9> PanelNames = {
+            "Viewport",
+            "Game",
+            "Hierarchy",
+            "Asset Tree",
+            "Inspector",
+            "Asset Browser",
+            "Console",
+            "Project Settings",
+            "C++ Editor"
+        };
 
         std::filesystem::path EnvironmentPath(const char* variable)
         {
             const char* value = std::getenv(variable);
             return value && *value ? std::filesystem::path{value} : std::filesystem::path{};
         }
+
+        std::filesystem::path LayoutVersionPath(const std::filesystem::path& layoutFile)
+        {
+            std::filesystem::path versionFile = layoutFile;
+            versionFile += LayoutVersionSuffix;
+            return versionFile;
+        }
     }
 
     Editor::Editor()
         : m_Panels{
             &m_ViewportPanel,
-            &m_GamePanel,
             &m_SceneHierarchyPanel,
             &m_AssetTreePanel,
             &m_InspectorPanel,
             &m_AssetsBrowserPanel,
             &m_ConsolePanel,
-            &m_ProjectSettingsPanel,
-            &m_CodeEditorPanel
+            &m_ProjectSettingsPanel
         }
     {
         m_ProjectSettingsPanel.SetOpen(false);
+        // The Asset Tree is opt-in from the Panels menu; the Asset Browser stays in the default workspace.
+        m_AssetTreePanel.SetOpen(false);
     }
 
     void Editor::SetActiveScene(Scene* scene) noexcept
@@ -112,6 +136,7 @@ namespace Artnae::Editor
         AddConsoleMessage("Created project: " + project->GetSettings().Name + " (" +
             project->GetProjectFilePath().string() + ")");
         LogProjectWarnings(*project);
+        MarkProjectHubCloseRequested();
         return true;
     }
 
@@ -131,6 +156,7 @@ namespace Artnae::Editor
         AddConsoleMessage("Opened project: " + project->GetSettings().Name + " (" +
             project->GetProjectFilePath().string() + ")");
         LogProjectWarnings(*project);
+        MarkProjectHubCloseRequested();
         return true;
     }
 
@@ -153,6 +179,7 @@ namespace Artnae::Editor
         AddConsoleMessage("Imported project folder: " + project->GetRoot().string() + " as " +
             project->GetSettings().Name);
         LogProjectWarnings(*project);
+        MarkProjectHubCloseRequested();
         return true;
     }
 
@@ -167,17 +194,49 @@ namespace Artnae::Editor
 
     void Editor::ShowProjectHub(bool visible) noexcept
     {
-        m_ProjectHub.SetVisible(visible);
+        if (visible)
+        {
+            GetOrCreateProjectHub().SetVisible(true);
+            return;
+        }
+        if (m_ProjectHub)
+            m_ProjectHub->SetVisible(false);
     }
 
     bool Editor::IsProjectHubVisible() const noexcept
     {
-        return m_ProjectHub.IsVisible();
+        return m_ProjectHub && m_ProjectHub->IsVisible();
     }
 
     void Editor::SetNativeWindowHandle(void* handle) noexcept
     {
-        m_ProjectHub.SetNativeWindowHandle(handle);
+        m_NativeWindowHandle = handle;
+        if (m_ProjectHub)
+            m_ProjectHub->SetNativeWindowHandle(handle);
+    }
+
+    ProjectHub& Editor::GetOrCreateProjectHub()
+    {
+        if (!m_ProjectHub)
+        {
+            m_ProjectHub = std::make_unique<ProjectHub>();
+            m_ProjectHub->SetNativeWindowHandle(m_NativeWindowHandle);
+        }
+        return *m_ProjectHub;
+    }
+
+    void Editor::MarkProjectHubCloseRequested() noexcept
+    {
+        if (m_ProjectHub)
+            m_ProjectHubCloseRequested = true;
+    }
+
+    void Editor::PollProjectHubLifecycle() noexcept
+    {
+        if (!m_ProjectHubCloseRequested)
+            return;
+        m_ProjectHubCloseRequested = false;
+        m_ProjectHub.reset();
     }
 
     bool Editor::HasActiveProject() const noexcept
@@ -266,6 +325,38 @@ namespace Artnae::Editor
                 *error = "Could not create the editor configuration directory: " + filesystemError.message();
             return false;
         }
+
+        const std::filesystem::path versionPath = LayoutVersionPath(path);
+        std::string layoutVersion;
+        {
+            std::ifstream versionInput(versionPath, std::ios::binary);
+            if (versionInput)
+                std::getline(versionInput, layoutVersion);
+        }
+        if (layoutVersion != LayoutSchemaVersion)
+        {
+            // Persisted layouts from an older schema would otherwise keep the old default docking.
+            std::error_code removeError;
+            if (std::filesystem::exists(path, removeError) && !removeError)
+            {
+                std::filesystem::remove(path, removeError);
+                if (removeError)
+                {
+                    if (error)
+                        *error = "Could not migrate the editor layout file: " + removeError.message();
+                    return false;
+                }
+            }
+            std::ofstream versionOutput(versionPath, std::ios::binary | std::ios::trunc);
+            versionOutput << LayoutSchemaVersion << '\n';
+            if (!versionOutput)
+            {
+                if (error)
+                    *error = "Could not write the editor layout version: " + versionPath.string();
+                return false;
+            }
+        }
+
         m_LayoutFile = path;
         m_LayoutFileUtf8 = m_LayoutFile.string();
         if (ImGui::GetCurrentContext())
@@ -307,6 +398,9 @@ namespace Artnae::Editor
             return;
 
         m_BuildDiagnostics.clear();
+        if (!m_GamePanel)
+            m_GamePanel = std::make_unique<GamePanel>();
+        m_GamePanel->SetOpen(true);
         AddConsoleMessage("Starting project build...");
         Scripting::ScriptEngine engine(root);
         m_ActiveBuild = engine.BuildCurrentProjectAsync();
@@ -339,7 +433,9 @@ namespace Artnae::Editor
         if (!ui.IsFrameActive())
             return;
         PollBuildCompletion();
-        m_ProjectHub.PollNativeDialog();
+        PollProjectHubLifecycle();
+        if (m_ProjectHub)
+            m_ProjectHub->PollNativeDialog();
         ApplyArtnaeTheme();
         if (m_ActiveScene && m_Selection && !m_ActiveScene->GetRegistry().IsAlive(m_Selection))
         {
@@ -352,9 +448,16 @@ namespace Artnae::Editor
         const ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
         m_FramebufferScaleX = framebufferScale.x > 0.0f ? framebufferScale.x : 1.0f;
         m_FramebufferScaleY = framebufferScale.y > 0.0f ? framebufferScale.y : 1.0f;
+        // The Project Hub is the first interface; the workspace is only laid out behind it.
+        if (IsProjectHubVisible())
+        {
+            m_ViewportContentSize = {};
+            m_GameContentSize = {};
+            return;
+        }
         RenderDockspace();
         m_ViewportContentSize = m_ViewportPanel.MeasureContent();
-        m_GameContentSize = m_GamePanel.MeasureContent();
+        m_GameContentSize = m_GamePanel ? m_GamePanel->MeasureContent() : PanelSize{};
     }
 
     void Editor::Render(
@@ -365,29 +468,42 @@ namespace Artnae::Editor
     {
         if (!ui.IsFrameActive())
             return;
+        if (m_ProjectHub && m_ProjectHub->IsVisible())
+        {
+            // Hub-first interface: render only the hub; a successful project op destroys it.
+            m_ProjectHub->Render(*this);
+            PollProjectHubLifecycle();
+            return;
+        }
         PanelContext context{
+            .Owner = this,
             .ActiveScene = m_ActiveScene,
             .ActiveProject = GetActiveProject(),
             .Assets = GetAssetRegistry(),
             .Selection = &m_Selection,
             .ConsoleMessages = &m_ConsoleMessages,
             .BuildDiagnostics = &m_BuildDiagnostics,
-            .CodeEditor = &m_CodeEditorPanel,
             .ViewportImage = viewportImage,
             .GameImage = gameImage,
             .Viewport = &m_ViewportController,
             .ActiveRenderer = m_ActiveRenderer,
             .DeltaSeconds = deltaSeconds
         };
-        m_GamePanel.Render(context);
         m_ViewportPanel.Render(context);
+        if (m_GamePanel)
+            m_GamePanel->Render(context);
         for (EditorPanel* panel : m_Panels)
         {
-            if (panel == &m_GamePanel || panel == &m_ViewportPanel || !panel->IsOpen())
+            if (panel == &m_ViewportPanel || !panel->IsOpen())
                 continue;
             panel->Render(context);
         }
-        m_ProjectHub.Render(*this);
+        if (m_CodeEditorPanel)
+            m_CodeEditorPanel->Render(context);
+        PollEditorPanelLifecycle();
+        if (m_ProjectHub)
+            m_ProjectHub->Render(*this);
+        PollProjectHubLifecycle();
     }
 
     bool Editor::InitializeViewportRenderer(Renderer& renderer, std::string* error)
@@ -445,6 +561,98 @@ namespace Artnae::Editor
         return true;
     }
 
+    CodeEditorPanel& Editor::GetOrCreateCodeEditorPanel()
+    {
+        if (!m_CodeEditorPanel)
+        {
+            m_CodeEditorPanel = std::make_unique<CodeEditorPanel>();
+            m_CodeEditorPanel->SetDefaultDockId(m_CodeEditorDockId);
+            m_CodeEditorPanel->SetOpen(true);
+        }
+        return *m_CodeEditorPanel;
+    }
+
+    bool Editor::OpenSourceFile(const std::filesystem::path& path, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (!CodeEditorPanel::IsSupportedSourcePath(path))
+        {
+            if (error)
+                *error = "Only C/C++ source files can be opened in the code editor.";
+            return false;
+        }
+        const bool created = !m_CodeEditorPanel;
+        if (!GetOrCreateCodeEditorPanel().OpenSource(path, error))
+        {
+            if (created)
+                m_CodeEditorPanel.reset();
+            return false;
+        }
+        return true;
+    }
+
+    bool Editor::OpenSourceAtLocation(
+        const std::filesystem::path& path,
+        int line,
+        int column,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (!CodeEditorPanel::IsSupportedSourcePath(path))
+        {
+            if (error)
+                *error = "Only C/C++ source files can be opened in the code editor.";
+            return false;
+        }
+        const bool created = !m_CodeEditorPanel;
+        if (!GetOrCreateCodeEditorPanel().OpenAtLocation(path, line, column, error))
+        {
+            if (created)
+                m_CodeEditorPanel.reset();
+            return false;
+        }
+        return true;
+    }
+
+    void Editor::PollEditorPanelLifecycle() noexcept
+    {
+        if (m_CodeEditorPanel && !m_CodeEditorPanel->IsOpen() &&
+            m_CodeEditorPanel->GetOpenDocumentCount() == 0)
+        {
+            m_CodeEditorPanel.reset();
+        }
+    }
+
+    EditorPanel* Editor::FindPanel(std::string_view panelName) noexcept
+    {
+        if (m_GamePanel && panelName == m_GamePanel->GetName())
+            return m_GamePanel.get();
+        if (m_CodeEditorPanel && panelName == m_CodeEditorPanel->GetName())
+            return m_CodeEditorPanel.get();
+        for (EditorPanel* panel : m_Panels)
+        {
+            if (panelName == panel->GetName())
+                return panel;
+        }
+        return nullptr;
+    }
+
+    const EditorPanel* Editor::FindPanel(std::string_view panelName) const noexcept
+    {
+        if (m_GamePanel && panelName == m_GamePanel->GetName())
+            return m_GamePanel.get();
+        if (m_CodeEditorPanel && panelName == m_CodeEditorPanel->GetName())
+            return m_CodeEditorPanel.get();
+        for (const EditorPanel* panel : m_Panels)
+        {
+            if (panelName == panel->GetName())
+                return panel;
+        }
+        return nullptr;
+    }
+
     bool Editor::SetPanelVisible(std::string_view panelName, bool visible) noexcept
     {
         for (EditorPanel* panel : m_Panels)
@@ -455,7 +663,35 @@ namespace Artnae::Editor
                 return true;
             }
         }
+        if (panelName == "Game")
+        {
+            // Build is the only path that creates the Game Panel.
+            if (!m_GamePanel)
+                return !visible;
+            m_GamePanel->SetOpen(visible);
+            return true;
+        }
+        if (panelName == "C++ Editor")
+        {
+            if (!m_CodeEditorPanel)
+            {
+                if (!visible)
+                    return true;
+                (void)GetOrCreateCodeEditorPanel();
+                return true;
+            }
+            m_CodeEditorPanel->SetOpen(visible);
+            if (!visible)
+                PollEditorPanelLifecycle();
+            return true;
+        }
         return false;
+    }
+
+    bool Editor::IsPanelVisible(std::string_view panelName) const noexcept
+    {
+        const EditorPanel* panel = FindPanel(panelName);
+        return panel && panel->IsOpen();
     }
 
     void Editor::ResetLayout() noexcept
@@ -475,28 +711,37 @@ namespace Artnae::Editor
         ImGui::DockBuilderSetNodePos(dockspaceId, viewport->Pos);
         ImGui::DockBuilderSetNodeSize(dockspaceId, viewport->Size);
 
-        ImGuiID left = 0;
-        ImGuiID centerRight = 0;
-        ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Left, 0.14f, &left, &centerRight);
+        // Right column: Hierarchy (top) over Inspector (bottom) at an even split.
         ImGuiID right = 0;
         ImGuiID center = 0;
-        ImGui::DockBuilderSplitNode(centerRight, ImGuiDir_Right, 0.17f, &right, &center);
-        ImGuiID leftBottom = 0;
-        ImGuiID leftTop = 0;
-        ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.50f, &leftBottom, &leftTop);
+        ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Right, 0.18f, &right, &center);
+        ImGuiID rightBottom = 0;
+        ImGuiID rightTop = 0;
+        ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.50f, &rightBottom, &rightTop);
+        // Centre: Viewport occupies the top; Asset Browser and Console share the bottom tabs.
         ImGuiID centerBottom = 0;
         ImGuiID centerTop = 0;
-        ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.35f, &centerBottom, &centerTop);
+        ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, &centerBottom, &centerTop);
 
-        ImGui::DockBuilderDockWindow("Hierarchy", leftTop);
-        ImGui::DockBuilderDockWindow("Asset Tree", leftBottom);
-        ImGui::DockBuilderDockWindow("Inspector", right);
-        ImGui::DockBuilderDockWindow("Game", centerTop);
+        ImGui::DockBuilderDockWindow("Hierarchy", rightTop);
+        ImGui::DockBuilderDockWindow("Inspector", rightBottom);
         ImGui::DockBuilderDockWindow("Viewport", centerTop);
+        ImGui::DockBuilderDockWindow("Game", centerTop);
         ImGui::DockBuilderDockWindow("Console", centerBottom);
         ImGui::DockBuilderDockWindow("Asset Browser", centerBottom);
         ImGui::DockBuilderDockWindow("C++ Editor", centerBottom);
-        m_CodeEditorPanel.SetDefaultDockId(centerBottom);
+        // Keep Console as the selected default tab, with Asset Browser available beside it.
+        if (ImGuiWindowSettings* consoleSettings = ImGui::FindWindowSettingsByID(ImHashStr("Console")))
+            consoleSettings->DockOrder = 1;
+        if (ImGuiWindowSettings* browserSettings = ImGui::FindWindowSettingsByID(ImHashStr("Asset Browser")))
+            browserSettings->DockOrder = 0;
+        m_CodeEditorDockId = static_cast<unsigned int>(centerBottom);
+        if (m_CodeEditorPanel)
+        {
+            m_CodeEditorPanel->SetDefaultDockId(m_CodeEditorDockId);
+            if (reset)
+                m_CodeEditorPanel->QueueDocumentRedock();
+        }
         ImGui::DockBuilderFinish(dockspaceId);
     }
 
@@ -521,23 +766,25 @@ namespace Artnae::Editor
             {
                 if (ImGui::MenuItem("New Project..."))
                 {
-                    m_ProjectHub.ShowCreateTab();
-                    m_ProjectHub.SetVisible(true);
+                    ProjectHub& hub = GetOrCreateProjectHub();
+                    hub.ShowCreateTab();
+                    hub.SetVisible(true);
                 }
                 if (ImGui::MenuItem("Open Project..."))
                 {
-                    m_ProjectHub.ShowOpenTab();
-                    m_ProjectHub.SetVisible(true);
+                    ProjectHub& hub = GetOrCreateProjectHub();
+                    hub.ShowOpenTab();
+                    hub.SetVisible(true);
                 }
                 if (ImGui::MenuItem("Import Folder..."))
                 {
-                    m_ProjectHub.ShowImportTab();
-                    m_ProjectHub.SetVisible(true);
+                    ProjectHub& hub = GetOrCreateProjectHub();
+                    hub.ShowImportTab();
+                    hub.SetVisible(true);
                 }
                 ImGui::Separator();
-                bool hubVisible = m_ProjectHub.IsVisible();
-                if (ImGui::MenuItem("Project Hub", nullptr, &hubVisible))
-                    m_ProjectHub.SetVisible(hubVisible);
+                if (ImGui::MenuItem("Switch Project..."))
+                    ShowProjectHub(true);
                 if (ImGui::MenuItem("Close Project", nullptr, false,
                         HasActiveProject() || IsTransientProjectRoot()))
                 {
@@ -583,12 +830,21 @@ namespace Artnae::Editor
             }
             if (ImGui::BeginMenu("Panels"))
             {
-                for (EditorPanel* panel : m_Panels)
+                for (const char* panelName : PanelNames)
                 {
-                    bool visible = panel->IsOpen();
-                    if (ImGui::MenuItem(panel->GetName(), nullptr, &visible))
-                        panel->SetOpen(visible);
+                    EditorPanel* panel = FindPanel(panelName);
+                    if (std::string_view{panelName} == "Game" && !panel)
+                    {
+                        bool gameVisible = false;
+                        // The Game Panel is created by invoking Build from the Build menu.
+                        ImGui::MenuItem(panelName, "Build", &gameVisible, false);
+                        continue;
+                    }
+                    bool visible = panel && panel->IsOpen();
+                    if (ImGui::MenuItem(panelName, nullptr, &visible))
+                        (void)SetPanelVisible(panelName, visible);
                 }
+                ImGui::Separator();
                 if (ImGui::MenuItem("Reset Layout"))
                     m_ResetLayoutRequested = true;
                 ImGui::EndMenu();

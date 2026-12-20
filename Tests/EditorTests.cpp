@@ -224,7 +224,7 @@ TEST_CASE("CodeEditorPanel rekeys moved documents and warns about external rewri
     std::filesystem::remove_all(root);
 }
 
-TEST_CASE("ProjectHub submits create, open, and import flows with inline validation errors")
+TEST_CASE("ProjectHub submits create, open, and import flows and is destroyed after success")
 {
     const auto base = EditorTestRoot("project_hub");
     ResetDirectory(base);
@@ -232,81 +232,280 @@ TEST_CASE("ProjectHub submits create, open, and import flows with inline validat
     std::filesystem::create_directories(createLocation);
 
     Artnae::Editor::Editor editor;
-    auto& hub = editor.GetProjectHub();
-    REQUIRE_FALSE(hub.IsVisible());
-    REQUIRE(hub.GetActiveTab() == Artnae::Editor::ProjectHubTab::Create);
+    REQUIRE(editor.GetProjectHub() == nullptr);
+    REQUIRE_FALSE(editor.IsProjectHubVisible());
+    editor.ShowProjectHub(true);
+    auto* hub = editor.GetProjectHub();
+    REQUIRE(hub != nullptr);
+    REQUIRE(hub->IsVisible());
+    REQUIRE(hub->GetActiveTab() == Artnae::Editor::ProjectHubTab::Create);
 
-    hub.ShowCreateTab();
-    hub.SetVisible(true);
-    hub.SetCreateName("Spaces Project");
-    hub.SetCreateLocation(createLocation);
+    hub->ShowCreateTab();
+    hub->SetCreateName("Spaces Project");
+    hub->SetCreateLocation(createLocation);
     std::string error;
-    REQUIRE(hub.SubmitCreate(editor, &error));
+    REQUIRE(hub->SubmitCreate(editor, &error));
     REQUIRE(error.empty());
-    REQUIRE_FALSE(hub.IsVisible());
+    REQUIRE_FALSE(hub->IsVisible());
     REQUIRE(editor.GetActiveProject() != nullptr);
     REQUIRE(editor.GetActiveProject()->GetSettings().Name == "Spaces Project");
     REQUIRE(std::filesystem::is_regular_file(createLocation / "Spaces-Project.art"));
+    // The hub is destroyed once the successful operation completes.
+    editor.PollProjectHubLifecycle();
+    REQUIRE(editor.GetProjectHub() == nullptr);
 
-    // Invalid create keeps the previous project active and reports an inline error.
+    // Reopening the hub yields a fresh instance for switching projects.
+    editor.ShowProjectHub(true);
+    hub = editor.GetProjectHub();
+    REQUIRE(hub != nullptr);
+    REQUIRE(hub->IsVisible());
+
+    // Invalid create keeps the previous project active, reports an inline error, and keeps the hub alive.
     const auto otherLocation = base / "other_location";
     std::filesystem::create_directories(otherLocation);
-    hub.SetVisible(true);
-    hub.SetCreateName("Bad/Name");
-    hub.SetCreateLocation(otherLocation);
-    REQUIRE_FALSE(hub.SubmitCreate(editor, &error));
+    hub->SetCreateName("Bad/Name");
+    hub->SetCreateLocation(otherLocation);
+    REQUIRE_FALSE(hub->SubmitCreate(editor, &error));
     REQUIRE_FALSE(error.empty());
-    REQUIRE_FALSE(hub.GetCreateError().empty());
-    REQUIRE(hub.IsVisible());
+    REQUIRE_FALSE(hub->GetCreateError().empty());
+    REQUIRE(hub->IsVisible());
     REQUIRE(editor.GetActiveProject()->GetSettings().Name == "Spaces Project");
     REQUIRE_FALSE(std::filesystem::exists(otherLocation / "Bad"));
+    editor.PollProjectHubLifecycle();
+    REQUIRE(editor.GetProjectHub() == hub);
 
-    hub.ShowOpenTab();
-    hub.SetOpenProjectPath(createLocation / "Spaces-Project.art");
-    REQUIRE(hub.SubmitOpen(editor, &error));
+    hub->ShowOpenTab();
+    hub->SetOpenProjectPath(createLocation / "Spaces-Project.art");
+    REQUIRE(hub->SubmitOpen(editor, &error));
     REQUIRE(error.empty());
-    REQUIRE_FALSE(hub.IsVisible());
+    REQUIRE_FALSE(hub->IsVisible());
     REQUIRE(editor.GetActiveProject()->GetRoot() == std::filesystem::canonical(createLocation));
+    editor.PollProjectHubLifecycle();
+    REQUIRE(editor.GetProjectHub() == nullptr);
 
+    editor.ShowProjectHub(true);
+    hub = editor.GetProjectHub();
+    REQUIRE(hub != nullptr);
     const auto badProject = base / "bad.art";
     WriteText(badProject, "not_a_project 1\n");
-    hub.SetVisible(true);
-    hub.SetOpenProjectPath(badProject);
-    REQUIRE_FALSE(hub.SubmitOpen(editor, &error));
+    hub->ShowOpenTab();
+    hub->SetOpenProjectPath(badProject);
+    REQUIRE_FALSE(hub->SubmitOpen(editor, &error));
     REQUIRE_FALSE(error.empty());
-    REQUIRE_FALSE(hub.GetOpenError().empty());
-    REQUIRE(hub.IsVisible());
+    REQUIRE_FALSE(hub->GetOpenError().empty());
+    REQUIRE(hub->IsVisible());
     REQUIRE(editor.GetActiveProject()->GetRoot() == std::filesystem::canonical(createLocation));
+    editor.PollProjectHubLifecycle();
+    REQUIRE(editor.GetProjectHub() == hub);
 
     const auto importFolder = base / "existing_project";
     ResetDirectory(importFolder);
     WriteText(importFolder / "notes.txt", "keep these bytes");
-    hub.ShowImportTab();
-    hub.SetImportFolder(importFolder);
-    hub.SetImportName("");
-    REQUIRE(hub.SubmitImport(editor, &error));
+    hub->ShowImportTab();
+    hub->SetImportFolder(importFolder);
+    hub->SetImportName("");
+    REQUIRE(hub->SubmitImport(editor, &error));
     REQUIRE(error.empty());
-    REQUIRE_FALSE(hub.IsVisible());
+    REQUIRE_FALSE(hub->IsVisible());
     REQUIRE(editor.GetActiveProject() != nullptr);
     REQUIRE(editor.GetActiveProject()->GetSettings().Name == "existing_project");
     REQUIRE(editor.GetActiveProject()->GetRoot() == std::filesystem::canonical(importFolder));
     REQUIRE(ReadText(importFolder / "notes.txt") == "keep these bytes");
     REQUIRE(std::filesystem::is_regular_file(importFolder / "existing_project.art"));
     REQUIRE_FALSE(std::filesystem::exists(importFolder / "assets"));
+    editor.PollProjectHubLifecycle();
+    REQUIRE(editor.GetProjectHub() == nullptr);
 
-    hub.SetVisible(true);
-    hub.SetImportFolder(base / "missing_folder");
-    hub.SetImportName("Missing");
-    REQUIRE_FALSE(hub.SubmitImport(editor, &error));
+    editor.ShowProjectHub(true);
+    hub = editor.GetProjectHub();
+    REQUIRE(hub != nullptr);
+    hub->ShowImportTab();
+    hub->SetImportFolder(base / "missing_folder");
+    hub->SetImportName("Missing");
+    REQUIRE_FALSE(hub->SubmitImport(editor, &error));
     REQUIRE_FALSE(error.empty());
-    REQUIRE_FALSE(hub.GetImportError().empty());
-    REQUIRE(hub.IsVisible());
+    REQUIRE_FALSE(hub->GetImportError().empty());
+    REQUIRE(hub->IsVisible());
     REQUIRE(editor.GetActiveProject()->GetSettings().Name == "existing_project");
+    editor.PollProjectHubLifecycle();
+    REQUIRE(editor.GetProjectHub() == hub);
 
+    // Hiding keeps the live hub available for retry; it is not destroyed.
     editor.ShowProjectHub(false);
     REQUIRE_FALSE(editor.IsProjectHubVisible());
+    REQUIRE(editor.GetProjectHub() == hub);
 
     std::filesystem::remove_all(base);
+}
+
+TEST_CASE("Editor defaults hide Asset Tree while keeping Asset Browser in the workspace")
+{
+    Artnae::Editor::Editor editor;
+    REQUIRE(editor.IsPanelVisible("Viewport"));
+    REQUIRE(editor.IsPanelVisible("Hierarchy"));
+    REQUIRE(editor.IsPanelVisible("Inspector"));
+    REQUIRE(editor.IsPanelVisible("Console"));
+    REQUIRE(editor.IsPanelVisible("Asset Browser"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Asset Tree"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Project Settings"));
+    REQUIRE_FALSE(editor.IsPanelVisible("C++ Editor"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Game"));
+    REQUIRE(editor.GetCodeEditorPanel() == nullptr);
+    REQUIRE_FALSE(editor.HasGamePanel());
+
+    // Asset Tree stays registered and toggleable from the Panels menu.
+    REQUIRE(editor.SetPanelVisible("Asset Tree", true));
+    REQUIRE(editor.IsPanelVisible("Asset Tree"));
+    REQUIRE(editor.SetPanelVisible("Asset Tree", false));
+    REQUIRE_FALSE(editor.IsPanelVisible("Asset Tree"));
+
+    // Asset Browser remains an ordinary toggleable default panel.
+    REQUIRE(editor.SetPanelVisible("Asset Browser", false));
+    REQUIRE_FALSE(editor.IsPanelVisible("Asset Browser"));
+    REQUIRE(editor.SetPanelVisible("Asset Browser", true));
+    REQUIRE(editor.IsPanelVisible("Asset Browser"));
+
+    // Game cannot be shown from the Panels menu before Build creates it.
+    REQUIRE_FALSE(editor.SetPanelVisible("Game", true));
+    REQUIRE_FALSE(editor.HasGamePanel());
+    REQUIRE_FALSE(editor.SetPanelVisible("Unknown Panel", true));
+}
+
+TEST_CASE("C++ Editor is created on demand, reused across files, and released when closed")
+{
+    const auto root = EditorTestRoot("code_editor_lifecycle");
+    ResetDirectory(root);
+    WriteText(root / "Player.cpp", "int value = 1;\n");
+    WriteText(root / "Player.h", "#pragma once\n");
+    WriteText(root / "data.artmat", "key = value\n");
+
+    Artnae::Editor::Editor editor;
+    std::string error;
+    REQUIRE(editor.GetCodeEditorPanel() == nullptr);
+
+    // Unsupported or missing files never instantiate the editor.
+    REQUIRE_FALSE(editor.OpenSourceFile(root / "missing.cpp", &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(editor.GetCodeEditorPanel() == nullptr);
+    REQUIRE_FALSE(editor.OpenSourceFile(root / "data.artmat", &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(editor.GetCodeEditorPanel() == nullptr);
+
+    REQUIRE(editor.OpenSourceFile(root / "Player.cpp", &error));
+    REQUIRE(error.empty());
+    Artnae::Editor::CodeEditorPanel* codeEditor = editor.GetCodeEditorPanel();
+    REQUIRE(codeEditor != nullptr);
+    REQUIRE(editor.IsPanelVisible("C++ Editor"));
+    REQUIRE(codeEditor->GetOpenDocumentCount() == 1);
+
+    // Opening another source file reuses the same editor instance.
+    REQUIRE(editor.OpenSourceFile(root / "Player.h", &error));
+    REQUIRE(editor.GetCodeEditorPanel() == codeEditor);
+    REQUIRE(codeEditor->GetOpenDocumentCount() == 2);
+
+    // Closing the panel once all documents are closed releases the instance.
+    REQUIRE(codeEditor->CloseDocument(root / "Player.cpp", true, &error));
+    REQUIRE(codeEditor->CloseDocument(root / "Player.h", true, &error));
+    REQUIRE(codeEditor->GetOpenDocumentCount() == 0);
+    REQUIRE(editor.SetPanelVisible("C++ Editor", false));
+    editor.PollEditorPanelLifecycle();
+    REQUIRE(editor.GetCodeEditorPanel() == nullptr);
+
+    // Reopening after release creates a fresh instance with no stale documents.
+    REQUIRE(editor.OpenSourceFile(root / "Player.cpp", &error));
+    REQUIRE(editor.GetCodeEditorPanel() != nullptr);
+    REQUIRE(editor.GetCodeEditorPanel()->GetOpenDocumentCount() == 1);
+
+    // Diagnostic jumps also create the editor on demand and set the goto target.
+    Artnae::Editor::Editor locator;
+    REQUIRE(locator.OpenSourceAtLocation(root / "Player.cpp", 1, 5, &error));
+    REQUIRE(locator.GetCodeEditorPanel() != nullptr);
+    auto* document = locator.GetCodeEditorPanel()->GetDocument(root / "Player.cpp");
+    REQUIRE(document != nullptr);
+    REQUIRE(document->PendingGotoLine == 1);
+    REQUIRE(document->PendingGotoColumn == 5);
+    REQUIRE_FALSE(locator.OpenSourceAtLocation(root / "data.artmat", 1, 1, &error));
+
+    // The Panels menu can also show the editor on demand and release it again.
+    Artnae::Editor::Editor toggled;
+    REQUIRE(toggled.GetCodeEditorPanel() == nullptr);
+    REQUIRE(toggled.SetPanelVisible("C++ Editor", true));
+    REQUIRE(toggled.GetCodeEditorPanel() != nullptr);
+    REQUIRE(toggled.IsPanelVisible("C++ Editor"));
+    REQUIRE(toggled.SetPanelVisible("C++ Editor", false));
+    toggled.PollEditorPanelLifecycle();
+    REQUIRE(toggled.GetCodeEditorPanel() == nullptr);
+
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Game Panel is created only when a build is invoked and reused across requests")
+{
+    const auto root = EditorTestRoot("game_panel_lifecycle");
+    ResetDirectory(root);
+    WriteText(root / "assets/note.txt", "note");
+
+    Artnae::Editor::Editor editor;
+    std::string error;
+    REQUIRE_FALSE(editor.HasGamePanel());
+    REQUIRE(editor.GetGameRenderSize() == std::pair<int, int>{0, 0});
+    REQUIRE(editor.SetProjectRoot(root, &error));
+    REQUIRE(error.empty());
+    REQUIRE_FALSE(editor.HasGamePanel());
+
+    // Build creates and shows one Game Panel; the async build fails fast without CMakeLists.
+    editor.TriggerProjectBuild();
+    REQUIRE(editor.HasGamePanel());
+    REQUIRE(editor.IsPanelVisible("Game"));
+    Artnae::Editor::GamePanel* gamePanel = editor.GetGamePanel();
+    REQUIRE(gamePanel != nullptr);
+
+    // Repeated Build requests while building do not create another instance.
+    editor.TriggerProjectBuild();
+    REQUIRE(editor.GetGamePanel() == gamePanel);
+
+    // Visibility toggles once instantiated.
+    REQUIRE(editor.SetPanelVisible("Game", false));
+    REQUIRE_FALSE(editor.IsPanelVisible("Game"));
+    REQUIRE(editor.SetPanelVisible("Game", true));
+    REQUIRE(editor.IsPanelVisible("Game"));
+
+    // The panel is owned by the editor and released with its scope.
+    {
+        Artnae::Editor::Editor scoped;
+        REQUIRE(scoped.SetProjectRoot(root, &error));
+        scoped.TriggerProjectBuild();
+        REQUIRE(scoped.HasGamePanel());
+        REQUIRE(scoped.GetGamePanel() != nullptr);
+    }
+
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Editor layout schema migration discards stale persisted layouts once")
+{
+    const auto root = EditorTestRoot("layout_migration");
+    ResetDirectory(root);
+    const auto layout = root / "EditorLayout.ini";
+    const auto version = root / "EditorLayout.ini.version";
+    WriteText(layout, "[Window][Old]\nPos=0,0\nSize=10,10\n");
+
+    Artnae::Editor::Editor first;
+    std::string error;
+    REQUIRE(first.SetLayoutFile(layout, &error));
+    REQUIRE(error.empty());
+    REQUIRE_FALSE(std::filesystem::exists(layout));
+    REQUIRE(std::filesystem::exists(version));
+
+    // Once migrated, a user-customized layout is preserved.
+    WriteText(layout, "[Window][Custom]\nPos=1,1\nSize=2,2\n");
+    Artnae::Editor::Editor second;
+    REQUIRE(second.SetLayoutFile(layout, &error));
+    REQUIRE(error.empty());
+    REQUIRE(std::filesystem::exists(layout));
+    REQUIRE(ReadText(layout).find("[Window][Custom]") != std::string::npos);
+
+    std::filesystem::remove_all(root);
 }
 
 TEST_CASE("ScriptEngine build refuses projects without CMakeLists instead of walking up")

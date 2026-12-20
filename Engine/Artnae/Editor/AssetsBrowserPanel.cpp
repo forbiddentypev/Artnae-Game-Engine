@@ -1,5 +1,6 @@
 #include "AssetsBrowserPanel.h"
 #include "CodeEditorPanel.h"
+#include "Editor.h"
 
 #include <imgui.h>
 
@@ -112,7 +113,8 @@ namespace Artnae::Editor
                 m_BufferAsset = record->Id;
             }
             const bool openRequested = ImGui::IsItemHovered() &&
-                ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && context.CodeEditor;
+                ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+                context.Owner && CodeEditorPanel::IsSupportedSourcePath(record->RelativePath);
             if (ImGui::IsItemHovered())
             {
                 ImGui::SetTooltip("%s | %llu bytes\nGUID: %s",
@@ -125,7 +127,7 @@ namespace Artnae::Editor
             if (openRequested)
             {
                 std::string error;
-                if (!context.CodeEditor->OpenSource(root / record->RelativePath, &error) &&
+                if (!context.Owner->OpenSourceFile(root / record->RelativePath, &error) &&
                     context.ConsoleMessages && !error.empty())
                 {
                     context.ConsoleMessages->push_back(error);
@@ -184,10 +186,11 @@ namespace Artnae::Editor
             else
             {
                 const AssetRecord* updated = registry.Find(selectedId);
-                if (updated && context.CodeEditor)
+                CodeEditorPanel* codeEditor = context.Owner ? context.Owner->GetCodeEditorPanel() : nullptr;
+                if (updated && codeEditor)
                 {
                     std::string moveError;
-                    if (!context.CodeEditor->HandlePathMoved(
+                    if (!codeEditor->HandlePathMoved(
                             oldAbsolute, root / updated->RelativePath, &moveError) &&
                         context.ConsoleMessages && !moveError.empty())
                     {
@@ -227,10 +230,11 @@ namespace Artnae::Editor
             else
             {
                 const AssetRecord* updated = registry.Find(selectedId);
-                if (updated && context.CodeEditor)
+                CodeEditorPanel* codeEditor = context.Owner ? context.Owner->GetCodeEditorPanel() : nullptr;
+                if (updated && codeEditor)
                 {
                     std::string moveError;
-                    if (!context.CodeEditor->HandlePathMoved(
+                    if (!codeEditor->HandlePathMoved(
                             oldAbsolute, root / updated->RelativePath, &moveError) &&
                         context.ConsoleMessages && !moveError.empty())
                     {
