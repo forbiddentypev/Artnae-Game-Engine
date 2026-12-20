@@ -161,6 +161,13 @@ namespace Artnae
             GLint HasShadowMapLocation = -1;
         };
 
+        struct TextureObjects
+        {
+            GLuint Texture = 0;
+            int Width = 0;
+            int Height = 0;
+        };
+
         struct RenderTargetObjects
         {
             GLuint Framebuffer = 0;
@@ -440,7 +447,7 @@ namespace Artnae
         SDL_GLContext Context = nullptr;
         std::unordered_map<std::uint64_t, MeshObjects> Meshes;
         std::unordered_map<std::uint64_t, ShaderObjects> Shaders;
-        std::unordered_map<std::uint64_t, GLuint> Textures;
+        std::unordered_map<std::uint64_t, TextureObjects> Textures;
         std::unordered_map<std::uint64_t, RenderTargetObjects> RenderTargets;
         std::uint64_t ActiveRenderTarget = 0;
         GLint PreviousFramebuffer = 0;
@@ -544,7 +551,7 @@ namespace Artnae
                 for (const auto& [id, texture] : m_Impl->Textures)
                 {
                     (void)id;
-                    glDeleteTextures(1, &texture);
+                    glDeleteTextures(1, &texture.Texture);
                 }
                 for (auto& [id, target] : m_Impl->RenderTargets)
                 {
@@ -999,7 +1006,7 @@ namespace Artnae
         const auto id = NextResourceId();
         try
         {
-            m_Impl->Textures.emplace(id, object);
+            m_Impl->Textures.emplace(id, TextureObjects{object, width, height});
         }
         catch (...)
         {
@@ -1017,13 +1024,25 @@ namespace Artnae
         const auto found = m_Impl->Textures.find(texture.Value);
         if (found == m_Impl->Textures.end())
             return;
-        glDeleteTextures(1, &found->second);
+        glDeleteTextures(1, &found->second.Texture);
         m_Impl->Textures.erase(found);
     }
 
     bool GraphicsDevice::HasTexture(TextureHandle texture) const noexcept
     {
         return IsReady() && texture && m_Impl->Textures.contains(texture.Value);
+    }
+
+    bool GraphicsDevice::GetTextureView(TextureHandle texture, TextureView& view) const noexcept
+    {
+        view = {};
+        if (!IsReady() || !texture || !m_Impl->Textures.contains(texture.Value))
+            return false;
+        const auto& objects = m_Impl->Textures.at(texture.Value);
+        if (!objects.Texture)
+            return false;
+        view = {static_cast<std::uintptr_t>(objects.Texture), objects.Width, objects.Height};
+        return true;
     }
 
     bool GraphicsDevice::DrawMesh(
@@ -1097,7 +1116,7 @@ namespace Artnae
         glBindTexture(GL_TEXTURE_2D, hasShadow ? static_cast<GLuint>(shadowView.Texture) : 0);
         glActiveTexture(GL_TEXTURE0);
         const auto textureFound = texture ? m_Impl->Textures.find(texture.Value) : m_Impl->Textures.end();
-        glBindTexture(GL_TEXTURE_2D, texture ? textureFound->second : 0);
+        glBindTexture(GL_TEXTURE_2D, texture ? textureFound->second.Texture : 0);
         glBindVertexArray(meshObjects.VertexArray);
         glDrawElements(GL_TRIANGLES, meshObjects.IndexCount, GL_UNSIGNED_INT, nullptr);
         glBindVertexArray(0);

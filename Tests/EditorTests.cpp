@@ -1,5 +1,8 @@
+#include <Editor/AssetBrowserModel.h>
+#include <Editor/AssetIconCache.h>
 #include <Editor/Editor.h>
 #include <Editor/EditorCamera.h>
+#include <Editor/EditorIcons.h>
 #include <Editor/ViewportController.h>
 #include <Editor/ViewportRenderer.h>
 #include <Math/Math.h>
@@ -77,6 +80,153 @@ namespace
     {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
+}
+
+TEST_CASE("Editor SVG icons embed and rasterize to tintable RGBA artwork")
+{
+    std::array<std::string_view, Artnae::Editor::EditorIconCount> names{};
+    for (std::size_t index = 0; index < Artnae::Editor::EditorIconCount; ++index)
+    {
+        const auto icon = static_cast<Artnae::Editor::EditorIcon>(index);
+        const std::string_view name = Artnae::Editor::GetEditorIconName(icon);
+        const std::string_view svg = Artnae::Editor::GetEditorIconSvg(icon);
+        INFO("Icon index " << index << " (" << name << ")");
+        REQUIRE_FALSE(name.empty());
+        REQUIRE(svg.find("<svg") != std::string_view::npos);
+        for (std::size_t previous = 0; previous < index; ++previous)
+            REQUIRE(names[previous] != name);
+        names[index] = name;
+
+        Artnae::Editor::RasterizedIcon rasterized;
+        std::string error;
+        REQUIRE(Artnae::Editor::RasterizeEditorIcon(svg, 64, rasterized, &error));
+        REQUIRE(error.empty());
+        REQUIRE(rasterized.Width == 64);
+        REQUIRE(rasterized.Height == 64);
+        REQUIRE(rasterized.Rgba.size() == 64u * 64u * 4u);
+
+        int coveredPixels = 0;
+        int opaquePixels = 0;
+        bool whiteRgb = true;
+        for (std::size_t pixel = 0; pixel < 64u * 64u; ++pixel)
+        {
+            const std::size_t offset = pixel * 4u;
+            const std::uint8_t red = rasterized.Rgba[offset];
+            const std::uint8_t green = rasterized.Rgba[offset + 1];
+            const std::uint8_t blue = rasterized.Rgba[offset + 2];
+            const std::uint8_t alpha = rasterized.Rgba[offset + 3];
+            if (alpha == 0)
+                continue;
+            ++coveredPixels;
+            if (alpha >= 250)
+                ++opaquePixels;
+            // The rasterizer unpremultiplies white pigment so ImGui can tint it cleanly.
+            if (red < 250 || green < 250 || blue < 250)
+                whiteRgb = false;
+        }
+        REQUIRE(coveredPixels > 60);
+        REQUIRE(opaquePixels > 20);
+        REQUIRE(whiteRgb);
+    }
+
+    Artnae::Editor::RasterizedIcon invalid;
+    std::string error;
+    REQUIRE_FALSE(Artnae::Editor::RasterizeEditorIcon("", 32, invalid, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(Artnae::Editor::RasterizeEditorIcon(
+        Artnae::Editor::GetEditorIconSvg(Artnae::Editor::EditorIcon::Folder), 0, invalid, &error));
+    REQUIRE_FALSE(error.empty());
+}
+
+TEST_CASE("Asset browser model derives folders, breadcrumbs, search, and icon categories")
+{
+    const auto root = EditorTestRoot("asset_browser_model");
+    ResetDirectory(root);
+    WriteText(root / "root.txt", "root");
+    WriteText(root / "assets/readme.txt", "readme");
+    WriteText(root / "assets/audio/theme.wav", "audio");
+    WriteText(root / "assets/textures/hero.png", "not-a-real-png");
+    WriteText(root / "assets/scripts/player.cpp", "int main() { return 0; }\n");
+    WriteText(root / "assets/scripts/player.h", "#pragma once\n");
+    WriteText(root / "assets/materials/skin.artmat",
+        "vertex = ../shaders/missing.vert\n"
+        "fragment = ../shaders/missing.frag\n");
+    WriteText(root / "assets/shaders/mesh.vert", "void main() {}\n");
+
+    Artnae::Editor::Editor editor;
+    std::string error;
+    REQUIRE(editor.SetProjectRoot(root, &error));
+    Artnae::AssetRegistry& registry = *editor.GetAssetRegistry();
+    namespace Model = Artnae::Editor::AssetBrowserModel;
+
+    REQUIRE(Model::NormalizeFolder("assets/audio/../audio/").generic_string() == "assets/audio");
+    REQUIRE(Model::NormalizeFolder("./assets").generic_string() == "assets");
+    REQUIRE(Model::NormalizeFolder("../outside").empty());
+    REQUIRE(Model::NormalizeFolder(".").empty());
+
+    const auto rootFolders = Model::GetChildFolders(registry, {});
+    REQUIRE(rootFolders.size() == 1);
+    REQUIRE(rootFolders[0].generic_string() == "assets");
+    const auto rootAssets = Model::GetFolderAssets(registry, {});
+    REQUIRE(rootAssets.size() == 1);
+    REQUIRE(rootAssets[0]->RelativePath.generic_string() == "root.txt");
+
+    const auto assetFolders = Model::GetChildFolders(registry, "assets");
+    REQUIRE(assetFolders.size() == 5);
+    REQUIRE(assetFolders[0].generic_string() == "assets/audio");
+    REQUIRE(assetFolders[1].generic_string() == "assets/materials");
+    REQUIRE(assetFolders[2].generic_string() == "assets/scripts");
+    REQUIRE(assetFolders[3].generic_string() == "assets/shaders");
+    REQUIRE(assetFolders[4].generic_string() == "assets/textures");
+    const auto assetFiles = Model::GetFolderAssets(registry, "assets");
+    REQUIRE(assetFiles.size() == 1);
+    REQUIRE(assetFiles[0]->RelativePath.generic_string() == "assets/readme.txt");
+
+    const auto scriptFiles = Model::GetFolderAssets(registry, "assets/scripts");
+    REQUIRE(scriptFiles.size() == 2);
+    REQUIRE(scriptFiles[0]->RelativePath.generic_string() == "assets/scripts/player.cpp");
+    REQUIRE(scriptFiles[1]->RelativePath.generic_string() == "assets/scripts/player.h");
+
+    REQUIRE(Model::FolderContainsScript(registry, "assets"));
+    REQUIRE(Model::FolderContainsScript(registry, "assets/scripts"));
+    REQUIRE_FALSE(Model::FolderContainsScript(registry, "assets/audio"));
+
+    const auto breadcrumbs = Model::BuildBreadcrumbs("assets/audio");
+    REQUIRE(breadcrumbs.size() == 3);
+    REQUIRE(breadcrumbs[0].Label == "Assets");
+    REQUIRE(breadcrumbs[0].Folder.empty());
+    REQUIRE(breadcrumbs[1].Label == "assets");
+    REQUIRE(breadcrumbs[1].Folder.generic_string() == "assets");
+    REQUIRE(breadcrumbs[2].Label == "audio");
+    REQUIRE(breadcrumbs[2].Folder.generic_string() == "assets/audio");
+
+    REQUIRE(Model::GetParentFolder("assets/audio").generic_string() == "assets");
+    REQUIRE(Model::GetParentFolder("assets").empty());
+    REQUIRE(Model::GetParentFolder({}).empty());
+
+    REQUIRE(Model::ResolveExistingFolder(registry, "assets/audio/missing/deeper").generic_string() == "assets/audio");
+    REQUIRE(Model::ResolveExistingFolder(registry, "missing/deeper").empty());
+    REQUIRE(Model::ResolveExistingFolder(registry, "assets/audio").generic_string() == "assets/audio");
+
+    const auto matches = Model::SearchAssets(registry, {}, "PLAYER");
+    REQUIRE(matches.size() == 2);
+    REQUIRE(matches[0]->RelativePath.generic_string() == "assets/scripts/player.cpp");
+    REQUIRE(matches[1]->RelativePath.generic_string() == "assets/scripts/player.h");
+    REQUIRE(Model::SearchAssets(registry, "assets/audio", "player").empty());
+    REQUIRE(Model::SearchAssets(registry, "assets/scripts", "player.h").size() == 1);
+    REQUIRE(Model::SearchAssets(registry, {}, "no-such-asset").empty());
+
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Audio) == Artnae::Editor::EditorIcon::Audio);
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Material) == Artnae::Editor::EditorIcon::Material);
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Model) == Artnae::Editor::EditorIcon::Mesh);
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Shader) == Artnae::Editor::EditorIcon::Shader);
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Texture) == Artnae::Editor::EditorIcon::Texture);
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Script) == Artnae::Editor::EditorIcon::Script);
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Scene) == Artnae::Editor::EditorIcon::Mesh);
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Font) == Artnae::Editor::EditorIcon::Script);
+    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Unknown) == Artnae::Editor::EditorIcon::Script);
+
+    std::filesystem::remove_all(root);
 }
 
 TEST_CASE("Editor transient project root uses the asset registry without creating project files")

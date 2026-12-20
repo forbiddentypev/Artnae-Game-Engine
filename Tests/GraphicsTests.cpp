@@ -25,6 +25,7 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace
 {
@@ -1603,6 +1604,200 @@ TEST_CASE("Game panel displays its own target independently of the editor viewpo
     ui.Shutdown();
     renderer.DestroyRenderTarget(game);
     renderer.DestroyRenderTarget(viewport);
+}
+
+TEST_CASE("Asset Browser renders embedded icons and real texture thumbnails")
+{
+    if (!IsViewportGraphicsTestEnabled())
+        SKIP("No desktop display is available for the Asset Browser graphics test.");
+
+    Artnae::Window window;
+    std::string error;
+    REQUIRE(window.Create(Artnae::WindowProperties{
+        .Title = "Artnae Asset Browser Test",
+        .Width = 900,
+        .Height = 600,
+        .Resizable = false,
+        .OpenGL = true
+    }, &error));
+    Artnae::Renderer renderer;
+    REQUIRE(renderer.Create(window, &error));
+    Artnae::UI::ImGuiLayer ui;
+    REQUIRE(ui.Initialize(window, {}, &error));
+
+    // Renderer memory textures expose a UI view and reject invalid uploads.
+    const std::array<std::uint8_t, 16> whitePixels = {
+        255, 255, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 255, 255, 255, 255
+    };
+    Artnae::TextureHandle memoryTexture;
+    REQUIRE(renderer.CreateTexture(2, 2, whitePixels, memoryTexture, &error));
+    Artnae::TextureView memoryView;
+    REQUIRE(renderer.GetTextureView(memoryTexture, memoryView));
+    REQUIRE(memoryView.Width == 2);
+    REQUIRE(memoryView.Height == 2);
+    REQUIRE(memoryView.Texture != 0);
+    REQUIRE(renderer.DestroyTexture(memoryTexture, &error));
+    REQUIRE_FALSE(renderer.GetTextureView(memoryTexture, memoryView));
+    REQUIRE_FALSE(renderer.CreateTexture(0, 2, whitePixels, memoryTexture, &error));
+    REQUIRE_FALSE(error.empty());
+
+    const std::filesystem::path projectDir =
+        std::filesystem::temp_directory_path() / "artnae_asset_browser_graphics_test";
+    std::error_code cleanupError;
+    std::filesystem::remove_all(projectDir, cleanupError);
+    std::filesystem::create_directories(projectDir, cleanupError);
+
+    Artnae::Editor::Editor editor;
+    REQUIRE(editor.CreateProject(projectDir, "Asset Browser Test", &error));
+    Artnae::AssetRegistry& registry = *editor.GetAssetRegistry();
+    auto writeText = [](const std::filesystem::path& path, std::string_view contents) {
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    };
+    writeText(projectDir / "audio.wav", "audio");
+    writeText(projectDir / "material.artmat",
+        "vertex = missing.vert\n"
+        "fragment = missing.frag\n");
+    writeText(projectDir / "mesh.obj", "mesh");
+    writeText(projectDir / "shader.vert", "void main() {}");
+    writeText(projectDir / "script.cpp", "int main() { return 0; }\n");
+    writeText(projectDir / "font.ttf", "font");
+    writeText(projectDir / "mystery.xyz", "mystery");
+    writeText(projectDir / "code/script.cpp", "int value = 1;\n");
+    writeText(projectDir / "plain/readme.txt", "readme");
+    REQUIRE(std::filesystem::copy_file(
+        std::filesystem::path{ARTNAE_TEST_ASSET_DIR} / "textures/checker.ppm",
+        projectDir / "texture.ppm",
+        std::filesystem::copy_options::overwrite_existing,
+        cleanupError));
+    REQUIRE(registry.Scan(&error));
+    REQUIRE(registry.Save(&error));
+
+    Artnae::Editor::AssetsBrowserPanel panel;
+    std::vector<std::string> consoleMessages;
+    Artnae::Editor::PanelContext context;
+    context.Owner = &editor;
+    context.ActiveProject = editor.GetActiveProject();
+    context.Assets = &registry;
+    context.ConsoleMessages = &consoleMessages;
+    context.ActiveRenderer = &renderer;
+    context.Viewport = &editor.GetViewportController();
+
+    int outputWidth = 0;
+    int outputHeight = 0;
+    REQUIRE(renderer.GetOutputSize(outputWidth, outputHeight));
+    const bool dumpScreenshot = std::getenv("ARTNAE_BROWSER_SCREENSHOT") != nullptr;
+    auto renderFrame = [&]() {
+        REQUIRE(renderer.BeginFrame({0.09f, 0.082f, 0.075f, 1.0f}));
+        REQUIRE(ui.BeginFrame());
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(900.0f, 600.0f), ImGuiCond_Always);
+        panel.Render(context);
+        REQUIRE(ui.EndFrame());
+        if (dumpScreenshot)
+        {
+            std::vector<unsigned char> pixels(
+                static_cast<std::size_t>(outputWidth) * static_cast<std::size_t>(outputHeight) * 4u);
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            glReadBuffer(GL_BACK);
+            glReadPixels(0, 0, outputWidth, outputHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            std::ofstream image("/tmp/opencode/asset_browser.ppm", std::ios::binary | std::ios::trunc);
+            image << "P6\n" << outputWidth << " " << outputHeight << "\n255\n";
+            for (int y = outputHeight - 1; y >= 0; --y)
+            {
+                for (int x = 0; x < outputWidth; ++x)
+                {
+                    const std::size_t offset =
+                        (static_cast<std::size_t>(y) * static_cast<std::size_t>(outputWidth) +
+                         static_cast<std::size_t>(x)) * 4u;
+                    image.write(reinterpret_cast<const char*>(&pixels[offset]), 3);
+                }
+            }
+        }
+        REQUIRE(renderer.EndFrame());
+        REQUIRE(glGetError() == GL_NO_ERROR);
+    };
+    renderFrame();
+    renderFrame();
+
+    const ImDrawData* drawData = ImGui::GetDrawData();
+    REQUIRE(drawData != nullptr);
+    std::vector<ImTextureID> usedTextures;
+    for (const ImDrawList* list : drawData->CmdLists)
+    {
+        for (const ImDrawCmd& command : list->CmdBuffer)
+        {
+            if (!command.ElemCount)
+                continue;
+            const ImTextureID texture = command.GetTexID();
+            if (std::find(usedTextures.begin(), usedTextures.end(), texture) == usedTextures.end())
+                usedTextures.push_back(texture);
+        }
+    }
+    // Font atlas plus the category icons and the decoded checker thumbnail.
+    REQUIRE(usedTextures.size() >= 7);
+
+    // Software rendering can take longer than ImGui's default 300 ms click window.
+    // Widen the simulated click window so the two injected clicks register deterministically.
+    const float previousDoubleClickTime = ImGui::GetIO().MouseDoubleClickTime;
+    const float previousSingleClickDelay = ImGui::GetIO().MouseSingleClickDelay;
+    ImGui::GetIO().MouseDoubleClickTime = 5.0f;
+    ImGui::GetIO().MouseSingleClickDelay = 6.0f;
+
+    // Drive the real panel: double-click the first folder tile ("code") to navigate into it,
+    // then double-click its first asset tile to open code/script.cpp in the C++ Editor.
+    auto resetClickHistory = [&]() {
+        ImGuiIO& io = ImGui::GetIO();
+        io.MouseClickedLastCount[ImGuiMouseButton_Left] = 0;
+        io.MouseClickedTime[ImGuiMouseButton_Left] = -1.0e9;
+    };
+    auto pressMouse = [&](float x, float y, bool down) {
+        ImGui::GetIO().AddMousePosEvent(x, y);
+        ImGui::GetIO().AddMouseButtonEvent(0, down);
+    };
+    auto doubleClickTile = [&](float x, float y) {
+        resetClickHistory();
+        pressMouse(x, y, false);
+        renderFrame();
+        pressMouse(x, y, true);
+        renderFrame();
+        pressMouse(x, y, false);
+        renderFrame();
+        pressMouse(x, y, true);
+        renderFrame();
+        pressMouse(x, y, false);
+        renderFrame();
+    };
+    doubleClickTile(67.0f, 130.0f);
+    REQUIRE(editor.GetCodeEditorPanel() == nullptr);
+    doubleClickTile(67.0f, 130.0f);
+    REQUIRE(editor.GetCodeEditorPanel() != nullptr);
+    REQUIRE(editor.GetCodeEditorPanel()->GetDocument(
+        std::filesystem::canonical(projectDir / "code/script.cpp")) != nullptr);
+    REQUIRE(editor.GetCodeEditorPanel()->GetDocument(
+        std::filesystem::canonical(projectDir / "script.cpp")) == nullptr);
+
+    // Single click "Up" in the breadcrumb row, then double-click the root script.cpp tile.
+    resetClickHistory();
+    pressMouse(19.0f, 33.0f, false);
+    renderFrame();
+    pressMouse(19.0f, 33.0f, true);
+    renderFrame();
+    pressMouse(19.0f, 33.0f, false);
+    renderFrame();
+    doubleClickTile(67.0f, 250.0f);
+    REQUIRE(editor.GetCodeEditorPanel()->GetDocument(
+        std::filesystem::canonical(projectDir / "script.cpp")) != nullptr);
+
+    ImGui::GetIO().MouseDoubleClickTime = previousDoubleClickTime;
+    ImGui::GetIO().MouseSingleClickDelay = previousSingleClickDelay;
+    panel.ReleaseGraphicsResources(renderer);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    ui.Shutdown();
+    renderer.Destroy();
+    std::filesystem::remove_all(projectDir, cleanupError);
 }
 
 TEST_CASE("Editor default dock layout matches the reference workspace arrangement")

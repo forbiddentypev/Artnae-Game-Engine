@@ -453,6 +453,31 @@ void main() {}
         return m_Impl->Device.CreateTexture2D(width, height, rgbaPixels, texture, error);
     }
 
+    bool Renderer::CreateTexture(
+        int width,
+        int height,
+        std::span<const std::uint8_t> rgbaPixels,
+        TextureHandle& texture,
+        std::string* error)
+    {
+        texture = {};
+        if (error)
+            error->clear();
+        if (!IsReady())
+        {
+            if (error)
+                *error = "Renderer is not initialized.";
+            return false;
+        }
+        return m_Impl->Device.CreateTexture2D(width, height, rgbaPixels, texture, error);
+    }
+
+    bool Renderer::GetTextureView(TextureHandle texture, TextureView& view) const noexcept
+    {
+        view = {};
+        return IsReady() && m_Impl->Device.GetTextureView(texture, view);
+    }
+
     bool Renderer::DestroyTexture(TextureHandle texture, std::string* error)
     {
         if (error)

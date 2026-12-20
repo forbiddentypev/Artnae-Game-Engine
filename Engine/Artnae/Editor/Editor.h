@@ -34,6 +34,7 @@ namespace Artnae::Editor
     {
     public:
         Editor();
+        ~Editor();
 
         void SetActiveScene(Scene* scene) noexcept;
         // Transient no-.art asset root mode for tests and tools.

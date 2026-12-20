@@ -93,13 +93,39 @@ target_include_directories(ArtnaeUI PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
 target_precompile_headers(ArtnaeUI PRIVATE Artnae/PCH/pch.h)
 target_link_libraries(ArtnaeUI PUBLIC Artnae ArtnaeImGui)
 
+set(ARTNAE_EDITOR_ICON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Artnae/Editor/Icons)
+set(ARTNAE_EDITOR_ICON_FILES
+    ${ARTNAE_EDITOR_ICON_DIR}/Audio.svg
+    ${ARTNAE_EDITOR_ICON_DIR}/CodeFolder.svg
+    ${ARTNAE_EDITOR_ICON_DIR}/Folder.svg
+    ${ARTNAE_EDITOR_ICON_DIR}/Material.svg
+    ${ARTNAE_EDITOR_ICON_DIR}/Mesh.svg
+    ${ARTNAE_EDITOR_ICON_DIR}/OpenFolder.svg
+    ${ARTNAE_EDITOR_ICON_DIR}/Script.svg
+    ${ARTNAE_EDITOR_ICON_DIR}/Shader.svg
+    ${ARTNAE_EDITOR_ICON_DIR}/Texture.svg
+)
+set(ARTNAE_EDITOR_ICON_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/generated/EditorIconsGenerated.cpp)
+add_custom_command(
+    OUTPUT ${ARTNAE_EDITOR_ICON_SOURCE}
+    COMMAND ${CMAKE_COMMAND}
+        -DICON_DIR=${ARTNAE_EDITOR_ICON_DIR}
+        -DOUTPUT=${ARTNAE_EDITOR_ICON_SOURCE}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedEditorIcons.cmake
+    DEPENDS ${ARTNAE_EDITOR_ICON_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedEditorIcons.cmake
+    VERBATIM
+)
+
 add_library(ArtnaeEditor STATIC
     Artnae/Editor/TransformGizmo.cpp
     Artnae/Editor/ViewportPicking.cpp
     Artnae/Editor/TransformMath.cpp
     Artnae/Editor/ArtnaeTheme.cpp
+    Artnae/Editor/AssetBrowserModel.cpp
+    Artnae/Editor/AssetIconCache.cpp
     Artnae/Editor/Editor.cpp
     Artnae/Editor/EditorCamera.cpp
+    ${ARTNAE_EDITOR_ICON_SOURCE}
     Artnae/Editor/GamePanel.cpp
     Artnae/Editor/AssetTreePanel.cpp
     Artnae/Editor/ViewportController.cpp
@@ -114,6 +140,7 @@ add_library(ArtnaeEditor STATIC
     Artnae/Editor/ProjectSettingsPanel.cpp
 )
 target_include_directories(ArtnaeEditor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
+target_include_directories(ArtnaeEditor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/External/nanosvg)
 target_precompile_headers(ArtnaeEditor PRIVATE Artnae/PCH/pch.h)
 target_link_libraries(ArtnaeEditor PUBLIC ArtnaeUI)
 

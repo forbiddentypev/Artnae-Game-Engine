@@ -81,6 +81,15 @@ namespace Artnae
         [[nodiscard]] explicit operator bool() const noexcept { return Texture != 0; }
     };
 
+    // Opaque token for displaying a Renderer-owned 2D texture in a UI backend.
+    struct TextureView
+    {
+        std::uintptr_t Texture = 0;
+        int Width = 0;
+        int Height = 0;
+        [[nodiscard]] explicit operator bool() const noexcept { return Texture != 0; }
+    };
+
     // Direction points along the light rays in world space.
     struct GraphicsLighting
     {
@@ -146,6 +155,7 @@ namespace Artnae
             std::string* error = nullptr);
         void DestroyTexture(TextureHandle texture) noexcept;
         [[nodiscard]] bool HasTexture(TextureHandle texture) const noexcept;
+        [[nodiscard]] bool GetTextureView(TextureHandle texture, TextureView& view) const noexcept;
 
         [[nodiscard]] bool DrawMesh(
             MeshHandle mesh,

@@ -1,0 +1,31 @@
+# Generates a translation unit embedding the checked-in editor SVG icons.
+# Expected variables: ICON_DIR, OUTPUT
+if(NOT DEFINED ICON_DIR OR NOT DEFINED OUTPUT)
+    message(FATAL_ERROR "EmbedEditorIcons.cmake requires ICON_DIR and OUTPUT")
+endif()
+
+set(ICON_NAMES Audio CodeFolder Folder Material Mesh OpenFolder Script Shader Texture)
+
+set(GENERATED "#include \"Editor/EditorIcons.h\"\n\n#include <array>\n\nnamespace Artnae::Editor\n{\n    namespace\n    {\n        constexpr std::array<std::string_view, EditorIconCount> IconNames = {\n")
+set(SVG_ENTRIES "")
+foreach(NAME IN LISTS ICON_NAMES)
+    set(SVG_PATH "${ICON_DIR}/${NAME}.svg")
+    if(NOT EXISTS "${SVG_PATH}")
+        message(FATAL_ERROR "Missing editor icon artwork: ${SVG_PATH}")
+    endif()
+    file(READ "${SVG_PATH}" SVG_CONTENT)
+    if(SVG_CONTENT MATCHES "ARTNAE_SVG")
+        message(FATAL_ERROR "Icon artwork uses the reserved raw string delimiter: ${SVG_PATH}")
+    endif()
+    string(APPEND GENERATED "            \"${NAME}\",\n")
+    string(APPEND SVG_ENTRIES "            R\"ARTNAE_SVG(${SVG_CONTENT})ARTNAE_SVG\",\n")
+endforeach()
+string(APPEND GENERATED "        };\n\n        constexpr std::array<std::string_view, EditorIconCount> IconSvg = {\n")
+string(APPEND GENERATED "${SVG_ENTRIES}")
+string(APPEND GENERATED "        };\n    }\n\n")
+string(APPEND GENERATED "    std::string_view GetEditorIconName(EditorIcon icon) noexcept\n    {\n        const auto index = static_cast<std::size_t>(icon);\n        return index < IconNames.size() ? IconNames[index] : std::string_view{};\n    }\n\n")
+string(APPEND GENERATED "    std::string_view GetEditorIconSvg(EditorIcon icon) noexcept\n    {\n        const auto index = static_cast<std::size_t>(icon);\n        return index < IconSvg.size() ? IconSvg[index] : std::string_view{};\n    }\n}\n")
+
+get_filename_component(OUTPUT_DIR "${OUTPUT}" DIRECTORY)
+file(MAKE_DIRECTORY "${OUTPUT_DIR}")
+file(WRITE "${OUTPUT}" "${GENERATED}")

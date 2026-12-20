@@ -64,6 +64,14 @@ namespace Artnae::Editor
         m_AssetTreePanel.SetOpen(false);
     }
 
+    Editor::~Editor()
+    {
+        if (m_ActiveRenderer)
+            m_AssetsBrowserPanel.ReleaseGraphicsResources(*m_ActiveRenderer);
+        else
+            m_AssetsBrowserPanel.ReleaseGraphicsResources();
+    }
+
     void Editor::SetActiveScene(Scene* scene) noexcept
     {
         m_ViewportController.CancelInteraction();
@@ -537,6 +545,7 @@ namespace Artnae::Editor
 
     void Editor::ShutdownViewportRenderer(Renderer& renderer) noexcept
     {
+        m_AssetsBrowserPanel.ReleaseGraphicsResources(renderer);
         m_ViewportController.CancelInteraction();
         m_ViewportRenderer.Shutdown(renderer);
         if (m_ActiveRenderer == &renderer)

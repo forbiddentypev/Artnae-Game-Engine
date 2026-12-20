@@ -101,6 +101,13 @@ namespace Artnae
             const std::filesystem::path& imageFile,
             TextureHandle& texture,
             std::string* error = nullptr);
+        [[nodiscard]] bool CreateTexture(
+            int width,
+            int height,
+            std::span<const std::uint8_t> rgbaPixels,
+            TextureHandle& texture,
+            std::string* error = nullptr);
+        [[nodiscard]] bool GetTextureView(TextureHandle texture, TextureView& view) const noexcept;
         [[nodiscard]] bool DestroyTexture(TextureHandle texture, std::string* error = nullptr);
         [[nodiscard]] bool CreateMaterial(
             const MaterialDescription& description,
