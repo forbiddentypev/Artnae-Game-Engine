@@ -759,22 +759,35 @@ Artnae uses CMake and is organized around three primary build
 configurations.
 
   Target    Responsibility
-  --------- ---------------------------------------------------
+  --------- ---------------------------------------------------------------
   Root      Project configuration and subdirectory management
-  Engine    Builds the Artnae static library
-  Sandbox   Builds an application linked against Artnae
+  Engine    Builds engine subsystem libraries and the `Artnae` aggregate
+  Sandbox   Builds an editor application linked against `ArtnaeEditor`
 
-The Engine target builds a static library:
+Engine sources are organized as explicit per-subsystem static library
+targets with explicitly listed source files and target-scoped dependencies.
+Header-only utilities such as `ArtnaeMath` use `INTERFACE` targets. The
+`ArtnaeRuntime` target links the runtime subsystems, `ArtnaeUI` and
+`ArtnaeImGui` provide the interface layer, and `ArtnaeEditor` links the
+subsystems it needs in addition to the runtime. The original `Artnae` target
+remains as a compatibility aggregate over the base runtime/engine subsystems so
+existing consumers still work.
+
+Sandbox consumes the editor through CMake target linking:
 
 ``` cmake
-add_library(Artnae STATIC ...)
+target_link_libraries(Sandbox PRIVATE ArtnaeEditor)
 ```
 
-Sandbox consumes it through CMake target linking:
+Games consume the runtime through:
 
 ``` cmake
-target_link_libraries(Sandbox PRIVATE Artnae)
+target_link_libraries(OrbitDemo PRIVATE ArtnaeRuntime)
 ```
+
+Only targets in the selected link graph are compiled; editor sources are not
+built for standalone runtime targets, and unrelated third-party implementations
+are not required unless a selected module uses them.
 
 ### Build Requirements
 

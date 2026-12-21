@@ -1,6 +1,9 @@
 
 #pragma once
 
+#include <format>
+#include <string>
+
 namespace Artnae
 {
     class Logger

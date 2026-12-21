@@ -18,7 +18,17 @@ if(ARTNAE_CLANG_EXECUTABLE)
     target_compile_definitions(ArtnaeTests PRIVATE ARTNAE_HAS_GENERATED_REFLECTION=1)
 endif()
 
-target_link_libraries(ArtnaeTests PRIVATE Artnae Catch2::Catch2WithMain)
+target_link_libraries(ArtnaeTests PRIVATE
+    ArtnaeAssets
+    ArtnaeCore
+    ArtnaeMath
+    ArtnaeProject
+    ArtnaeReflection
+    ArtnaeRenderer
+    ArtnaeScene
+    ArtnaeScripting
+    Catch2::Catch2WithMain
+)
 target_include_directories(ArtnaeTests PRIVATE
     ${CMAKE_SOURCE_DIR}/Engine/Artnae
     ${CMAKE_CURRENT_SOURCE_DIR}

@@ -18,7 +18,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The default build includes SDL3, GLAD, the static `Artnae` library, `Sandbox`, and `OrbitDemo`. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
+The default build includes SDL3, GLAD, the static `Artnae` library, `Sandbox`, and `OrbitDemo`. Engine sources are split into explicit per-subsystem CMake targets (for example `ArtnaeCore`, `ArtnaeRenderer`, `ArtnaeRuntime`, and `ArtnaeEditor`), each listing its own sources and linking only the dependencies it uses. Building an individual target such as `OrbitDemo`, `ArtnaeTests`, or `Sandbox` therefore compiles only the modules and third-party libraries in that target's dependency graph; `Artnae` remains a compatibility aggregate for the engine library. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
 
 For headless graphics verification on Linux with a usable offscreen OpenGL driver run
 
