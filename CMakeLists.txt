@@ -20,7 +20,12 @@ add_subdirectory(Engine)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_subdirectory(Tools/ArtnaeHeaderTool)
     add_subdirectory(Sandbox)
+    
+# Demo Games
     add_subdirectory(Games/OrbitDemo)
+    add_subdirectory(Games/Snake)
+    add_subdirectory(Games/EndlessRunner)
+    add_subdirectory(Games/FPS)
 
     if(BUILD_TESTING)
         add_subdirectory(Engine/External/Catch2)
