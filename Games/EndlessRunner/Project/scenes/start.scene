@@ -1,9 +1,0 @@
-ARTNAE_SCENE 2
-entities 2
-entity 0 -1 0 -0.25 -10 0 0 0 1 5 0.5 40
-entity 1 -1 0 5 10 0 0 0 1 1 1 1
-name 0 Track
-component 0 Renderable 1 model=00000000-0000-4000-8000-000000000001 material=00000000-0000-4000-8000-000000000002 mesh=0 skinned=0 visible=1 shadows=1
-name 1 Camera
-component 1 Camera 1 orthographic=0 primary=1 verticalFov=65 orthographicHeight=16 nearPlane=0.1 farPlane=100
-component 1 AudioListener 1 primary=1

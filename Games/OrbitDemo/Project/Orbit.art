@@ -1,7 +1,0 @@
-artnae_project 1
-id = 00000000-0000-4000-8000-000000000100
-name = OrbitDemo
-version = 0.1.0
-root = .
-asset_database = .artnae/assets.artdb
-startup_scene = scenes/start.scene

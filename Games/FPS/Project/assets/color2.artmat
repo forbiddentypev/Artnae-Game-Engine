@@ -1,3 +1,0 @@
-vertex = basic.vert
-fragment = basic.frag
-tint = 0.10, 0.16, 0.22, 1
