@@ -1,4 +1,5 @@
 #include "ViewportPanel.h"
+#include "EditorDock.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -43,6 +44,7 @@ namespace Artnae::Editor
     {
         if (!IsOpen())
             return {};
+        ApplyPanelRedock(const_cast<ViewportPanel&>(*this));
         if (!ImGui::Begin(GetName()))
         {
             ImGui::End();
@@ -131,6 +133,7 @@ namespace Artnae::Editor
                 context.Viewport->CancelInteraction();
             return;
         }
+        ApplyPanelRedock(*this);
         if (!ImGui::Begin(GetName()))
         {
             ReleaseActiveItem();

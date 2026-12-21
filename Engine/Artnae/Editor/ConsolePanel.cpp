@@ -1,5 +1,6 @@
 #include "ConsolePanel.h"
 #include "Editor.h"
+#include "EditorDock.h"
 
 #include <imgui.h>
 
@@ -11,6 +12,7 @@ namespace Artnae::Editor
     {
         if (!IsOpen())
             return;
+        ApplyPanelRedock(*this);
         if (!ImGui::Begin(GetName()))
         {
             ImGui::End();

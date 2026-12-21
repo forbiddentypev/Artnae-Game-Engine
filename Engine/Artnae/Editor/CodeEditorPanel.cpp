@@ -1,4 +1,5 @@
 #include "CodeEditorPanel.h"
+#include "EditorDock.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -1176,6 +1177,7 @@ namespace Artnae::Editor
         if (m_Documents.empty())
         {
             bool open = IsOpen();
+            ApplyPanelRedock(*this);
             if (ImGui::Begin(GetName(), &open))
             {
                 if (m_DefaultDockId == 0)
@@ -1185,6 +1187,13 @@ namespace Artnae::Editor
             ImGui::End();
             SetOpen(open);
             return;
+        }
+
+        if (ConsumePanelRedockRequest())
+        {
+            m_RedockDocuments = true;
+            if (auto active = m_Documents.find(m_ActiveKey); active != m_Documents.end())
+                active->second.FocusRequested = true;
         }
 
         std::vector<std::string> closedKeys;

@@ -35,6 +35,8 @@ namespace
 
 TEST_CASE("Runtime resources share payloads and release on the last reference")
 {
+    if (!std::filesystem::is_directory(ARTNAE_DEMO_PROJECT_DIR))
+        SKIP("OrbitDemo project fixture is not present in this checkout.");
     DemoProject demo;
     ProjectManager projects;
     std::string error;
@@ -137,6 +139,8 @@ TEST_CASE("Bullet bodies synchronize transforms and emit filtered contact transi
 
 TEST_CASE("Runtime scenes round trip and audio sources shut down")
 {
+    if (!std::filesystem::is_directory(ARTNAE_DEMO_PROJECT_DIR))
+        SKIP("OrbitDemo project fixture is not present in this checkout.");
     DemoProject demo;
     RegisterRuntimeComponents();
     Scene scene;

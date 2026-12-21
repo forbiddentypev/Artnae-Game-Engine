@@ -1,4 +1,5 @@
 #include "AssetsBrowserPanel.h"
+#include "EditorDock.h"
 
 #include "AssetBrowserModel.h"
 #include "CodeEditorPanel.h"
@@ -489,6 +490,7 @@ namespace Artnae::Editor
     {
         if (!IsOpen())
             return;
+        ApplyPanelRedock(*this);
         if (!ImGui::Begin(GetName()))
         {
             ImGui::End();

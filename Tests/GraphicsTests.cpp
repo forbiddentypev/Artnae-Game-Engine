@@ -1899,7 +1899,77 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         REQUIRE(console->DockNode->TabBar != nullptr);
         REQUIRE(console->DockNode->TabBar->SelectedTabId == console->TabId);
 
-        // Build creates the Game Panel docked beside the Viewport; it was absent before.
+        // On-demand panels open as docks, not floating windows, from the Panels menu.
+        // Game View docks beside the Viewport; Asset Tree docks beside the Hierarchy.
+        REQUIRE(editor.SetPanelVisible("Game", true));
+        REQUIRE(editor.HasGamePanel());
+        REQUIRE(editor.SetPanelVisible("Asset Tree", true));
+        renderFrame();
+        renderFrame();
+        ImGuiWindow* onDemandGame = ImGui::FindWindowByName("Game");
+        REQUIRE(onDemandGame != nullptr);
+        REQUIRE(onDemandGame->DockNode != nullptr);
+        REQUIRE(onDemandGame->DockNode == viewport->DockNode);
+        ImGuiWindow* onDemandAssetTree = ImGui::FindWindowByName("Asset Tree");
+        REQUIRE(onDemandAssetTree != nullptr);
+        REQUIRE(onDemandAssetTree->DockNode != nullptr);
+        REQUIRE(onDemandAssetTree->DockNode == hierarchy->DockNode);
+
+        // Closing the selected Game tab returns the centre dock to the Viewport.
+        REQUIRE(editor.SetPanelVisible("Game", false));
+        for (int frame = 0; frame < 3; ++frame)
+            renderFrame();
+        REQUIRE_FALSE(editor.IsPanelVisible("Game"));
+        REQUIRE(onDemandGame->DockNode == nullptr);
+        REQUIRE(viewport->DockNode != nullptr);
+        REQUIRE(viewport->DockNode->SelectedTabId == viewport->TabId);
+        REQUIRE_FALSE(viewport->Hidden);
+
+        // Re-opening from the Panels menu re-docks the panel and selects its tab.
+        REQUIRE(editor.SetPanelVisible("Game", true));
+        for (int frame = 0; frame < 2; ++frame)
+            renderFrame();
+        REQUIRE(ImGui::FindWindowByName("Game") != nullptr);
+        REQUIRE(ImGui::FindWindowByName("Game")->DockNode == viewport->DockNode);
+        REQUIRE(viewport->DockNode->SelectedTabId == ImGui::FindWindowByName("Game")->TabId);
+
+        // Asset Tree also closes back to the Hierarchy tab and reopens docked.
+        REQUIRE(editor.SetPanelVisible("Asset Tree", false));
+        for (int frame = 0; frame < 3; ++frame)
+            renderFrame();
+        REQUIRE(onDemandAssetTree->DockNode == nullptr);
+        REQUIRE(hierarchy->DockNode != nullptr);
+        REQUIRE(hierarchy->DockNode->SelectedTabId == hierarchy->TabId);
+        REQUIRE(editor.SetPanelVisible("Asset Tree", true));
+        for (int frame = 0; frame < 2; ++frame)
+            renderFrame();
+        REQUIRE(onDemandAssetTree->DockNode == hierarchy->DockNode);
+        REQUIRE(editor.SetPanelVisible("Asset Tree", false));
+
+        // Reset Layout brings the default docked workspace back after panels are closed.
+        REQUIRE(editor.SetPanelVisible("Game", false));
+        for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
+            REQUIRE(editor.SetPanelVisible(panel, false));
+        for (int frame = 0; frame < 3; ++frame)
+            renderFrame();
+        editor.ResetLayout();
+        for (int frame = 0; frame < 4; ++frame)
+            renderFrame();
+        for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
+        {
+            REQUIRE(editor.IsPanelVisible(panel));
+            ImGuiWindow* restored = ImGui::FindWindowByName(panel);
+            INFO("panel: " << panel);
+            REQUIRE(restored != nullptr);
+            REQUIRE(restored->DockNode != nullptr);
+            // Asset Browser shares the bottom dock as a background tab behind Console.
+            if (std::string_view{panel} != "Asset Browser")
+                REQUIRE_FALSE(restored->Hidden);
+        }
+        // Reset Layout does not reopen on-demand panels that were closed.
+        REQUIRE_FALSE(editor.IsPanelVisible("Game"));
+
+        // Build creates and shows the closed Game Panel docked beside the Viewport.
         editor.TriggerProjectBuild();
         REQUIRE(editor.HasGamePanel());
         REQUIRE(editor.IsPanelVisible("Game"));
@@ -1942,6 +2012,8 @@ TEST_CASE("Editor Play Mode isolates scene changes and restores selection")
 {
     if (!IsViewportGraphicsTestEnabled())
         SKIP("No desktop display is available for the Play Mode test.");
+    if (!std::filesystem::is_directory(ARTNAE_TEST_DEMO_DIR))
+        SKIP("OrbitDemo project fixture is not present in this checkout.");
 
     Artnae::Window window;
     std::string error;

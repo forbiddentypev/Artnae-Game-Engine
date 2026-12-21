@@ -1,4 +1,5 @@
 #include "GamePanel.h"
+#include "EditorDock.h"
 
 #include <imgui.h>
 
@@ -8,6 +9,7 @@ namespace Artnae::Editor
     {
         if (!IsOpen())
             return {};
+        ApplyPanelRedock(const_cast<GamePanel&>(*this));
         if (!ImGui::Begin(GetName()))
         {
             ImGui::End();
@@ -22,6 +24,7 @@ namespace Artnae::Editor
     {
         if (!IsOpen())
             return;
+        ApplyPanelRedock(*this);
         if (!ImGui::Begin(GetName()))
         {
             ImGui::End();

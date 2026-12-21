@@ -7,6 +7,8 @@
 #include "CodeEditorPanel.h"
 #include "GamePanel.h"
 #include "InspectorPanel.h"
+#include "ObjectCreationWindow.h"
+#include "PrimitiveAssets.h"
 #include "ProjectHub.h"
 #include "ProjectSettingsPanel.h"
 #include "SceneHierarchyPanel.h"
@@ -106,6 +108,24 @@ namespace Artnae::Editor
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
         // An empty entity clears selection. Invalid entities leave it unchanged.
         [[nodiscard]] bool SetSelection(Entity entity) noexcept;
+        // Creates a primitive-backed entity in Edit Mode, generating and registering project assets on demand.
+        [[nodiscard]] bool CreatePrimitive(PrimitiveType type, std::string* error = nullptr);
+        // Creates an empty scene entity in Edit Mode without requiring a project or model assets.
+        [[nodiscard]] bool CreateEmptyEntity(std::string* error = nullptr);
+        void ShowObjectCreationWindow() noexcept { m_ObjectCreationWindow.Open(); }
+        void HideObjectCreationWindow() noexcept { m_ObjectCreationWindow.Close(); }
+        [[nodiscard]] bool IsObjectCreationWindowOpen() const noexcept
+        {
+            return m_ObjectCreationWindow.IsOpen();
+        }
+        [[nodiscard]] ObjectCreationWindow& GetObjectCreationWindow() noexcept
+        {
+            return m_ObjectCreationWindow;
+        }
+        [[nodiscard]] const ObjectCreationWindow& GetObjectCreationWindow() const noexcept
+        {
+            return m_ObjectCreationWindow;
+        }
         [[nodiscard]] const std::vector<std::string>& GetConsoleMessages() const noexcept
         {
             return m_ConsoleMessages;
@@ -172,6 +192,7 @@ namespace Artnae::Editor
         void RenderDockspace();
         void PollBuildCompletion();
         void BuildDockLayout(bool reset);
+        GamePanel& EnsureGamePanel();
         [[nodiscard]] EditorPanel* FindPanel(std::string_view panelName) noexcept;
         [[nodiscard]] const EditorPanel* FindPanel(std::string_view panelName) const noexcept;
         void MarkProjectHubCloseRequested() noexcept;
@@ -208,6 +229,7 @@ namespace Artnae::Editor
         ViewportRenderer m_ViewportRenderer;
         Renderer* m_ActiveRenderer = nullptr;
         SceneHierarchyPanel m_SceneHierarchyPanel;
+        ObjectCreationWindow m_ObjectCreationWindow;
         AssetTreePanel m_AssetTreePanel;
         InspectorPanel m_InspectorPanel;
         AssetsBrowserPanel m_AssetsBrowserPanel;
@@ -215,6 +237,7 @@ namespace Artnae::Editor
         ProjectSettingsPanel m_ProjectSettingsPanel;
         std::unique_ptr<CodeEditorPanel> m_CodeEditorPanel;
         unsigned int m_CodeEditorDockId = 0;
+        unsigned int m_GameDockId = 0;
         std::array<EditorPanel*, 7> m_Panels;
         PanelSize m_ViewportContentSize;
         PanelSize m_GameContentSize;

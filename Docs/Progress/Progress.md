@@ -1,6 +1,6 @@
 # Artnae Development Progress
 
-Updated: 2026-12-19
+Updated: 2026-12-21
 
 ## Sandbox Empty Scene — 2026-12-20
 
@@ -682,3 +682,71 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Verification passed for the full workspace build, all four CTest suites,
   the graphics-backed Play Mode test (26 assertions), and the standalone
   Orbit Demo offscreen verification with null audio.
+
+## Stage 1 — Editor Foundation & Visible UI (2026-12-21)
+
+### Delivered
+
+- Made the Game View reachable on demand from the Panels menu (as well as Play and Build) instead of waiting for a build, and docked it beside the Viewport. Panels reopened from the Panels menu now return to their default dock and focus their tab; the C++ Editor and its open document windows follow the same redock path.
+- Wired **Panels → Reset Layout** to `Editor::ResetLayout`, which restores the default workspace panels (Viewport, Hierarchy, Inspector, Console, Asset Browser) without forcing hidden opt-in or on-demand panels open. Asset Tree and Project Settings remain hidden by default but dock into the right column when toggled.
+- Added `EditorSelection.h` display-name, handle, and ancestry helpers shared by Hierarchy and Inspector: named entities show their name, unnamed entities use `Entity <index>`, and handles use `index:generation`.
+- Improved the Scene Hierarchy with display names, per-entity ImGui IDs, tooltip handles, dead-entity filtering, and a context menu for Focus in Viewport and Delete (clearing selection when the selected entity is deleted).
+- Improved the Inspector to follow `PanelContext::Selection` with an editable entity name and handle, Transform editing with degree-based rotation synchronized against external quaternion changes, per-field reset context menus and Reset Transform, a parent picker excluding self and descendants, world position, Focus in Viewport, and Renderable/Camera component summaries.
+- Added headless ImGui panel-render tests and layout tests covering live, cleared, destroyed, and stale selections; selection helpers; ResetLayout; on-demand Game/Asset Tree docking, tab selection, reopen, and reset behavior.
+
+### Affected files
+
+- `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`, `EditorPanel.h`, `EditorDock.h` (new), `EditorSelection.h` (new)
+- `Engine/Artnae/Editor/GamePanel.cpp`, `InspectorPanel.h`, `InspectorPanel.cpp`, `SceneHierarchyPanel.cpp`
+- `Engine/Artnae/Editor/AssetTreePanel.cpp`, `AssetsBrowserPanel.cpp`, `CodeEditorPanel.cpp`, `ConsolePanel.cpp`, `ProjectSettingsPanel.cpp`, `ViewportPanel.cpp`
+- `Tests/EditorTests.cpp`, `Tests/GraphicsTests.cpp`, `Tests/RuntimeTests.cpp`
+- `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`
+
+### Verification
+
+```sh
+cmake --build build --parallel
+SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+```
+
+- Workspace build succeeded.
+- Full CTest passed 4/4 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`, `ArtnaeRuntimeTests`).
+- `ArtnaeEditorTests`: 42 test cases / 944 assertions passed.
+- `ArtnaeGraphicsTests`: 15 test cases / 1107 assertions passed; 14 passed and 1 skipped (Editor Play Mode requires the removed OrbitDemo fixture).
+- `ArtnaeRuntimeTests`: 4 test cases / 257 assertions passed; 2 passed and 2 skipped (OrbitDemo fixture).
+- Layout test created a project, rendered the editor workspace offscreen, and verified default docking, on-demand Game/Asset Tree visibility and redocking, tab selection, Reset Layout, and Hub-to-workspace transition.
+- Offscreen Sandbox launch initialized and started the application; interactive desktop appearance was not visually inspected.
+
+### Known limitations
+
+- OrbitDemo-dependent graphics/runtime tests skip cleanly because `Games/OrbitDemo/Project` is not present in this checkout.
+- Interactive appearance and pointer-driven menu clicks were not manually inspected; verification used offscreen OpenGL and headless ImGui panel tests.
+
+## Stage 2 — Scene Authoring & Primitive Objects (2026-12-22)
+
+### Delivered
+
+- Added an Object Creation window with Objects, Lights, Cameras, and UI categories. The latter three are visibly reserved and explain that their object types are not yet available.
+- Added Cube/Box, Sphere, Cylinder, Capsule, Plane, and Quad as lazy, triangulated OBJ assets. A shared default lit material and GLSL shaders are created under the project `assets/` directory when needed. Existing files are preserved, registry metadata is refreshed, and the generated resources are loaded through `ResourceManager` before an entity is created.
+- Added editor creation paths that attach persistent model/material IDs through `RenderableComponent`, set a ground-aware default transform and name, and select the new entity. Empty entities remain independently available, including without an open project.
+- Added chooser entry points to Scene and Scene Hierarchy. The Inspector shows the selected object's transform and renderable asset references.
+- Added tests for all generated mesh formats and resource loads, asset reuse and persistence, primitive entity defaults and selection, save/reopen references, empty entities, and chooser lifecycle/error behavior.
+
+### Affected files
+
+- `Engine/Artnae/Editor/ObjectCreationWindow.h`, `ObjectCreationWindow.cpp`, `PrimitiveAssets.h`, `PrimitiveAssets.cpp`
+- `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`, `SceneHierarchyPanel.cpp`, `InspectorPanel.h`, `InspectorPanel.cpp`
+- `Engine/CMakeLists.txt`, `Tests/EditorTests.cpp`, `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`
+
+### Verification
+
+- `CCACHE_DISABLE=1 cmake --build build --target Sandbox ArtnaeTests ArtnaeEditorTests ArtnaeGraphicsTests ArtnaeRuntimeTests --parallel 4` succeeded. Caching was disabled because the configured cache directory is read-only in this environment.
+- The final offscreen CTest run passed all four suites: `ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`, and `ArtnaeRuntimeTests` (100%). `ArtnaeEditorTests` passed 45 cases and 7,209 assertions.
+- The scene round-trip test verifies that the saved scene is indexed as an asset after reopening. The chooser test checks its explicit open state because ImGui retains window metadata after a window stops rendering.
+- Verification used offscreen rendering. A human-driven desktop walkthrough of each primitive is still pending.
+
+### Known limitations
+
+- Lights, Cameras, and UI are category placeholders for future object types.
+- Primitive geometry is stored as OBJ source assets and shares one default material. There is no primitive-specific material editing or mesh parameter UI yet.
+- The current test suite validates mesh/resource validity and scene round-tripping. It does not visually compare every primitive in a desktop viewport.

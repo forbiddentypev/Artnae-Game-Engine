@@ -557,16 +557,37 @@ result marshaling. The Viewport and Game panels display Renderer-owned
 off-screen targets; the panels report their content sizes and the
 application resizes, releases, or recreates those targets through
 `Renderer` without introducing an Editor-specific rendering system. The
-default dock layout places the Viewport across the centre, Hierarchy
-above Inspector in an even right column, and Asset Browser with Console
-as bottom-centre tabs (Console selected by default). Asset Tree is
-hidden by default and excluded from the layout but stays registered and
-toggleable from the Panels menu; Project Settings also starts hidden.
-The first workspace frame builds this layout, the Panels menu can reset
-it, and `SetLayoutFile` makes ImGui load and save customized docking
-state between sessions. A `.version` marker beside the layout file
-discards persisted layouts from older schema versions once so the new
-default applies.
+default dock layout places the Viewport across the centre with Game
+as an alternate tab, Hierarchy above Inspector in an even right column
+with Asset Tree and Project Settings as alternate tabs in those docks,
+and Asset Browser with Console as bottom-centre tabs (Console selected
+by default). Asset Tree and Project Settings are hidden by default but
+stay registered and toggleable from the Panels menu. Game and C++ Editor
+are created on demand when first shown from the Panels menu (or by
+Play/Build and opening a source file respectively). Closing a panel
+removes it from the workspace; reopening it restores it to its default
+dock and focuses its tab. The first workspace frame builds this layout,
+the Panels menu's Reset Layout restores the default workspace panels
+without forcing hidden opt-in or on-demand panels open, and
+`SetLayoutFile` makes ImGui load and save customized docking state
+between sessions. A `.version` marker beside the layout file discards
+persisted layouts from older schema versions once so the new default
+applies.
+
+`EditorSelection.h` provides the display-name, handle, and ancestry
+helpers shared by the Hierarchy and Inspector: named entities show their
+NameComponent, unnamed entities use `Entity <index>`, and handles render
+as `index:generation`. The Hierarchy lists live entities under their
+display names with per-entity ImGui IDs, tooltip handles, selection, and
+a context menu for Focus in Viewport and Delete (clearing selection when
+the selected entity is deleted). The Inspector follows
+`PanelContext::Selection`: it shows an editable entity name and handle,
+Transform editing with degree-based rotation cached to the quaternion
+and resynchronized on external changes, per-field reset context menus
+and Reset Transform, a parent picker excluding the entity and its
+descendants, world position, Focus in Viewport, and Renderable/Camera
+component summaries. Panels return to their dock through a pending
+`EditorPanel` redock request applied before `ImGui::Begin`.
 
 `Editor` owns the Project Hub, Game Panel, and Code Editor through
 `std::unique_ptr` and creates them lazily. At normal launch the Project
@@ -576,10 +597,11 @@ successful Create/Open/Import marks the hub for deferred destruction
 after rendering so member callbacks never destroy the active hub; failed
 or cancelled operations keep it alive with inline state. Hiding keeps
 the hub instance available, while **Project → Switch Project...**
-creates/shows it again after destruction. The Game Panel is absent until
-Build is invoked, is created/shown once (reused across builds), docks as
-a tab beside the Viewport, and its render target is released when the
-panel size becomes zero or on shutdown. The C++ Editor is absent until a
+creates/shows it again after destruction. The Game Panel is created on
+demand when first shown from the Panels menu, Start Play, or
+TriggerProjectBuild; its instance is reused, it docks as a tab beside
+the Viewport, and its render target is released when the panel size
+becomes zero or on shutdown. The C++ Editor is absent until a
 supported source file is opened; `PanelContext::Owner` resolves it
 through `Editor::OpenSourceFile`/`OpenSourceAtLocation` (Asset Browser
 double-click and Console diagnostic jumps), one instance is reused
@@ -587,6 +609,24 @@ across files, and it is destroyed once closed with no open documents.
 Rename/move re-keying applies only when a C++ Editor instance exists.
 `PanelContext` stores `Owner` rather than a raw Code Editor pointer,
 avoiding dangling references as lazily owned panels are released.
+
+#### Scene object creation
+
+The Scene menu and Hierarchy open the Object Creation window. Its
+Objects category creates an empty entity or one of six unit primitives:
+Cube/Box, Sphere, Cylinder, Capsule, Plane, and Quad. Light, Camera, and
+UI categories reserve the future grouping and currently report that no
+objects are available. Primitive OBJ geometry is generated lazily under
+`assets/models/primitives/`; a shared default lit material and its GLSL
+files are added under `assets/` when first needed. Existing files are
+preserved. The asset registry scans and saves the generated assets, and
+`ResourceManager` validates their model and material data before the
+Editor creates an entity with a `RenderableComponent` referencing their
+persistent asset IDs. Repeated creations reuse the same asset records.
+Created entities are selected immediately, so the Hierarchy and Inspector
+show the new object and its transform/renderable data. Empty entities do
+not require a project. Primitive creation requires an initialized project
+asset registry. Deleting a scene entity does not delete its shared files.
 
 #### Editor Viewport 2.0
 

@@ -3,13 +3,23 @@
 #include <Editor/Editor.h>
 #include <Editor/EditorCamera.h>
 #include <Editor/EditorIcons.h>
+#include <Editor/EditorSelection.h>
+#include <Editor/InspectorPanel.h>
+#include <Editor/ObjectCreationWindow.h>
+#include <Editor/PrimitiveAssets.h>
+#include <Editor/SceneHierarchyPanel.h>
 #include <Editor/ViewportController.h>
 #include <Editor/ViewportRenderer.h>
 #include <Math/Math.h>
 #include <Project/Project.h>
 #include <Renderer/Renderer.h>
+#include <Resources/ResourceManager.h>
+#include <Runtime/RuntimeComponents.h>
 #include <Scene/Scene.h>
 #include <Scripting/Scripting.h>
+
+#include <imgui.h>
+#include <imgui_internal.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -17,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -80,6 +91,22 @@ namespace
     {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
+
+    // Headless ImGui context for panel rendering tests; no platform or renderer backend.
+    struct ScopedImGuiContext
+    {
+        ScopedImGuiContext()
+        {
+            Context = ImGui::CreateContext();
+            ImGui::SetCurrentContext(Context);
+        }
+        ~ScopedImGuiContext()
+        {
+            if (Context)
+                ImGui::DestroyContext(Context);
+        }
+        ImGuiContext* Context = nullptr;
+    };
 }
 
 TEST_CASE("Editor SVG icons embed and rasterize to tintable RGBA artwork")
@@ -515,9 +542,15 @@ TEST_CASE("Editor defaults hide Asset Tree while keeping Asset Browser in the wo
     REQUIRE(editor.SetPanelVisible("Asset Browser", true));
     REQUIRE(editor.IsPanelVisible("Asset Browser"));
 
-    // Game cannot be shown from the Panels menu before Build creates it.
-    REQUIRE_FALSE(editor.SetPanelVisible("Game", true));
+    // Game View can be created on demand from the Panels menu, like the C++ Editor.
     REQUIRE_FALSE(editor.HasGamePanel());
+    REQUIRE(editor.SetPanelVisible("Game", true));
+    REQUIRE(editor.HasGamePanel());
+    REQUIRE(editor.IsPanelVisible("Game"));
+    REQUIRE(editor.SetPanelVisible("Game", false));
+    REQUIRE_FALSE(editor.IsPanelVisible("Game"));
+    REQUIRE(editor.SetPanelVisible("Game", true));
+    REQUIRE(editor.IsPanelVisible("Game"));
     REQUIRE_FALSE(editor.SetPanelVisible("Unknown Panel", true));
 }
 
@@ -589,7 +622,7 @@ TEST_CASE("C++ Editor is created on demand, reused across files, and released wh
     std::filesystem::remove_all(root);
 }
 
-TEST_CASE("Game Panel is created only when a build is invoked and reused across requests")
+TEST_CASE("Game Panel is created lazily, reused across requests, and owned by the editor")
 {
     const auto root = EditorTestRoot("game_panel_lifecycle");
     ResetDirectory(root);
@@ -603,7 +636,7 @@ TEST_CASE("Game Panel is created only when a build is invoked and reused across 
     REQUIRE(error.empty());
     REQUIRE_FALSE(editor.HasGamePanel());
 
-    // Build creates and shows one Game Panel; the async build fails fast without CMakeLists.
+    // Build creates and shows the one lazy Game Panel; the async build fails fast without CMakeLists.
     editor.TriggerProjectBuild();
     REQUIRE(editor.HasGamePanel());
     REQUIRE(editor.IsPanelVisible("Game"));
@@ -1361,4 +1394,577 @@ TEST_CASE("Play Mode rejects missing scene and renderer without changing state")
     editor.PausePlay();
     editor.StopPlay();
     REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+}
+
+TEST_CASE("Selection helpers prefer entity names and fall back to stable handles")
+{
+    Artnae::Scene scene;
+    const auto root = scene.CreateEntity("Root");
+    const auto unnamed = scene.CreateEntity();
+    const auto emptyName = scene.CreateEntity(std::string{});
+    const auto child = scene.CreateEntity("Child");
+    REQUIRE(scene.SetParent(child, unnamed));
+
+    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, root) == "Root");
+    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, unnamed) ==
+        "Entity " + std::to_string(unnamed.GetIndex()));
+    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, emptyName) ==
+        "Entity " + std::to_string(emptyName.GetIndex()));
+    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, {}) == "None");
+    REQUIRE(Artnae::Editor::GetEntityHandleLabel(root) ==
+        std::to_string(root.GetIndex()) + ":" + std::to_string(root.GetGeneration()));
+
+    REQUIRE(Artnae::Editor::IsEntityOrAncestor(scene, unnamed, child));
+    REQUIRE(Artnae::Editor::IsEntityOrAncestor(scene, child, child));
+    REQUIRE_FALSE(Artnae::Editor::IsEntityOrAncestor(scene, child, unnamed));
+    REQUIRE_FALSE(Artnae::Editor::IsEntityOrAncestor(scene, root, child));
+
+    scene.SetName(root, "Renamed");
+    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, root) == "Renamed");
+}
+
+TEST_CASE("Reset Layout restores default workspace panels without changing opt-in panels")
+{
+    Artnae::Editor::Editor editor;
+    for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
+    {
+        REQUIRE(editor.IsPanelVisible(panel));
+        REQUIRE(editor.SetPanelVisible(panel, false));
+        REQUIRE_FALSE(editor.IsPanelVisible(panel));
+    }
+    REQUIRE(editor.SetPanelVisible("Asset Tree", true));
+    REQUIRE_FALSE(editor.IsPanelVisible("Project Settings"));
+    REQUIRE(editor.SetPanelVisible("Game", true));
+    REQUIRE(editor.SetPanelVisible("Game", false));
+
+    editor.ResetLayout();
+    for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
+        REQUIRE(editor.IsPanelVisible(panel));
+    REQUIRE(editor.IsPanelVisible("Asset Tree"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Project Settings"));
+    // Reset Layout restores default docks without re-opening closed on-demand panels.
+    REQUIRE_FALSE(editor.IsPanelVisible("Game"));
+    REQUIRE(editor.HasGamePanel());
+}
+
+TEST_CASE("Hierarchy and Inspector panels render live, cleared, and invalid selections headlessly")
+{
+    ScopedImGuiContext imguiContext;
+    REQUIRE(imguiContext.Context != nullptr);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 720.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    io.Fonts->AddFontDefault();
+    unsigned char* pixelData = nullptr;
+    int atlasWidth = 0;
+    int atlasHeight = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixelData, &atlasWidth, &atlasHeight);
+    io.Fonts->SetTexID(ImTextureID{1});
+
+    Artnae::RegisterRuntimeComponents();
+    Artnae::Scene scene;
+    const auto root = scene.CreateEntity("Root");
+    const auto child = scene.CreateEntity("Child");
+    REQUIRE(scene.SetParent(child, root));
+    scene.GetRegistry().Get<Artnae::Transform>(child).Position = {1.0f, 2.0f, 3.0f};
+    scene.GetRegistry().Emplace<Artnae::RenderableComponent>(child);
+    scene.GetRegistry().Emplace<Artnae::CameraComponent>(child);
+
+    Artnae::Entity selection = root;
+    Artnae::Editor::PanelContext context;
+    context.ActiveScene = &scene;
+    context.Selection = &selection;
+    Artnae::Editor::InspectorPanel inspector;
+    Artnae::Editor::SceneHierarchyPanel hierarchy;
+
+    const auto renderFrame = [&]() {
+        ImGui::NewFrame();
+        hierarchy.Render(context);
+        inspector.Render(context);
+        ImGui::Render();
+    };
+
+    // New ImGui windows autosize on their first frame and become visible on the next one.
+    renderFrame();
+    renderFrame();
+    ImGuiWindow* inspectorWindow = ImGui::FindWindowByName("Inspector");
+    ImGuiWindow* hierarchyWindow = ImGui::FindWindowByName("Hierarchy");
+    REQUIRE(inspectorWindow != nullptr);
+    REQUIRE(hierarchyWindow != nullptr);
+    REQUIRE_FALSE(inspectorWindow->Hidden);
+    REQUIRE_FALSE(hierarchyWindow->Hidden);
+    REQUIRE(inspectorWindow->ContentSize.y > 0.0f);
+    REQUIRE(hierarchyWindow->ContentSize.y > 0.0f);
+
+    // Selecting an entity with Transform, Renderable, and Camera components renders them.
+    selection = child;
+    renderFrame();
+    REQUIRE(ImGui::FindWindowByName("Inspector")->ContentSize.y > 0.0f);
+
+    // Cleared selection, destroyed selection, and stale handles render placeholders.
+    selection = {};
+    renderFrame();
+    selection = child;
+    renderFrame();
+    REQUIRE(scene.DestroyEntity(child));
+    renderFrame();
+    const auto stale = scene.CreateEntity("Stale");
+    REQUIRE(scene.DestroyEntity(stale));
+    selection = stale;
+    renderFrame();
+}
+
+TEST_CASE("Primitive assets generate valid geometry, material, and shaders idempotently")
+{
+    const auto root = EditorTestRoot("primitive_assets");
+    ResetDirectory(root);
+
+    Artnae::AssetRegistry registry;
+    std::string error;
+    REQUIRE(registry.Initialize(root, ".artnae/assets.artdb", &error));
+    REQUIRE(registry.Scan(&error));
+    REQUIRE(registry.GetRecords().empty());
+    REQUIRE_FALSE(std::filesystem::exists(root / "assets"));
+
+    Artnae::Editor::PrimitiveAssetIds uninitializedAssets;
+    {
+        Artnae::AssetRegistry uninitialized;
+        REQUIRE_FALSE(Artnae::Editor::EnsurePrimitiveAssets(
+            uninitialized, Artnae::Editor::PrimitiveType::Cube, uninitializedAssets, &error));
+        REQUIRE_FALSE(error.empty());
+        REQUIRE_FALSE(uninitializedAssets.Model.IsValid());
+        REQUIRE_FALSE(uninitializedAssets.Material.IsValid());
+    }
+
+    Artnae::Editor::PrimitiveAssetIds firstAssets;
+    REQUIRE(Artnae::Editor::EnsurePrimitiveAssets(
+        registry, Artnae::Editor::PrimitiveType::Cube, firstAssets, &error));
+    REQUIRE(error.empty());
+    REQUIRE(firstAssets.Model.IsValid());
+    REQUIRE(firstAssets.Material.IsValid());
+    // Only the requested primitive is generated; other primitives stay lazy.
+    REQUIRE(std::filesystem::is_regular_file(root / "assets/models/primitives/Cube.obj"));
+    REQUIRE_FALSE(std::filesystem::exists(root / "assets/models/primitives/Sphere.obj"));
+    REQUIRE(std::filesystem::is_regular_file(root / "assets/shaders/DefaultLit.vert"));
+    REQUIRE(std::filesystem::is_regular_file(root / "assets/shaders/DefaultLit.frag"));
+    REQUIRE(std::filesystem::is_regular_file(root / "assets/materials/DefaultLit.artmat"));
+    REQUIRE(std::filesystem::is_regular_file(root / ".artnae/assets.artdb"));
+
+    const Artnae::AssetRecord* materialRecord = registry.Find(firstAssets.Material);
+    REQUIRE(materialRecord != nullptr);
+    REQUIRE(materialRecord->Type == Artnae::AssetType::Material);
+    REQUIRE(materialRecord->RelativePath.generic_string() == "assets/materials/DefaultLit.artmat");
+    REQUIRE(materialRecord->Dependencies.size() == 2);
+    const Artnae::AssetRecord* vertexRecord =
+        registry.FindByPath("assets/shaders/DefaultLit.vert");
+    const Artnae::AssetRecord* fragmentRecord =
+        registry.FindByPath("assets/shaders/DefaultLit.frag");
+    REQUIRE(vertexRecord != nullptr);
+    REQUIRE(fragmentRecord != nullptr);
+    REQUIRE(vertexRecord->Type == Artnae::AssetType::Shader);
+    REQUIRE(fragmentRecord->Type == Artnae::AssetType::Shader);
+    REQUIRE(std::find(materialRecord->Dependencies.begin(), materialRecord->Dependencies.end(),
+        vertexRecord->Id) != materialRecord->Dependencies.end());
+    REQUIRE(std::find(materialRecord->Dependencies.begin(), materialRecord->Dependencies.end(),
+        fragmentRecord->Id) != materialRecord->Dependencies.end());
+    REQUIRE(registry.GetWarnings().empty());
+
+    std::array<Artnae::AssetId, Artnae::Editor::PrimitiveTypeCount> modelIds;
+    Artnae::ResourceManager resources;
+    resources.Initialize(&registry, root);
+    const Artnae::ResourceHandle materialHandle =
+        resources.LoadAsset<Artnae::MaterialData>(firstAssets.Material, &error);
+    REQUIRE(materialHandle);
+    const auto* material = resources.Get<Artnae::MaterialData>(materialHandle);
+    REQUIRE(material != nullptr);
+    REQUIRE(material->IsValid());
+    REQUIRE(material->Texture == nullptr);
+    REQUIRE(material->Shader.VertexSource.find("a_Position") != std::string::npos);
+    REQUIRE(material->Shader.FragmentSource.find("u_DirectionalLightColor") != std::string::npos);
+    REQUIRE(resources.Release(materialHandle));
+
+    for (std::size_t index = 0; index < Artnae::Editor::PrimitiveTypes.size(); ++index)
+    {
+        const Artnae::Editor::PrimitiveType type = Artnae::Editor::PrimitiveTypes[index];
+        Artnae::Editor::PrimitiveAssetIds assets = firstAssets;
+        if (index > 0)
+            REQUIRE(Artnae::Editor::EnsurePrimitiveAssets(registry, type, assets, &error));
+        REQUIRE(error.empty());
+        REQUIRE(assets.Material == firstAssets.Material);
+        modelIds[index] = assets.Model;
+        const Artnae::AssetRecord* modelRecord = registry.Find(assets.Model);
+        REQUIRE(modelRecord != nullptr);
+        REQUIRE(modelRecord->Type == Artnae::AssetType::Model);
+        REQUIRE(modelRecord->RelativePath.generic_string() ==
+            "assets/models/primitives/" +
+            std::string{Artnae::Editor::GetPrimitiveDefaultName(type)} + ".obj");
+        REQUIRE(modelRecord->Dependencies.empty());
+
+        const std::string obj = ReadText(root / modelRecord->RelativePath);
+        REQUIRE(obj.find("v ") != std::string::npos);
+        REQUIRE(obj.find("vt ") != std::string::npos);
+        REQUIRE(obj.find("vn ") != std::string::npos);
+        REQUIRE(obj.find("f ") != std::string::npos);
+
+        const Artnae::ResourceHandle modelHandle =
+            resources.LoadAsset<Artnae::ModelData>(assets.Model, &error);
+        REQUIRE(modelHandle);
+        const auto* model = resources.Get<Artnae::ModelData>(modelHandle);
+        REQUIRE(model != nullptr);
+        REQUIRE(model->IsValid());
+        REQUIRE_FALSE(model->Meshes.empty());
+        for (const Artnae::MeshData& mesh : model->Meshes)
+        {
+            REQUIRE(mesh.IsValid());
+            REQUIRE(mesh.Indices.size() % 3u == 0u);
+            for (const Artnae::ResourceVertex& vertex : mesh.Vertices)
+                REQUIRE(IsFinite3(vertex.Position));
+            for (const std::uint32_t vertexIndex : mesh.Indices)
+                REQUIRE(vertexIndex < mesh.Vertices.size());
+        }
+        REQUIRE(resources.Release(modelHandle));
+    }
+    for (std::size_t left = 0; left < modelIds.size(); ++left)
+        for (std::size_t right = left + 1; right < modelIds.size(); ++right)
+            REQUIRE(modelIds[left] != modelIds[right]);
+
+    // Repeating the request preserves the generated files and asset identities.
+    const std::string cubeBefore = ReadText(root / "assets/models/primitives/Cube.obj");
+    const std::size_t recordCountBefore = registry.GetRecords().size();
+    Artnae::Editor::PrimitiveAssetIds repeated;
+    REQUIRE(Artnae::Editor::EnsurePrimitiveAssets(
+        registry, Artnae::Editor::PrimitiveType::Cube, repeated, &error));
+    REQUIRE(repeated.Model == firstAssets.Model);
+    REQUIRE(repeated.Material == firstAssets.Material);
+    REQUIRE(ReadText(root / "assets/models/primitives/Cube.obj") == cubeBefore);
+    REQUIRE(registry.GetRecords().size() == recordCountBefore);
+
+    // The saved database reloads the same persistent asset GUIDs.
+    Artnae::AssetRegistry reloaded;
+    REQUIRE(reloaded.Load(root, ".artnae/assets.artdb", &error));
+    REQUIRE(reloaded.GetRecords().size() == recordCountBefore);
+    for (const Artnae::AssetId& modelId : modelIds)
+    {
+        const Artnae::AssetRecord* record = reloaded.Find(modelId);
+        REQUIRE(record != nullptr);
+        REQUIRE(record->Type == Artnae::AssetType::Model);
+    }
+    REQUIRE(reloaded.Find(firstAssets.Material) != nullptr);
+    REQUIRE(reloaded.FindByPath("assets/shaders/DefaultLit.vert") != nullptr);
+    REQUIRE(reloaded.FindByPath("assets/shaders/DefaultLit.frag") != nullptr);
+
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Editor creates primitive and empty entities with persisted renderable references")
+{
+    const auto root = EditorTestRoot("primitive_entities");
+    ResetDirectory(root);
+
+    Artnae::Scene scene;
+    Artnae::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    std::string error;
+    REQUIRE(editor.CreateProject(root, "Primitive Entities", &error));
+    REQUIRE(error.empty());
+    REQUIRE(editor.GetAssetRegistry() != nullptr);
+    REQUIRE(editor.GetAssetRegistry()->GetRecords().empty());
+    REQUIRE(scene.GetEntities().empty());
+
+    std::array<Artnae::Entity, Artnae::Editor::PrimitiveTypeCount> entities{};
+    std::array<Artnae::AssetId, Artnae::Editor::PrimitiveTypeCount> modelIds{};
+    Artnae::AssetId sharedMaterial;
+    for (std::size_t index = 0; index < Artnae::Editor::PrimitiveTypes.size(); ++index)
+    {
+        const Artnae::Editor::PrimitiveType type = Artnae::Editor::PrimitiveTypes[index];
+        REQUIRE(editor.CreatePrimitive(type, &error));
+        REQUIRE(error.empty());
+
+        const Artnae::Entity entity = editor.GetSelection();
+        REQUIRE(entity);
+        REQUIRE(scene.GetRegistry().IsAlive(entity));
+        REQUIRE(scene.GetName(entity) == Artnae::Editor::GetPrimitiveDefaultName(type));
+        const Artnae::Transform& transform = scene.GetRegistry().Get<Artnae::Transform>(entity);
+        const Artnae::Math::Vector3 expectedPosition =
+            Artnae::Editor::GetPrimitiveDefaultPosition(type);
+        REQUIRE(transform.Position.x == Catch::Approx(expectedPosition.x));
+        REQUIRE(transform.Position.y == Catch::Approx(expectedPosition.y));
+        REQUIRE(transform.Position.z == Catch::Approx(expectedPosition.z));
+        REQUIRE(transform.Rotation.w == Catch::Approx(1.0f));
+        REQUIRE(transform.Rotation.x == Catch::Approx(0.0f));
+        REQUIRE(transform.Rotation.y == Catch::Approx(0.0f));
+        REQUIRE(transform.Rotation.z == Catch::Approx(0.0f));
+        REQUIRE(transform.Scale.x == Catch::Approx(1.0f));
+        REQUIRE(transform.Scale.y == Catch::Approx(1.0f));
+        REQUIRE(transform.Scale.z == Catch::Approx(1.0f));
+
+        REQUIRE(scene.GetRegistry().Has<Artnae::RenderableComponent>(entity));
+        const Artnae::RenderableComponent& renderable =
+            scene.GetRegistry().Get<Artnae::RenderableComponent>(entity);
+        REQUIRE(renderable.Model.IsValid());
+        REQUIRE(renderable.Material.IsValid());
+        REQUIRE(renderable.MeshIndex == 0u);
+        REQUIRE_FALSE(renderable.Skinned);
+        REQUIRE(renderable.Visible);
+        REQUIRE(renderable.CastShadows);
+        const Artnae::AssetRecord* modelRecord =
+            editor.GetAssetRegistry()->Find(renderable.Model);
+        REQUIRE(modelRecord != nullptr);
+        REQUIRE(modelRecord->Type == Artnae::AssetType::Model);
+        REQUIRE(modelRecord->RelativePath.generic_string() ==
+            "assets/models/primitives/" +
+            std::string{Artnae::Editor::GetPrimitiveDefaultName(type)} + ".obj");
+        const Artnae::AssetRecord* materialRecord =
+            editor.GetAssetRegistry()->Find(renderable.Material);
+        REQUIRE(materialRecord != nullptr);
+        REQUIRE(materialRecord->Type == Artnae::AssetType::Material);
+        if (index == 0)
+            sharedMaterial = renderable.Material;
+        else
+            REQUIRE(renderable.Material == sharedMaterial);
+        entities[index] = entity;
+        modelIds[index] = renderable.Model;
+    }
+    // Six models, one shared material, and two shaders; entity creation is not saved as an asset.
+    REQUIRE(editor.GetAssetRegistry()->GetRecords().size() == 9);
+
+    // Two entities of the same primitive share one model AssetId but remain independent entities.
+    REQUIRE(editor.CreatePrimitive(Artnae::Editor::PrimitiveType::Cube, &error));
+    const Artnae::Entity secondCube = editor.GetSelection();
+    REQUIRE(secondCube);
+    REQUIRE(secondCube != entities[0]);
+    REQUIRE(scene.GetRegistry().Get<Artnae::RenderableComponent>(secondCube).Model ==
+        modelIds[0]);
+    REQUIRE(editor.GetAssetRegistry()->GetRecords().size() == 9);
+
+    // Empty entities remain available separately and carry no renderable asset references.
+    REQUIRE(editor.CreateEmptyEntity(&error));
+    REQUIRE(error.empty());
+    const Artnae::Entity emptyEntity = editor.GetSelection();
+    REQUIRE(emptyEntity);
+    REQUIRE(emptyEntity != secondCube);
+    REQUIRE(scene.GetRegistry().Has<Artnae::Transform>(emptyEntity));
+    REQUIRE_FALSE(scene.GetRegistry().Has<Artnae::RenderableComponent>(emptyEntity));
+    REQUIRE(scene.GetName(emptyEntity).empty());
+    REQUIRE(scene.GetEntities().size() == Artnae::Editor::PrimitiveTypeCount + 2);
+
+    // Transform and rename one primitive; the asset identity and record stay unchanged.
+    const Artnae::Entity cube = entities[0];
+    auto& cubeTransform = scene.GetRegistry().Get<Artnae::Transform>(cube);
+    cubeTransform.Position = {1.25f, 2.5f, -3.75f};
+    cubeTransform.Rotation = Artnae::Math::Quaternion{0.9238795f, 0.0f, 0.3826834f, 0.0f};
+    cubeTransform.Scale = {1.5f, 0.75f, 2.0f};
+    scene.SetName(cube, "Hero Cube");
+    REQUIRE(scene.GetName(cube) == "Hero Cube");
+    const Artnae::AssetRecord* cubeModelBefore =
+        editor.GetAssetRegistry()->Find(modelIds[0]);
+    REQUIRE(cubeModelBefore != nullptr);
+    REQUIRE(cubeModelBefore->RelativePath.generic_string() == "assets/models/primitives/Cube.obj");
+    REQUIRE(editor.SetSelection(cube));
+
+    // Deleting a primitive destroys the entity but leaves its shared model asset on disk.
+    REQUIRE(scene.DestroyEntity(entities[1]));
+    REQUIRE_FALSE(scene.GetRegistry().IsAlive(entities[1]));
+    REQUIRE(editor.GetAssetRegistry()->Find(modelIds[1]) != nullptr);
+    REQUIRE(std::filesystem::is_regular_file(root / "assets/models/primitives/Sphere.obj"));
+    REQUIRE_FALSE(scene.FindEntityByName("Sphere").has_value());
+
+    const Artnae::Transform persistedTransform = scene.GetRegistry().Get<Artnae::Transform>(cube);
+    const Artnae::RenderableComponent persistedRenderable =
+        scene.GetRegistry().Get<Artnae::RenderableComponent>(cube);
+    const std::size_t persistedEntityCount = scene.GetEntities().size();
+    REQUIRE(editor.SaveScene(&error));
+    REQUIRE(error.empty());
+    const auto sceneFile = root / "scenes/Untitled.scene";
+    REQUIRE(std::filesystem::is_regular_file(sceneFile));
+    const std::string savedText = ReadText(sceneFile);
+    REQUIRE(savedText.find("Renderable") != std::string::npos);
+    const auto projectFile = editor.GetActiveProject()->GetProjectFilePath();
+
+    // Reopen the project and scene in a fresh editor; entities, transforms, and asset IDs restore.
+    Artnae::Scene reopenedScene;
+    Artnae::Editor::Editor reopened;
+    reopened.SetActiveScene(&reopenedScene);
+    REQUIRE(reopened.OpenProject(projectFile, &error));
+    REQUIRE(error.empty());
+    REQUIRE(reopened.OpenScene(sceneFile, &error));
+    REQUIRE(error.empty());
+    REQUIRE(reopenedScene.GetEntities().size() == persistedEntityCount);
+    const auto reopenedCubeFound = reopenedScene.FindEntityByName("Hero Cube");
+    REQUIRE(reopenedCubeFound.has_value());
+    const Artnae::Entity reopenedCube = *reopenedCubeFound;
+    const Artnae::Transform& reopenedTransform =
+        reopenedScene.GetRegistry().Get<Artnae::Transform>(reopenedCube);
+    REQUIRE(reopenedTransform.Position.x == Catch::Approx(persistedTransform.Position.x));
+    REQUIRE(reopenedTransform.Position.y == Catch::Approx(persistedTransform.Position.y));
+    REQUIRE(reopenedTransform.Position.z == Catch::Approx(persistedTransform.Position.z));
+    REQUIRE(reopenedTransform.Rotation.w == Catch::Approx(persistedTransform.Rotation.w));
+    REQUIRE(reopenedTransform.Rotation.x == Catch::Approx(persistedTransform.Rotation.x));
+    REQUIRE(reopenedTransform.Rotation.y == Catch::Approx(persistedTransform.Rotation.y));
+    REQUIRE(reopenedTransform.Rotation.z == Catch::Approx(persistedTransform.Rotation.z));
+    REQUIRE(reopenedTransform.Scale.x == Catch::Approx(persistedTransform.Scale.x));
+    REQUIRE(reopenedTransform.Scale.y == Catch::Approx(persistedTransform.Scale.y));
+    REQUIRE(reopenedTransform.Scale.z == Catch::Approx(persistedTransform.Scale.z));
+    REQUIRE(reopenedScene.GetRegistry().Has<Artnae::RenderableComponent>(reopenedCube));
+    REQUIRE(reopenedScene.GetRegistry().Get<Artnae::RenderableComponent>(reopenedCube) ==
+        persistedRenderable);
+    REQUIRE_FALSE(reopenedScene.FindEntityByName("Sphere").has_value());
+    // The saved scene is also an indexed asset after the project is reopened.
+    REQUIRE(reopened.GetAssetRegistry()->GetRecords().size() == 10);
+    const Artnae::AssetRecord* sceneRecord =
+        reopened.GetAssetRegistry()->FindByPath("scenes/Untitled.scene");
+    REQUIRE(sceneRecord != nullptr);
+    REQUIRE(sceneRecord->Type == Artnae::AssetType::Scene);
+    REQUIRE(reopened.GetAssetRegistry()->Find(persistedRenderable.Model) != nullptr);
+    REQUIRE(reopened.GetAssetRegistry()->Find(persistedRenderable.Material) != nullptr);
+
+    Artnae::ResourceManager reopenedResources;
+    reopenedResources.Initialize(reopened.GetAssetRegistry(), reopened.GetProjectRoot());
+    const Artnae::ResourceHandle reopenedModel =
+        reopenedResources.LoadAsset<Artnae::ModelData>(persistedRenderable.Model, &error);
+    REQUIRE(reopenedModel);
+    REQUIRE(reopenedResources.Get<Artnae::ModelData>(reopenedModel) != nullptr);
+    REQUIRE(reopenedResources.Release(reopenedModel));
+    const Artnae::ResourceHandle reopenedMaterial =
+        reopenedResources.LoadAsset<Artnae::MaterialData>(persistedRenderable.Material, &error);
+    REQUIRE(reopenedMaterial);
+    REQUIRE(reopenedResources.Get<Artnae::MaterialData>(reopenedMaterial) != nullptr);
+    REQUIRE(reopenedResources.Release(reopenedMaterial));
+
+    // A further primitive reuses the persisted model ID instead of generating a duplicate.
+    REQUIRE(reopened.CreatePrimitive(Artnae::Editor::PrimitiveType::Cube, &error));
+    REQUIRE(error.empty());
+    REQUIRE(reopenedScene.GetRegistry().Get<Artnae::RenderableComponent>(
+        reopened.GetSelection()).Model == persistedRenderable.Model);
+    REQUIRE(reopened.GetAssetRegistry()->GetRecords().size() == 10);
+
+    // Without a project, primitives fail cleanly while empty entities still work.
+    Artnae::Scene projectlessScene;
+    Artnae::Editor::Editor projectless;
+    projectless.SetActiveScene(&projectlessScene);
+    REQUIRE_FALSE(projectless.CreatePrimitive(Artnae::Editor::PrimitiveType::Cube, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(projectlessScene.GetEntities().empty());
+    error.clear();
+    REQUIRE(projectless.CreateEmptyEntity(&error));
+    REQUIRE(error.empty());
+    REQUIRE(projectlessScene.GetEntities().size() == 1);
+    REQUIRE(projectless.GetSelection() == projectlessScene.GetEntities().front());
+
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Object Creation window switches categories and handles inline errors headlessly")
+{
+    ScopedImGuiContext imguiContext;
+    REQUIRE(imguiContext.Context != nullptr);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 720.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    io.Fonts->AddFontDefault();
+    unsigned char* pixelData = nullptr;
+    int atlasWidth = 0;
+    int atlasHeight = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixelData, &atlasWidth, &atlasHeight);
+    io.Fonts->SetTexID(ImTextureID{1});
+
+    const auto root = EditorTestRoot("primitive_window");
+    ResetDirectory(root);
+    Artnae::Scene scene;
+    Artnae::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    std::string error;
+    REQUIRE(editor.CreateProject(root, "Window Primitives", &error));
+    REQUIRE(error.empty());
+
+    Artnae::Entity selection;
+    Artnae::Editor::PanelContext context;
+    context.Owner = &editor;
+    context.ActiveScene = &scene;
+    context.ActiveProject = editor.GetActiveProject();
+    context.Assets = editor.GetAssetRegistry();
+    context.Selection = &selection;
+
+    Artnae::Editor::ObjectCreationWindow window;
+    Artnae::Editor::InspectorPanel inspector;
+    const auto renderFrame = [&]() {
+        ImGui::NewFrame();
+        window.Render(context);
+        inspector.Render(context);
+        ImGui::Render();
+    };
+
+    REQUIRE(Artnae::Editor::GetObjectCategoryName(Artnae::Editor::ObjectCategory::Objects) ==
+        "Objects");
+    REQUIRE(Artnae::Editor::GetObjectCategoryName(Artnae::Editor::ObjectCategory::Lights) ==
+        "Lights");
+    REQUIRE(Artnae::Editor::GetObjectCategoryName(Artnae::Editor::ObjectCategory::Cameras) ==
+        "Cameras");
+    REQUIRE(Artnae::Editor::GetObjectCategoryName(Artnae::Editor::ObjectCategory::UI) == "UI");
+
+    editor.ShowObjectCreationWindow();
+    REQUIRE(editor.IsObjectCreationWindowOpen());
+    window.Open();
+    REQUIRE(window.GetSelectedCategory() == Artnae::Editor::ObjectCategory::Objects);
+    renderFrame();
+    renderFrame();
+    ImGuiWindow* creationWindow = ImGui::FindWindowByName("Object Creation");
+    REQUIRE(creationWindow != nullptr);
+    REQUIRE_FALSE(creationWindow->Hidden);
+    REQUIRE(creationWindow->ContentSize.y > 0.0f);
+
+    for (const auto category : Artnae::Editor::ObjectCategories)
+    {
+        window.SetSelectedCategory(category);
+        renderFrame();
+        REQUIRE(window.GetSelectedCategory() == category);
+        REQUIRE(ImGui::FindWindowByName("Object Creation")->ContentSize.y > 0.0f);
+    }
+    window.SetSelectedCategory(Artnae::Editor::ObjectCategory::Lights);
+
+    // Creating a primitive selects it and closes the window; Inspector renders its components.
+    REQUIRE(window.CreatePrimitive(context, Artnae::Editor::PrimitiveType::Sphere));
+    REQUIRE_FALSE(window.IsOpen());
+    REQUIRE(window.GetLastError().empty());
+    selection = editor.GetSelection();
+    REQUIRE(selection);
+    REQUIRE(scene.GetRegistry().Has<Artnae::RenderableComponent>(selection));
+    renderFrame();
+    REQUIRE_FALSE(window.IsOpen());
+    REQUIRE(ImGui::FindWindowByName("Inspector")->ContentSize.y > 0.0f);
+
+    // Opening returns to the Objects category and reports creation errors inline without closing.
+    window.Open();
+    REQUIRE(window.GetSelectedCategory() == Artnae::Editor::ObjectCategory::Objects);
+    REQUIRE(window.IsOpen());
+
+    Artnae::Scene projectlessScene;
+    Artnae::Editor::Editor projectless;
+    projectless.SetActiveScene(&projectlessScene);
+    context.Owner = &projectless;
+    context.ActiveScene = &projectlessScene;
+    context.ActiveProject = nullptr;
+    context.Assets = nullptr;
+    context.Selection = &selection;
+    renderFrame();
+    REQUIRE_FALSE(window.CreatePrimitive(context, Artnae::Editor::PrimitiveType::Cube));
+    REQUIRE(window.IsOpen());
+    REQUIRE_FALSE(window.GetLastError().empty());
+    renderFrame();
+    REQUIRE(ImGui::FindWindowByName("Object Creation") != nullptr);
+    selection = projectless.GetSelection();
+    REQUIRE(selection == Artnae::Entity{});
+    REQUIRE(window.CreateEmptyEntity(context));
+    REQUIRE_FALSE(window.IsOpen());
+    REQUIRE(window.GetLastError().empty());
+    REQUIRE(projectless.GetSelection());
+    REQUIRE(projectlessScene.GetEntities().size() == 1);
+
+    editor.HideObjectCreationWindow();
+    REQUIRE_FALSE(editor.IsObjectCreationWindowOpen());
+    std::filesystem::remove_all(root);
 }

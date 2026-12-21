@@ -341,6 +341,8 @@ add_library(ArtnaeEditor STATIC
     Artnae/Editor/ViewportRenderer.cpp
     Artnae/Editor/SceneHierarchyPanel.cpp
     Artnae/Editor/InspectorPanel.cpp
+    Artnae/Editor/ObjectCreationWindow.cpp
+    Artnae/Editor/PrimitiveAssets.cpp
     Artnae/Editor/AssetsBrowserPanel.cpp
     Artnae/Editor/ConsolePanel.cpp
     Artnae/Editor/CodeEditorPanel.cpp

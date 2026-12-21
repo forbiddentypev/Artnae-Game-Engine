@@ -49,10 +49,24 @@ namespace Artnae::Editor
         [[nodiscard]] const char* GetName() const noexcept { return m_Name; }
         [[nodiscard]] bool IsOpen() const noexcept { return m_Open; }
         void SetOpen(bool open) noexcept { m_Open = open; }
+
+        // Dock node the panel returns to when re-opened after being closed from the Panels menu.
+        void SetPanelDockId(unsigned int dockId) noexcept { m_PanelDockId = dockId; }
+        [[nodiscard]] unsigned int GetPanelDockId() const noexcept { return m_PanelDockId; }
+        void RequestPanelRedock() noexcept { m_PanelRedockRequested = true; }
+        [[nodiscard]] bool ConsumePanelRedockRequest() noexcept
+        {
+            const bool requested = m_PanelRedockRequested;
+            m_PanelRedockRequested = false;
+            return requested;
+        }
+
         virtual void Render(PanelContext& context) = 0;
 
     private:
         const char* m_Name;
         bool m_Open = true;
+        unsigned int m_PanelDockId = 0;
+        bool m_PanelRedockRequested = false;
     };
 }

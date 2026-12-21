@@ -81,6 +81,7 @@ namespace Artnae::Editor
         StopPlay();
         m_EditRuntime.reset();
         m_ViewportController.CancelInteraction();
+        m_ObjectCreationWindow.Close();
         m_EditScene = m_ActiveScene = scene;
         m_SceneFile.clear();
         m_Selection = {};
@@ -123,6 +124,7 @@ namespace Artnae::Editor
             return false;
         }
         m_ViewportController.CancelInteraction();
+        m_ObjectCreationWindow.Close();
         m_EditSelection = m_Selection;
         m_Selection = {};
         m_PlayScene = std::move(scene);
@@ -130,8 +132,10 @@ namespace Artnae::Editor
         m_ActiveScene = m_PlayScene.get();
         m_PlayAccumulator = 0;
         m_PlayState = PlayState::Playing;
-        if (!m_GamePanel) m_GamePanel = std::make_unique<GamePanel>();
-        m_GamePanel->SetOpen(true);
+        GamePanel& gamePanel = EnsureGamePanel();
+        if (!gamePanel.IsOpen())
+            gamePanel.RequestPanelRedock();
+        gamePanel.SetOpen(true);
         AddConsoleMessage("Play started.");
         if (error) error->clear();
         return true;
@@ -282,6 +286,64 @@ namespace Artnae::Editor
         return true;
     }
 
+    bool Editor::CreatePrimitive(PrimitiveType type, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Primitives can only be created in Edit Mode.";
+            return false;
+        }
+
+        AssetRegistry* assets = GetAssetRegistry();
+        if (!assets || !assets->IsInitialized())
+        {
+            if (error)
+                *error = "Open a project before creating primitives.";
+            return false;
+        }
+
+        PrimitiveAssetIds assetIds;
+        std::string message;
+        if (!EnsurePrimitiveAssets(*assets, type, assetIds, &message))
+        {
+            if (error)
+                *error = message;
+            return false;
+        }
+
+        const Entity entity = m_EditScene->CreateEntity(std::string{GetPrimitiveDefaultName(type)});
+        auto& registry = m_EditScene->GetRegistry();
+        registry.Get<Transform>(entity).Position = GetPrimitiveDefaultPosition(type);
+        RenderableComponent renderable;
+        renderable.Model = assetIds.Model;
+        renderable.Material = assetIds.Material;
+        renderable.MeshIndex = 0;
+        registry.Emplace<RenderableComponent>(entity, renderable);
+        (void)SetSelection(entity);
+        AddConsoleMessage("Created primitive: " + std::string{GetPrimitiveDisplayName(type)});
+        return true;
+    }
+
+    bool Editor::CreateEmptyEntity(std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Entities can only be created in Edit Mode.";
+            return false;
+        }
+
+        const Entity entity = m_EditScene->CreateEntity();
+        (void)SetSelection(entity);
+        AddConsoleMessage("Created empty entity.");
+        return true;
+    }
+
     bool Editor::SetProjectRoot(const std::filesystem::path& root, std::string* error)
     {
         StopPlay();
@@ -400,6 +462,7 @@ namespace Artnae::Editor
         const bool hadProject = HasActiveProject() || IsTransientProjectRoot();
         m_ProjectManager.CloseProject();
         m_TransientRegistry.Clear();
+        m_ObjectCreationWindow.Close();
         if (m_EditScene) m_EditScene->Clear();
         m_SceneFile.clear();
         m_Selection = {};
@@ -613,9 +676,10 @@ namespace Artnae::Editor
             return;
 
         m_BuildDiagnostics.clear();
-        if (!m_GamePanel)
-            m_GamePanel = std::make_unique<GamePanel>();
-        m_GamePanel->SetOpen(true);
+        GamePanel& gamePanel = EnsureGamePanel();
+        if (!gamePanel.IsOpen())
+            gamePanel.RequestPanelRedock();
+        gamePanel.SetOpen(true);
         AddConsoleMessage("Starting project build...");
         Scripting::ScriptEngine engine(root);
         m_ActiveBuild = engine.BuildCurrentProjectAsync();
@@ -713,6 +777,7 @@ namespace Artnae::Editor
                 continue;
             panel->Render(context);
         }
+        m_ObjectCreationWindow.Render(context);
         if (m_CodeEditorPanel)
             m_CodeEditorPanel->Render(context);
         PollEditorPanelLifecycle();
@@ -779,13 +844,27 @@ namespace Artnae::Editor
         return true;
     }
 
+    GamePanel& Editor::EnsureGamePanel()
+    {
+        if (!m_GamePanel)
+        {
+            m_GamePanel = std::make_unique<GamePanel>();
+            m_GamePanel->SetPanelDockId(m_GameDockId);
+            m_GamePanel->SetOpen(true);
+            m_GamePanel->RequestPanelRedock();
+        }
+        return *m_GamePanel;
+    }
+
     CodeEditorPanel& Editor::GetOrCreateCodeEditorPanel()
     {
         if (!m_CodeEditorPanel)
         {
             m_CodeEditorPanel = std::make_unique<CodeEditorPanel>();
             m_CodeEditorPanel->SetDefaultDockId(m_CodeEditorDockId);
+            m_CodeEditorPanel->SetPanelDockId(m_CodeEditorDockId);
             m_CodeEditorPanel->SetOpen(true);
+            m_CodeEditorPanel->RequestPanelRedock();
         }
         return *m_CodeEditorPanel;
     }
@@ -877,16 +956,26 @@ namespace Artnae::Editor
         {
             if (panelName == panel->GetName())
             {
+                const bool wasOpen = panel->IsOpen();
                 panel->SetOpen(visible);
+                if (visible && !wasOpen)
+                    panel->RequestPanelRedock();
                 return true;
             }
         }
         if (panelName == "Game")
         {
-            // Build is the only path that creates the Game Panel.
             if (!m_GamePanel)
-                return !visible;
+            {
+                if (!visible)
+                    return true;
+                (void)EnsureGamePanel();
+                return true;
+            }
+            const bool wasOpen = m_GamePanel->IsOpen();
             m_GamePanel->SetOpen(visible);
+            if (visible && !wasOpen)
+                m_GamePanel->RequestPanelRedock();
             return true;
         }
         if (panelName == "C++ Editor")
@@ -898,7 +987,10 @@ namespace Artnae::Editor
                 (void)GetOrCreateCodeEditorPanel();
                 return true;
             }
+            const bool wasOpen = m_CodeEditorPanel->IsOpen();
             m_CodeEditorPanel->SetOpen(visible);
+            if (visible && !wasOpen)
+                m_CodeEditorPanel->RequestPanelRedock();
             if (!visible)
                 PollEditorPanelLifecycle();
             return true;
@@ -915,6 +1007,19 @@ namespace Artnae::Editor
     void Editor::ResetLayout() noexcept
     {
         m_ResetLayoutRequested = true;
+        // Restore the default workspace panels so closing every panel cannot strand the user.
+        // Opt-in and on-demand panels (Asset Tree, Project Settings, Game, C++ Editor) keep their state.
+        const auto restore = [](EditorPanel& panel) {
+            if (!panel.IsOpen())
+                panel.RequestPanelRedock();
+            panel.SetOpen(true);
+        };
+        for (EditorPanel* panel : m_Panels)
+        {
+            if (panel == &m_AssetTreePanel || panel == &m_ProjectSettingsPanel)
+                continue;
+            restore(*panel);
+        }
     }
 
     void Editor::BuildDockLayout(bool reset)
@@ -942,7 +1047,9 @@ namespace Artnae::Editor
         ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, &centerBottom, &centerTop);
 
         ImGui::DockBuilderDockWindow("Hierarchy", rightTop);
+        ImGui::DockBuilderDockWindow("Asset Tree", rightTop);
         ImGui::DockBuilderDockWindow("Inspector", rightBottom);
+        ImGui::DockBuilderDockWindow("Project Settings", rightBottom);
         ImGui::DockBuilderDockWindow("Viewport", centerTop);
         ImGui::DockBuilderDockWindow("Game", centerTop);
         ImGui::DockBuilderDockWindow("Console", centerBottom);
@@ -954,9 +1061,20 @@ namespace Artnae::Editor
         if (ImGuiWindowSettings* browserSettings = ImGui::FindWindowSettingsByID(ImHashStr("Asset Browser")))
             browserSettings->DockOrder = 0;
         m_CodeEditorDockId = static_cast<unsigned int>(centerBottom);
+        m_GameDockId = static_cast<unsigned int>(centerTop);
+        m_ViewportPanel.SetPanelDockId(m_GameDockId);
+        m_SceneHierarchyPanel.SetPanelDockId(static_cast<unsigned int>(rightTop));
+        m_AssetTreePanel.SetPanelDockId(static_cast<unsigned int>(rightTop));
+        m_InspectorPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
+        m_ProjectSettingsPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
+        m_ConsolePanel.SetPanelDockId(m_CodeEditorDockId);
+        m_AssetsBrowserPanel.SetPanelDockId(m_CodeEditorDockId);
+        if (m_GamePanel)
+            m_GamePanel->SetPanelDockId(m_GameDockId);
         if (m_CodeEditorPanel)
         {
             m_CodeEditorPanel->SetDefaultDockId(m_CodeEditorDockId);
+            m_CodeEditorPanel->SetPanelDockId(m_CodeEditorDockId);
             if (reset)
                 m_CodeEditorPanel->QueueDocumentRedock();
         }
@@ -1017,8 +1135,18 @@ namespace Artnae::Editor
                     std::string error;
                     if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);
                 }
-                if (ImGui::MenuItem("Create Entity") && m_ActiveScene)
-                    m_Selection = m_ActiveScene->CreateEntity();
+                if (ImGui::MenuItem("Create Entity...", nullptr, false,
+                        m_PlayState == PlayState::Editing && m_ActiveScene))
+                {
+                    m_ObjectCreationWindow.Open();
+                }
+                if (ImGui::MenuItem("Create Empty Entity", nullptr, false,
+                        m_PlayState == PlayState::Editing && m_ActiveScene))
+                {
+                    std::string error;
+                    if (!CreateEmptyEntity(&error))
+                        AddConsoleMessage("Create entity failed: " + error);
+                }
                 if (ImGui::MenuItem("Delete Selected") && m_ActiveScene && m_Selection)
                 {
                     m_ActiveScene->DestroyEntity(m_Selection);
@@ -1056,20 +1184,14 @@ namespace Artnae::Editor
                 for (const char* panelName : PanelNames)
                 {
                     EditorPanel* panel = FindPanel(panelName);
-                    if (std::string_view{panelName} == "Game" && !panel)
-                    {
-                        bool gameVisible = false;
-                        // The Game Panel is created by invoking Build from the Build menu.
-                        ImGui::MenuItem(panelName, "Build", &gameVisible, false);
-                        continue;
-                    }
+                    // On-demand panels (Game, C++ Editor) are created when enabled from this menu.
                     bool visible = panel && panel->IsOpen();
                     if (ImGui::MenuItem(panelName, nullptr, &visible))
                         (void)SetPanelVisible(panelName, visible);
                 }
                 ImGui::Separator();
                 if (ImGui::MenuItem("Reset Layout"))
-                    m_ResetLayoutRequested = true;
+                    ResetLayout();
                 ImGui::EndMenu();
             }
             ImGui::Separator();
