@@ -169,12 +169,20 @@ The Asset Browser presents the registry as a folder-based icon grid with breadcr
 
 Single-clicking an asset selects it for inspection. Double-clicking a scene
 opens it, double-clicking C/C++ source opens it in the C++ Editor, and
-double-clicking a supported model spawns all of its meshes into the active
-scene at world origin. Multi-mesh models use a root entity and child entities
-with persistent model GUIDs and mesh indices. The project default lit material
-is used for imported meshes because source material assignments are not yet
-stored in `ModelData`. Failed model imports leave the scene unchanged and
-write a useful message to Console.
+double-clicking a supported model spawns its meshes into the active scene.
+Model import uses Assimp and supports `.obj` (including `.mtl` material
+references), `.fbx`, `.gltf`, `.glb`, `.dae`, `.stl`, `.ply`, and `.3ds`
+case-insensitively. Imported models retain vertex positions, normals, UVs,
+tangents/bitangents, triangle indices, material colors and texture references,
+node hierarchy/world transforms, and existing skeleton/animation data.
+Multi-mesh models use a root entity with the first mesh's accumulated transform
+and child entities with relative transforms preserving each mesh's imported
+world placement; every entity keeps persistent model GUIDs and mesh indices.
+The project default lit material is still used for spawned meshes because the
+renderer does not yet bind imported `ModelMaterial` entries or load their
+texture references; tangents and bitangents are preserved in vertex data, but
+normal mapping is not implemented yet. Failed model imports leave the scene
+unchanged and write a useful message to Console.
 
 **`.artmat` dependency caveat:** Renaming or moving an asset preserves its GUID and updates the asset database, and affected dependent assets are reported as warnings in the Editor/Console. Mofai does not rewrite source files on rename/move, so relative `vertex`, `fragment`, or `texture` paths inside `.artmat` files can become broken if a referenced dependency is moved or renamed. Edit the `.artmat` file manually to repair the path.
 
@@ -217,6 +225,7 @@ A legacy `.art` project path is also accepted. The project path can also come fr
 - A bounded Core JobSystem with futures, exception propagation, idle waits, and drain-on-shutdown semantics.
 - Runtime Audio Source and Animator controls, per-source mixer controls, deterministic CPU particle simulation and an editor preview; current audio mixing and particle rendering do not include DSP buses or a 3D GPU particle path.
 - A persistent A* navigation grid with runtime Navigation Agents, plus editable heightfield terrain with brush operations, project persistence, and OBJ export into the existing model-import workflow.
+- Assimp model importing for `.obj` (including `.mtl` material references), `.fbx`, `.gltf`, `.glb`, `.dae`, `.stl`, `.ply`, and `.3ds` assets. `ModelData` preserves multi-mesh instances, node hierarchy/world transforms, vertex normals, UVs, tangents/bitangents, imported material data and texture references, skeletons, and animation clips; single-mesh `MeshData` and full-model `ModelData` caches are kept distinct.
 
 The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files persist hierarchy, transforms, names and registered components with asset references. The runtime resolves these references into cached resources and renderer bindings. Project settings and asset metadata are persisted in `.mofai` and `.mofai/assets.artdb`, with compatibility for legacy `.art` and `.artnae/assets.artdb` projects; the Editor supports creating, opening, importing, and working with projects, including rename/move and open-code-document re-keying.
 
@@ -226,6 +235,8 @@ Current limitations:
 - Building a user project requires a root `CMakeLists.txt`; Mofai does not generate project build configuration.
 - Native dialogs require a real windowed video driver; headless modes use text fields.
 - No recent-project list, project templates, multi-project editing, or OS file-association installer is provided.
+- Imported `ModelMaterial` colors and texture references are stored in `ModelData` but are not yet bound by the runtime/editor material pipeline; spawned meshes continue to use the project default lit material and referenced textures are not automatically decoded.
+- Tangent and bitangent vertex channels are imported and uploaded, but the default lit shader does not yet perform normal mapping. There is no compiled/binary model asset format; `.mofai` remains the native project/scene format.
 - Render graphs, advanced animation graphs and keyframe authoring, networking, terrain GPU integration, 3D particle rendering, and full scripting bindings remain future work.
 
 The presence of a subsystem header does not mean that subsystem is implemented.

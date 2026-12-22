@@ -45,9 +45,12 @@ target_compile_definitions(MofaiTests PRIVATE
 )
 add_test(NAME MofaiTests COMMAND MofaiTests)
 
-add_executable(MofaiEditorTests EditorTests.cpp TransformMathTests.cpp ViewportPickingTests.cpp TransformGizmoTests.cpp)
+add_executable(MofaiEditorTests EditorTests.cpp ModelImportTests.cpp TransformMathTests.cpp ViewportPickingTests.cpp TransformGizmoTests.cpp)
 target_link_libraries(MofaiEditorTests PRIVATE MofaiEditor Catch2::Catch2WithMain)
 target_include_directories(MofaiEditorTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Mofai)
+target_compile_definitions(MofaiEditorTests PRIVATE
+    "MF_ASSIMP_MODELS_DIR=\"${CMAKE_SOURCE_DIR}/Engine/External/Assimp/test/models\""
+)
 add_test(NAME MofaiEditorTests COMMAND MofaiEditorTests)
 
 add_executable(MofaiGraphicsTests GraphicsTests.cpp GizmoGraphicsTests.cpp LightingGraphicsTests.cpp)

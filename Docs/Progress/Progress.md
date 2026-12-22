@@ -858,3 +858,58 @@ SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --ou
 - Navigation uses a four-neighbour grid and does not yet bake meshes, query physics obstacles, smooth paths, or provide a 3D overlay in the scene viewport. The editor grid is a 2D authoring/debug view.
 - Terrain authoring edits a CPU heightfield and exports OBJ through the existing importer. Terrain does not yet have a native GPU resource or direct renderer submission; after export, refresh/import the OBJ as a normal model asset to spawn it in a scene.
 - Audio mixer buses/DSP, animation keyframe authoring, and 3D particle drawing remain outside this release foundation.
+
+## Assimp Model Import Expansion — Stages 1–6 (2026-12-22)
+
+### Stage 1 — Audit
+
+- Audited `ModelLoader`, `ResourceTypes`, `ResourceManager`, asset classification/registry, Asset Browser/Editor spawning, graphics vertex upload, and the pinned Assimp 6.0.6 build options.
+- Confirmed the existing linker used only OBJ/glTF importers, stored only positions/colors/UVs, lacked node transforms/materials, and `ResourceType::Mesh` silently selected the first static mesh.
+
+### Stage 2 — Format Support
+
+- Enabled Assimp importers for 3DS, Collada, FBX, glTF/GLB, OBJ, PLY, and STL while leaving exporters and Draco disabled.
+- Expanded case-insensitive `ClassifyAssetType` to classify `.obj`, `.fbx`, `.gltf`, `.glb`, `.dae`, `.stl`, `.ply`, and `.3ds` as model assets.
+- Added explicit `LoadModelFile` validation/errors for empty paths, unsupported extensions, missing/non-regular files, and Assimp import failures (including the Assimp error string).
+
+### Stage 3 — Model Data Importing
+
+- Extended internal `ResourceVertex`, `MeshData`, `ModelData`, and `Transform` with optional normals, tangents/bitangents, per-instance `NodeTransform`/`NodeIndex`/`MaterialIndex`, imported `ModelNode` hierarchy, `ModelMaterial` descriptions, and texture references.
+- Updated `ModelLoader` to load every mesh instance in the node hierarchy, accumulate node world transforms, decompose affine transforms with `TransformFromMatrix` (including reflected scales), import material colors/opacity/shininess/metallic/roughness and texture semantics/paths/UV indices, and continue importing skeletons, bone influences, and animation clips.
+- Added `GraphicsVertex` normal/tangent/bitangent fields and OpenGL vertex attributes; the default lit shader now uses imported vertex normals when present and falls back to derivative normals.
+
+### Stage 4 — Resource Manager Integration
+
+- Kept `ResourceType::Mesh` (single `MeshData`) and `ResourceType::Model` (complete `ModelData`) distinct in the existing cache.
+- Single static or single skinned models load as `MeshData`; multi-mesh models explicitly reject `MeshData` loads with an error pointing to `ModelData` instead of silently dropping extra meshes.
+- Preserved AssetId/path cache sharing, reference counting, and error propagation.
+
+### Stage 5 — Editor Integration
+
+- Asset Browser recognition uses the expanded model classification; double-click spawning uses the existing `Editor::SpawnModel` workflow and logs `Spawn model failed: <error>` in Console for failed imports.
+- Updated spawning to place the model root at the first mesh's accumulated imported transform and additional meshes as children at transforms relative to that root, preserving every mesh's imported world placement.
+
+### Stage 6 — Testing and Verification
+
+- Added `Tests/ModelImportTests.cpp` to `MofaiEditorTests` with fixture access to Assimp's test models.
+- Coverage includes every enabled format (including GLB), invalid/unsupported/missing/case-insensitive files, FBX attributes/materials/multi-mesh hierarchy, FBX skeleton/skinning/animation, glTF/GLB textured material data, 3DS multi-mesh textured materials, PLY UV/tangents, glTF multi-instance node transforms, Asset Browser classification/model, ResourceManager single-mesh vs full-model semantics, Editor spawning/placement/failure feedback, and a headless Asset Browser double-click test.
+- Full build and CTest passed 4/4: `MofaiTests`, `MofaiEditorTests` (56 cases, 43,764 assertions), `MofaiGraphicsTests`, and `MofaiRuntimeTests`.
+
+### Affected files
+
+- `Engine/CMakeLists.txt`
+- `Engine/Mofai/Assets/Asset.cpp`
+- `Engine/Mofai/Resources/ResourceTypes.h`, `ModelLoader.h`, `ModelLoader.cpp`, `ResourceManager.cpp`
+- `Engine/Mofai/Scene/Transform.h`
+- `Engine/Mofai/Graphics/GraphicsDevice.h`, `GraphicsDevice.cpp`
+- `Engine/Mofai/Runtime/SceneRuntime.cpp`
+- `Engine/Mofai/Editor/Editor.cpp`, `PrimitiveAssets.cpp`
+- `Tests/CMakeLists.txt`, `Tests/ModelImportTests.cpp`
+- Documentation: `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`, `Agents/NewTask.md` (task specification)
+
+### Known limitations
+
+- Imported `ModelMaterial` colors and texture references are preserved in `ModelData` but are not yet bound by the renderer/spawner; spawned meshes still use the project default lit material, and referenced texture files/embedded textures are not automatically decoded.
+- Tangents and bitangents are preserved in CPU/GPU vertex data, but the default lit shader does not yet perform normal mapping.
+- No compiled/binary model asset format was added; `.mofai` remains the native project/scene format and external models are imported from source assets on demand.
+- Most test fixtures use Assimp's bundled sample models; interactive desktop visual inspection of imported models was not performed.

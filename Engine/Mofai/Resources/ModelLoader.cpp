@@ -1,13 +1,15 @@
 #include "ModelLoader.h"
 
 #include <assimp/Importer.hpp>
+#include <assimp/material.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
 #include <algorithm>
-#include <array>
+#include <cctype>
 #include <cmath>
 #include <functional>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -24,33 +26,147 @@ namespace Mofai
                 matrix.a4, matrix.b4, matrix.c4, matrix.d4);
         }
 
-        Transform ToTransform(const aiMatrix4x4& matrix)
-        {
-            aiVector3D scaling;
-            aiQuaternion rotation;
-            aiVector3D position;
-            matrix.Decompose(scaling, rotation, position);
-            Transform transform;
-            transform.Position = {position.x, position.y, position.z};
-            transform.Rotation = glm::normalize(Math::Quaternion(rotation.w, rotation.x, rotation.y, rotation.z));
-            transform.Scale = {scaling.x, scaling.y, scaling.z};
-            return transform;
-        }
-
         void SetError(std::string* error, const std::string& message)
         {
             if (error)
                 *error = message;
+        }
+
+        std::string LowercaseExtension(const std::filesystem::path& path)
+        {
+            std::string extension = path.extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+            return extension;
+        }
+
+        bool IsSupportedModelExtension(std::string_view extension)
+        {
+            return extension == ".obj" || extension == ".fbx" || extension == ".gltf" ||
+                extension == ".glb" || extension == ".dae" || extension == ".stl" ||
+                extension == ".ply" || extension == ".3ds";
+        }
+
+        Math::Vector4 ToColor(const aiColor4D& color)
+        {
+            return {color.r, color.g, color.b, color.a};
+        }
+
+        Math::Vector4 ToColor(const aiColor3D& color, float alpha = 1.0f)
+        {
+            return {color.r, color.g, color.b, alpha};
+        }
+
+        std::string_view TextureSemantic(aiTextureType type) noexcept
+        {
+            switch (type)
+            {
+                case aiTextureType_DIFFUSE: return "diffuse";
+                case aiTextureType_SPECULAR: return "specular";
+                case aiTextureType_AMBIENT: return "ambient";
+                case aiTextureType_EMISSIVE: return "emissive";
+                case aiTextureType_HEIGHT: return "height";
+                case aiTextureType_NORMALS: return "normal";
+                case aiTextureType_SHININESS: return "shininess";
+                case aiTextureType_OPACITY: return "opacity";
+                case aiTextureType_DISPLACEMENT: return "displacement";
+                case aiTextureType_LIGHTMAP: return "lightmap";
+                case aiTextureType_REFLECTION: return "reflection";
+                case aiTextureType_BASE_COLOR: return "base_color";
+                case aiTextureType_NORMAL_CAMERA: return "normal_camera";
+                case aiTextureType_EMISSION_COLOR: return "emission_color";
+                case aiTextureType_METALNESS: return "metallic";
+                case aiTextureType_DIFFUSE_ROUGHNESS: return "roughness";
+                case aiTextureType_AMBIENT_OCCLUSION: return "occlusion";
+                case aiTextureType_UNKNOWN: return "unknown";
+                case aiTextureType_SHEEN: return "sheen";
+                case aiTextureType_CLEARCOAT: return "clearcoat";
+                case aiTextureType_TRANSMISSION: return "transmission";
+                case aiTextureType_GLTF_METALLIC_ROUGHNESS: return "metallic_roughness";
+                default: return "texture";
+            }
+        }
+
+        ModelMaterial LoadMaterial(const aiMaterial& source, unsigned int index)
+        {
+            ModelMaterial material;
+            aiString name;
+            if (source.Get(AI_MATKEY_NAME, name) == AI_SUCCESS && name.length > 0)
+                material.Name = name.C_Str();
+            else
+                material.Name = "Material " + std::to_string(index);
+
+            aiColor4D baseColor{};
+            aiColor3D color{};
+            if (aiGetMaterialColor(&source, AI_MATKEY_BASE_COLOR, &baseColor) == AI_SUCCESS)
+                material.BaseColor = ToColor(baseColor);
+            else if (source.Get(AI_MATKEY_COLOR_DIFFUSE, color) == AI_SUCCESS)
+                material.BaseColor = ToColor(color);
+
+            if (source.Get(AI_MATKEY_COLOR_EMISSIVE, color) == AI_SUCCESS)
+                material.EmissiveColor = ToColor(color);
+            if (source.Get(AI_MATKEY_COLOR_SPECULAR, color) == AI_SUCCESS)
+                material.SpecularColor = ToColor(color);
+
+            float value = 0.0f;
+            if (aiGetMaterialFloat(&source, AI_MATKEY_OPACITY, &value) == AI_SUCCESS && std::isfinite(value))
+                material.Opacity = std::clamp(value, 0.0f, 1.0f);
+            if (aiGetMaterialFloat(&source, AI_MATKEY_SHININESS, &value) == AI_SUCCESS && std::isfinite(value))
+                material.Shininess = value;
+            if (aiGetMaterialFloat(&source, AI_MATKEY_METALLIC_FACTOR, &value) == AI_SUCCESS && std::isfinite(value))
+                material.Metallic = value;
+            if (aiGetMaterialFloat(&source, AI_MATKEY_ROUGHNESS_FACTOR, &value) == AI_SUCCESS && std::isfinite(value))
+                material.Roughness = value;
+
+            for (int typeValue = aiTextureType_DIFFUSE; typeValue <= AI_TEXTURE_TYPE_MAX; ++typeValue)
+            {
+                const aiTextureType type = static_cast<aiTextureType>(typeValue);
+                const unsigned int count = source.GetTextureCount(type);
+                for (unsigned int textureIndex = 0; textureIndex < count; ++textureIndex)
+                {
+                    aiString path;
+                    unsigned int uvIndex = 0;
+                    if (source.GetTexture(type, textureIndex, &path, nullptr, &uvIndex) != AI_SUCCESS ||
+                        path.length == 0)
+                        continue;
+                    TextureReference reference;
+                    reference.Semantic = std::string{TextureSemantic(type)};
+                    reference.Path = path.C_Str();
+                    reference.UVIndex = uvIndex;
+                    material.Textures.push_back(std::move(reference));
+                }
+            }
+            return material;
         }
     }
 
     bool LoadModelFile(const std::filesystem::path& path, ModelData& outModel, std::string* error)
     {
         outModel = {};
+        if (path.empty())
+        {
+            SetError(error, "Could not import model: the file path is empty.");
+            return false;
+        }
+        const std::string extension = LowercaseExtension(path);
+        if (!IsSupportedModelExtension(extension))
+        {
+            SetError(error, "Could not import model '" + path.string() +
+                "': unsupported model format '" + (extension.empty() ? std::string{"(none)"} : extension) +
+                "'. Supported formats: .3ds, .dae, .fbx, .glb, .gltf, .obj, .ply, .stl.");
+            return false;
+        }
+        std::error_code filesystemError;
+        if (!std::filesystem::is_regular_file(path, filesystemError) || filesystemError)
+        {
+            SetError(error, "Could not import model '" + path.string() + "': the file does not exist or is not a regular file.");
+            return false;
+        }
         Assimp::Importer importer;
         const aiScene* scene = importer.ReadFile(
             path.string(),
-            aiProcess_Triangulate | aiProcess_JoinIdenticalVertices | aiProcess_FlipUVs |
+            aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_CalcTangentSpace |
+                aiProcess_JoinIdenticalVertices | aiProcess_FlipUVs |
                 aiProcess_SortByPType | aiProcess_ValidateDataStructure);
         if (!scene || !scene->mRootNode || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE))
         {
@@ -58,6 +174,60 @@ namespace Mofai
             SetError(error, "Could not import model '" + path.string() + "': " +
                 (reason && *reason ? reason : "unknown Assimp error"));
             return false;
+        }
+
+        // Preserve the imported material table before reading meshes.
+        outModel.Materials.reserve(scene->mNumMaterials);
+        for (unsigned int materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex)
+        {
+            if (scene->mMaterials && scene->mMaterials[materialIndex])
+                outModel.Materials.push_back(LoadMaterial(*scene->mMaterials[materialIndex], materialIndex));
+            else
+            {
+                ModelMaterial fallback;
+                fallback.Name = "Material " + std::to_string(materialIndex);
+                outModel.Materials.push_back(std::move(fallback));
+            }
+        }
+
+        // Preserve the full scene node hierarchy and collect every mesh placement.
+        struct MeshInstance
+        {
+            unsigned int SourceMesh = 0;
+            int NodeIndex = -1;
+            Math::Matrix4 WorldTransform{1.0f};
+        };
+        std::vector<MeshInstance> meshInstances;
+        std::vector<bool> meshReferenced(scene->mNumMeshes, false);
+        std::function<void(const aiNode*, int, const Math::Matrix4&)> visitNodes =
+            [&](const aiNode* node, int parentNode, const Math::Matrix4& parentWorld) {
+                const Math::Matrix4 local = ToMatrix(node->mTransformation);
+                const Math::Matrix4 world = parentWorld * local;
+                ModelNode modelNode;
+                modelNode.Name = node->mName.C_Str();
+                if (modelNode.Name.empty())
+                    modelNode.Name = "Node " + std::to_string(outModel.Nodes.size());
+                modelNode.Parent = parentNode;
+                modelNode.LocalTransform = TransformFromMatrix(local);
+                const int nodeIndex = static_cast<int>(outModel.Nodes.size());
+                outModel.Nodes.push_back(std::move(modelNode));
+
+                for (unsigned int meshSlot = 0; meshSlot < node->mNumMeshes; ++meshSlot)
+                {
+                    const unsigned int sourceMesh = node->mMeshes[meshSlot];
+                    if (sourceMesh >= scene->mNumMeshes)
+                        continue;
+                    meshReferenced[sourceMesh] = true;
+                    meshInstances.push_back({sourceMesh, nodeIndex, world});
+                }
+                for (unsigned int childIndex = 0; childIndex < node->mNumChildren; ++childIndex)
+                    visitNodes(node->mChildren[childIndex], nodeIndex, world);
+            };
+        visitNodes(scene->mRootNode, -1, Math::Matrix4{1.0f});
+        for (unsigned int sourceMesh = 0; sourceMesh < scene->mNumMeshes; ++sourceMesh)
+        {
+            if (!meshReferenced[sourceMesh])
+                meshInstances.push_back({sourceMesh, -1, Math::Matrix4{1.0f}});
         }
 
         // Collect bone names and their inverse bind matrices from all meshes.
@@ -89,7 +259,7 @@ namespace Mofai
                     const Math::Matrix4 inverseBind = inverse != inverseBindMatrices.end()
                         ? inverse->second
                         : Math::Matrix4{1.0f};
-                    const int added = outModel.Rig.AddBone(name, parentBone, ToTransform(node->mTransformation), inverseBind);
+                    const int added = outModel.Rig.AddBone(name, parentBone, TransformFromMatrix(ToMatrix(node->mTransformation)), inverseBind);
                     if (added >= 0)
                     {
                         boneIndexByName.emplace(name, added);
@@ -114,13 +284,18 @@ namespace Mofai
             }
         }
 
-        for (unsigned int meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
+        for (const MeshInstance& instance : meshInstances)
         {
-            const aiMesh* mesh = scene->mMeshes[meshIndex];
+            const aiMesh* mesh = scene->mMeshes[instance.SourceMesh];
             if (mesh->mNumVertices == 0 || mesh->mNumFaces == 0)
                 continue;
 
             MeshData meshData;
+            meshData.NodeIndex = instance.NodeIndex;
+            if (meshData.NodeIndex >= 0)
+                meshData.NodeTransform = TransformFromMatrix(instance.WorldTransform);
+            if (mesh->mMaterialIndex < outModel.Materials.size())
+                meshData.MaterialIndex = static_cast<int>(mesh->mMaterialIndex);
             meshData.Vertices.resize(mesh->mNumVertices);
             for (unsigned int vertexIndex = 0; vertexIndex < mesh->mNumVertices; ++vertexIndex)
             {
@@ -136,6 +311,18 @@ namespace Mofai
                 {
                     const aiVector3D& uv = mesh->mTextureCoords[0][vertexIndex];
                     vertex.TexCoord = {uv.x, uv.y};
+                }
+                if (mesh->HasNormals())
+                {
+                    const aiVector3D& normal = mesh->mNormals[vertexIndex];
+                    vertex.Normal = {normal.x, normal.y, normal.z};
+                }
+                if (mesh->HasTangentsAndBitangents())
+                {
+                    const aiVector3D& tangent = mesh->mTangents[vertexIndex];
+                    const aiVector3D& bitangent = mesh->mBitangents[vertexIndex];
+                    vertex.Tangent = {tangent.x, tangent.y, tangent.z};
+                    vertex.Bitangent = {bitangent.x, bitangent.y, bitangent.z};
                 }
             }
 

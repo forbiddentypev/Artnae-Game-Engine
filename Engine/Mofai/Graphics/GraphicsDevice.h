@@ -25,6 +25,9 @@ namespace Mofai
         Math::Vector3 Position{0.0f};
         GraphicsColor Color{};
         Math::Vector2 TexCoord{0.0f};
+        Math::Vector3 Normal{0.0f};
+        Math::Vector3 Tangent{0.0f};
+        Math::Vector3 Bitangent{0.0f};
     };
 
     struct DrawState

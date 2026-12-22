@@ -361,12 +361,23 @@ namespace Mofai
                 auto model = std::make_shared<ModelData>();
                 if (!LoadModelFile(absolutePath, *model, &error))
                     return false;
-                if (model->Meshes.empty())
+                const std::size_t meshCount = model->Meshes.size() + model->SkinnedMeshes.size();
+                if (meshCount == 0)
                 {
-                    error = "Model '" + absolutePath.string() + "' has no static meshes.";
+                    error = "Model '" + absolutePath.string() + "' contains no renderable meshes.";
                     return false;
                 }
-                outData = std::make_shared<MeshData>(std::move(model->Meshes.front()));
+                if (meshCount > 1)
+                {
+                    error = "Model '" + absolutePath.string() + "' contains " +
+                        std::to_string(meshCount) + " meshes and cannot be loaded as a single MeshData resource; "
+                        "load it as a complete ModelData resource instead.";
+                    return false;
+                }
+                if (!model->Meshes.empty())
+                    outData = std::make_shared<MeshData>(std::move(model->Meshes.front()));
+                else
+                    outData = std::make_shared<MeshData>(std::move(model->SkinnedMeshes.front().Mesh));
                 return true;
             }
             case ResourceType::Texture:

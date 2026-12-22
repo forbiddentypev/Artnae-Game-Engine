@@ -145,7 +145,9 @@ namespace Mofai
         if (extension == ".artmat") return AssetType::Material;
         if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
             extension == ".bmp" || extension == ".tga" || extension == ".ppm") return AssetType::Texture;
-        if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" || extension == ".glb")
+        if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" ||
+            extension == ".glb" || extension == ".dae" || extension == ".stl" ||
+            extension == ".ply" || extension == ".3ds")
             return AssetType::Model;
         if (extension == ".wav" || extension == ".ogg" || extension == ".mp3") return AssetType::Audio;
         if (extension == ".ttf" || extension == ".otf") return AssetType::Font;

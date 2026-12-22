@@ -267,7 +267,9 @@ namespace Mofai
             if (!b.Mesh)
             {
                 b.Mesh = std::make_shared<Impl::GpuMesh>(); b.Mesh->Device = s.RendererPtr;
-                for (const auto& v : mesh->Vertices) b.Vertices.push_back({v.Position, {v.Color.x,v.Color.y,v.Color.z,v.Color.w}, v.TexCoord});
+                for (const auto& v : mesh->Vertices)
+                    b.Vertices.push_back({v.Position, {v.Color.x, v.Color.y, v.Color.z, v.Color.w}, v.TexCoord,
+                        v.Normal, v.Tangent, v.Bitangent});
                 if (!s.RendererPtr->CreateMesh(b.Vertices, mesh->Indices, b.Mesh->Handle, &error)) { fail(); return; }
                 if (!c.Skinned) s.Meshes[meshKey] = b.Mesh;
             }

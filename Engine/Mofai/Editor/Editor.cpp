@@ -52,6 +52,11 @@ namespace Mofai::Editor
             versionFile += LayoutVersionSuffix;
             return versionFile;
         }
+
+        Transform RelativeModelTransform(const Transform& rootWorld, const Transform& meshWorld)
+        {
+            return TransformFromMatrix(glm::inverse(rootWorld.GetMatrix()) * meshWorld.GetMatrix());
+        }
     }
 
     Editor::Editor()
@@ -413,6 +418,17 @@ namespace Mofai::Editor
             registry.Emplace<RenderableComponent>(entity, renderable);
         };
         bool rootAssigned = false;
+        Transform rootWorld;
+        const auto applyMeshTransform = [&](Entity entity, const Transform& meshWorld) {
+            if (!rootAssigned)
+            {
+                rootWorld = meshWorld;
+                registry.Get<Transform>(entity) = rootWorld;
+            }
+            else
+                registry.Get<Transform>(entity) = RelativeModelTransform(rootWorld, meshWorld);
+            rootAssigned = true;
+        };
         for (std::size_t index = 0; index < model->Meshes.size(); ++index)
         {
             const Entity entity = rootAssigned
@@ -427,8 +443,8 @@ namespace Mofai::Editor
                     break;
                 }
             }
+            applyMeshTransform(entity, model->Meshes[index].NodeTransform);
             addRenderable(entity, static_cast<std::uint32_t>(index), false);
-            rootAssigned = true;
         }
         if (message.empty())
         {
@@ -447,8 +463,8 @@ namespace Mofai::Editor
                         break;
                     }
                 }
+                applyMeshTransform(entity, model->SkinnedMeshes[index].Mesh.NodeTransform);
                 addRenderable(entity, static_cast<std::uint32_t>(index), true);
-                rootAssigned = true;
             }
         }
         (void)resources.Release(modelHandle);

@@ -345,9 +345,11 @@ Manages resources loaded and used during engine execution.
 -   **ResourceCache:** Resource caching.
 -   **ResourceManager:** Resource lifecycle and access. Resources
     handles usable runtime objects, while Assets handles source content.
-    Renderer currently loads shader, texture, and material files into
-    explicit GPU handles; a generic resource cache/manager is not
-    implemented.
+    `ResourceManager` caches typed CPU payloads by persistent AssetId (or
+    normalized path), resolves repeated loads to one shared payload with
+    reference counting, and loads single-mesh `MeshData`, complete
+    `ModelData`, material, texture, shader, and audio resources. The
+    renderer owns the corresponding GPU handles.
 
 ### 2.11 ECS
 
@@ -672,16 +674,38 @@ asset registry. Deleting a scene entity does not delete its shared files.
 The Asset Browser keeps single-click selection as inspection/navigation and
 uses double-click by type: scenes open, supported source files open in the
 C++ Editor, and model assets spawn into the active edit scene. Models are
-loaded through the project's `ResourceManager` and existing Assimp importer
-(OBJ and glTF/GLB in this build). A model with multiple static or skinned
-meshes becomes a root entity with one `RenderableComponent` per mesh, using
-child entities where necessary. Every component keeps the registered model
-asset GUID and the selected mesh index. The root is placed at world origin,
-which means imported vertex coordinates remain in their model-local space
-and the root transform is identity. The root becomes the current selection.
-The project default lit material is used because imported submesh material
-assignments are not represented by the current `ModelData` format. Invalid
-assets leave the scene unchanged and report the import error in Console.
+loaded through the project's `ResourceManager` and the existing Assimp
+backend in `ModelLoader`. Enabled and tested formats are `.obj` (including
+`.mtl` material references), `.fbx`, `.gltf`, `.glb`, `.dae` (Collada), `.stl`,
+`.ply`, and `.3ds`, classified and detected case-insensitively. Unsupported,
+missing, malformed, or unknown-format files fail with explicit errors instead
+of a partial model.
+
+`ModelData` remains independent of Assimp and preserves positions, normals,
+UVs, tangents/bitangents, indices, every static and skinned mesh instance,
+the imported node hierarchy with local and accumulated world transforms,
+material colors/opacity/shininess/metallic/roughness, texture references
+with semantic/path/UV index, skeleton bones/inverse binds, skin influences,
+and animation clips. `ResourceType::Mesh` loads a single mesh (static or
+skinned) as `MeshData` and rejects multi-mesh models rather than silently
+discarding extra meshes; `ResourceType::Model` loads the complete
+`ModelData`. Both remain cached by AssetId or normalized path through the
+existing `ResourceManager`, and a single path can be cached independently
+for each typed resource.
+
+A model with multiple static or skinned meshes becomes a root entity with
+one `RenderableComponent` per mesh, using child entities for additional
+meshes. Every component keeps the registered model asset GUID and the
+selected mesh index. The root receives the first mesh's accumulated imported
+node transform, and additional child entities receive transforms relative to
+that root, preserving each mesh's imported world placement. The root becomes
+the current selection. The project default lit material is used because the
+material/renderer pipeline does not yet bind imported `ModelMaterial`
+assignments or automatically decode referenced textures. Vertex normals are
+uploaded and used by the default lit shader when present; tangents and
+bitangents are preserved in CPU/GPU vertex data but normal mapping is not
+implemented yet. Invalid assets leave the scene unchanged and report the
+import error in Console.
 
 #### Editor Viewport 2.0
 
@@ -1018,6 +1042,10 @@ A directory's existence does not mean its subsystem is implemented.
     implementations. Introducing the shared Serialization subsystem is
     an architectural consolidation, not a claim that those systems
     already use a common serialization framework.
+-   Imported `ModelData` material entries and texture references are not
+    yet bound by the renderer/spawner, which use the project default lit
+    material. Tangents/bitangents are preserved but normal mapping and a
+    compiled/binary model asset format remain future work.
 -   Current third-party dependencies are SDL3, GLM, Bullet, OpenAL Soft,
     Assimp, stb, ImGui, spdlog, glad, and Catch2; no additional
     third-party libraries were introduced for the project/asset system.
@@ -1035,11 +1063,17 @@ services. The editor remains a separate target.
 
 `ResourceManager` resolves persistent AssetIds through the existing registry.
 Repeated loads acquire the same typed CPU payload and require matching releases.
-Assimp imports OBJ and glTF models, stb decodes textures, WAV decoding produces
-PCM, and material descriptions refer to shader and optional texture files.
-Runtime renderer bindings own GPU meshes, shaders, textures and materials.
-Static meshes and materials are shared, while skinned meshes have per-instance
-vertex storage updated from sampled poses.
+Assimp imports `.obj` (with `.mtl` material references), `.fbx`, `.gltf`,
+`.glb`, `.dae`, `.stl`, `.ply`, and `.3ds` models, stb decodes textures, WAV
+decoding produces PCM, and material descriptions refer to shader and optional
+texture files. Imported `ModelData` preserves multi-mesh instancing, node
+hierarchy/world transforms, normals, UVs, tangents/bitangents, material
+descriptions/texture references, skeletons, and animation clips. Runtime
+renderer bindings own GPU meshes, shaders, textures and materials. Static
+meshes and materials are shared, while skinned meshes have per-instance
+vertex storage updated from sampled poses. Imported material assignment and
+texture binding/normal mapping remain future renderer work; spawned models
+currently use the project default lit material.
 
 Scenes persist names, hierarchy, transforms and registered versioned component
 records. Call `RegisterRuntimeComponents` before reading or writing runtime

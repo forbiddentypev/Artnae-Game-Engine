@@ -54,12 +54,49 @@ namespace Mofai
         Math::Vector3 Position{0.0f};
         Math::Vector4 Color{1.0f, 1.0f, 1.0f, 1.0f};
         Math::Vector2 TexCoord{0.0f};
+        // Zero normal/tangent/bitangent values indicate that the source format did not provide them.
+        Math::Vector3 Normal{0.0f};
+        Math::Vector3 Tangent{0.0f};
+        Math::Vector3 Bitangent{0.0f};
+    };
+
+    struct TextureReference
+    {
+        std::string Semantic;
+        std::string Path;
+        std::uint32_t UVIndex = 0;
+    };
+
+    // Format-independent material description imported from a source model.
+    struct ModelMaterial
+    {
+        std::string Name;
+        Math::Vector4 BaseColor{1.0f, 1.0f, 1.0f, 1.0f};
+        Math::Vector4 EmissiveColor{0.0f, 0.0f, 0.0f, 1.0f};
+        Math::Vector4 SpecularColor{0.0f, 0.0f, 0.0f, 1.0f};
+        float Shininess = 0.0f;
+        float Opacity = 1.0f;
+        float Metallic = 0.0f;
+        float Roughness = 1.0f;
+        std::vector<TextureReference> Textures;
+    };
+
+    // Imported scene node hierarchy. Parent is an index into ModelData::Nodes, or -1 for the root.
+    struct ModelNode
+    {
+        std::string Name;
+        int Parent = -1;
+        Transform LocalTransform;
     };
 
     struct MeshData
     {
         std::vector<ResourceVertex> Vertices;
         std::vector<std::uint32_t> Indices;
+        // Accumulated world transform of the scene node that references this mesh.
+        Transform NodeTransform;
+        int NodeIndex = -1;
+        int MaterialIndex = -1;
 
         [[nodiscard]] bool IsValid() const noexcept { return !Vertices.empty() && !Indices.empty(); }
     };
@@ -127,10 +164,13 @@ namespace Mofai
 
     struct ModelData
     {
-        // Static meshes without skinning, in source order.
+        // Static mesh instances without skinning, in scene traversal order.
         std::vector<MeshData> Meshes;
-        // Skinned meshes in source order. MeshIndex in a skinned mesh component indexes this vector.
+        // Skinned mesh instances in scene traversal order. MeshIndex in a skinned mesh component indexes this vector.
         std::vector<SkinnedMeshData> SkinnedMeshes;
+        // Complete imported node hierarchy (root first) and material table.
+        std::vector<ModelNode> Nodes;
+        std::vector<ModelMaterial> Materials;
         Skeleton Rig;
         std::vector<AnimationClip> Animations;
 

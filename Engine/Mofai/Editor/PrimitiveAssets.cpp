@@ -25,6 +25,7 @@ namespace Mofai::Editor
 layout (location = 0) in vec3 a_Position;
 layout (location = 1) in vec4 a_Color;
 layout (location = 2) in vec2 a_TexCoord;
+layout (location = 3) in vec3 a_Normal;
 
 uniform mat4 u_Model;
 uniform mat4 u_View;
@@ -33,11 +34,15 @@ uniform mat4 u_Projection;
 out vec4 v_Color;
 out vec2 v_TexCoord;
 out vec3 v_WorldPosition;
+out vec3 v_WorldNormal;
+out float v_HasNormal;
 
 void main()
 {
     vec4 world = u_Model * vec4(a_Position, 1.0);
     v_WorldPosition = world.xyz;
+    v_WorldNormal = mat3(transpose(inverse(u_Model))) * a_Normal;
+    v_HasNormal = dot(a_Normal, a_Normal) > 1e-8 ? 1.0 : 0.0;
     v_Color = a_Color;
     v_TexCoord = a_TexCoord;
     gl_Position = u_Projection * u_View * world;
@@ -48,6 +53,8 @@ void main()
 in vec4 v_Color;
 in vec2 v_TexCoord;
 in vec3 v_WorldPosition;
+in vec3 v_WorldNormal;
+in float v_HasNormal;
 
 uniform vec4 u_Tint;
 uniform sampler2D u_Texture;
@@ -64,10 +71,13 @@ void main()
     if (u_HasTexture != 0)
         base *= texture(u_Texture, v_TexCoord);
 
-    // ResourceVertex has no normal channel, so derive a flat normal per screen-space sample.
-    vec3 normal = normalize(cross(dFdx(v_WorldPosition), dFdy(v_WorldPosition)));
-    if (!gl_FrontFacing)
-        normal = -normal;
+    vec3 normal = normalize(v_WorldNormal);
+    if (v_HasNormal < 0.5)
+    {
+        normal = normalize(cross(dFdx(v_WorldPosition), dFdy(v_WorldPosition)));
+        if (!gl_FrontFacing)
+            normal = -normal;
+    }
     vec3 lightDirection = length(u_DirectionalLightDirection) > 1e-5
         ? normalize(-u_DirectionalLightDirection)
         : vec3(0.0, 1.0, 0.0);
