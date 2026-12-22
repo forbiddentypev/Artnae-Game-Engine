@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -10,7 +11,7 @@ namespace
 {
     std::filesystem::path AssetTestRoot()
     {
-        return std::filesystem::temp_directory_path() / "artnae_asset_catalog_tests";
+        return std::filesystem::temp_directory_path() / "mofai_asset_catalog_tests";
     }
 
     void WriteFile(const std::filesystem::path& path, const char* contents)
@@ -31,7 +32,7 @@ TEST_CASE("Asset catalog scans files in deterministic order and classifies commo
     WriteFile(root / "notes/readme.txt", "unknown");
     WriteFile(root / "scripts/GameMode.cpp", "int main() { return 0; }");
 
-    Artnae::AssetCatalog catalog;
+    Mofai::AssetCatalog catalog;
     std::string error;
     REQUIRE(catalog.Scan(root, &error));
     REQUIRE(error.empty());
@@ -41,19 +42,31 @@ TEST_CASE("Asset catalog scans files in deterministic order and classifies commo
     REQUIRE(catalog.GetAssets()[1].RelativePath.generic_string() == "notes/readme.txt");
     REQUIRE(catalog.GetAssets()[2].RelativePath.generic_string() == "scripts/GameMode.cpp");
     REQUIRE(catalog.GetAssets()[3].RelativePath.generic_string() == "textures/brick.PNG");
-    REQUIRE(catalog.GetAssets()[0].Type == Artnae::AssetType::Material);
-    REQUIRE(catalog.GetAssets()[1].Type == Artnae::AssetType::Unknown);
-    REQUIRE(catalog.GetAssets()[2].Type == Artnae::AssetType::Script);
-    REQUIRE(catalog.GetAssets()[3].Type == Artnae::AssetType::Texture);
+    REQUIRE(catalog.GetAssets()[0].Type == Mofai::AssetType::Material);
+    REQUIRE(catalog.GetAssets()[1].Type == Mofai::AssetType::Unknown);
+    REQUIRE(catalog.GetAssets()[2].Type == Mofai::AssetType::Script);
+    REQUIRE(catalog.GetAssets()[3].Type == Mofai::AssetType::Texture);
     REQUIRE(catalog.GetAssets()[3].Size == 7);
 
     const auto* found = catalog.Find("textures/./brick.PNG");
     REQUIRE(found != nullptr);
-    REQUIRE(found->Type == Artnae::AssetType::Texture);
+    REQUIRE(found->Type == Mofai::AssetType::Texture);
     REQUIRE(catalog.Find("../outside.png") == nullptr);
     REQUIRE(catalog.Find(root / "textures/brick.PNG") == nullptr);
 
     std::filesystem::remove_all(root, filesystemError);
+}
+
+TEST_CASE("Default asset ignore rules cover Mofai and legacy Artnae project metadata")
+{
+    const Mofai::AssetIgnoreRules rules;
+    auto contains = [](const std::vector<std::string>& values, const std::string& value) {
+        return std::find(values.begin(), values.end(), value) != values.end();
+    };
+    REQUIRE(contains(rules.IgnoredDirectoryNames, ".mofai"));
+    REQUIRE(contains(rules.IgnoredDirectoryNames, ".artnae"));
+    REQUIRE(contains(rules.IgnoredFileExtensions, ".mofai"));
+    REQUIRE(contains(rules.IgnoredFileExtensions, ".art"));
 }
 
 TEST_CASE("Failed asset scans preserve the last valid catalog until it is cleared")
@@ -63,7 +76,7 @@ TEST_CASE("Failed asset scans preserve the last valid catalog until it is cleare
     std::filesystem::remove_all(root, filesystemError);
     WriteFile(root / "scene.scene", "scene");
 
-    Artnae::AssetCatalog catalog;
+    Mofai::AssetCatalog catalog;
     REQUIRE(catalog.Scan(root));
     REQUIRE(catalog.GetAssets().size() == 1);
     const auto validRoot = catalog.GetRoot();

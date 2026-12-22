@@ -12,16 +12,16 @@
 #include <filesystem>
 #include <string>
 
-using namespace Artnae;
+using namespace Mofai;
 
 namespace
 {
     struct DemoProject
     {
-        std::filesystem::path Root = std::filesystem::temp_directory_path() / ("artnae-runtime-" + AssetId::Generate().ToString());
+        std::filesystem::path Root = std::filesystem::temp_directory_path() / ("mofai-runtime-" + AssetId::Generate().ToString());
         DemoProject()
         {
-            std::filesystem::copy(ARTNAE_DEMO_PROJECT_DIR, Root,
+            std::filesystem::copy(MF_DEMO_PROJECT_DIR, Root,
                 std::filesystem::copy_options::recursive);
         }
         ~DemoProject()
@@ -35,12 +35,12 @@ namespace
 
 TEST_CASE("Runtime resources share payloads and release on the last reference")
 {
-    if (!std::filesystem::is_directory(ARTNAE_DEMO_PROJECT_DIR))
+    if (!std::filesystem::is_directory(MF_DEMO_PROJECT_DIR))
         SKIP("OrbitDemo project fixture is not present in this checkout.");
     DemoProject demo;
     ProjectManager projects;
     std::string error;
-    REQUIRE(projects.OpenProject(demo.Root / "Orbit.art", &error));
+    REQUIRE(projects.OpenProject(demo.Root / "Orbit.mofai", &error));
     auto* project = projects.GetActiveProject();
     ResourceManager resources;
     resources.Initialize(&project->GetAssetRegistry(), demo.Root);
@@ -139,7 +139,7 @@ TEST_CASE("Bullet bodies synchronize transforms and emit filtered contact transi
 
 TEST_CASE("Runtime scenes round trip and audio sources shut down")
 {
-    if (!std::filesystem::is_directory(ARTNAE_DEMO_PROJECT_DIR))
+    if (!std::filesystem::is_directory(MF_DEMO_PROJECT_DIR))
         SKIP("OrbitDemo project fixture is not present in this checkout.");
     DemoProject demo;
     RegisterRuntimeComponents();
@@ -158,7 +158,7 @@ TEST_CASE("Runtime scenes round trip and audio sources shut down")
     auto& source = loaded.GetRegistry().Get<AudioSourceComponent>(*player);
     source.Play();
     ProjectManager projects;
-    REQUIRE(projects.OpenProject(demo.Root / "Orbit.art", &error));
+    REQUIRE(projects.OpenProject(demo.Root / "Orbit.mofai", &error));
     auto* project = projects.GetActiveProject();
     ResourceManager resources;
     resources.Initialize(&project->GetAssetRegistry(), demo.Root);

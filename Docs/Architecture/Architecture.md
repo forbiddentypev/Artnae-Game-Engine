@@ -1,9 +1,8 @@
-❯ cat Dev/Engines/Custom/Artnae/Docs/Architecture/Architecture.md \#
-Artnae Game Engine --- Architecture
+Mofai Game Engine --- Architecture
 
 ## 1. Architectural Overview
 
-Artnae is a modular, general-purpose C++ game engine designed around
+Mofai is a modular, general-purpose C++ game engine designed around
 performance, portability, extensibility, and maintainability.
 
 The engine is organized into independent systems with clearly defined
@@ -265,13 +264,14 @@ must not depend on the Editor, UI, ImGui, or OpenGL.
     than silently rewritten.
 -   **AssetDatabase:** Versioned (format 1), line-oriented persistent
     metadata stored at the project's database path (default
-    `.artnae/assets.artdb`). Loading validates records and dependency
-    edges transactionally, distinguishes unsupported versions, corrupt
-    data, and I/O errors, and preserves the in-memory database on
-    failure. Malformed or corrupt files are copied to a unique
-    `.corrupt` backup before recovery. Saving is atomic: a flushed
-    temporary file is paired with a `.bak` copy of the previous valid
-    database before replacement.
+    `.mofai/assets.artdb`) with the `mofai_assets 1` header; existing
+    `artnae_assets 1` databases remain readable. Loading validates
+    records and dependency edges transactionally, distinguishes
+    unsupported versions, corrupt data, and I/O errors, and preserves
+    the in-memory database on failure. Malformed or corrupt files are
+    copied to a unique `.corrupt` backup before recovery. Saving is
+    atomic: a flushed temporary file is paired with a `.bak` copy of the
+    previous valid database before replacement.
 -   **AssetRegistry:** Owns the active database plus project-root/ignore
     rules. Initialization starts empty in memory; loading reconciles
     with an existing database and recovers from corrupt databases with a
@@ -285,7 +285,8 @@ must not depend on the Editor, UI, ImGui, or OpenGL.
     asset does not rewrite references inside source files such as
     `.artmat` files; those paths can remain broken until edited
     manually. The default ignore rules skip VCS/build directories,
-    `.artnae`, hidden entries, and `.art` project files.
+    `.mofai` (and legacy `.artnae`), hidden entries, and `.mofai`
+    (and legacy `.art`) project files.
 
 Assets provide identity, metadata, dependency tracking, and persistence.
 The runtime resource manager resolves these identities, and renderer bindings
@@ -297,35 +298,39 @@ Manages project settings and lifecycle without depending on the Editor,
 UI, ImGui, or OpenGL.
 
 -   **ProjectSettings:** Persisted project metadata stored in a
-    human-readable `.art` file at the project root: project GUID, name,
+    human-readable `.mofai` file at the project root: project GUID, name,
     version, optional startup scene, and asset database path (default
-    `.artnae/assets.artdb`). The `.art` file uses the `artnae_project 1`
-    header and `key = value` lines.
--   **ProjectFile:** Validates and atomically reads/writes `.art` files,
-    requiring the `.art` extension, a valid project GUID, name, version,
-    relative root, asset database path, and startup scene key. Writes go
-    through a temporary file before replacement.
+    `.mofai/assets.artdb`). The `.mofai` file uses the `mofai_project 1`
+    header and `key = value` lines. Legacy `.art` files with the
+    `artnae_project 1` header remain supported; saving a legacy `.art`
+    project keeps its legacy extension and header.
+-   **ProjectFile:** Validates and atomically reads/writes `.mofai` files
+    (and legacy `.art` files), requiring a valid project GUID, name,
+    version, relative root, asset database path, and startup scene key.
+    Writes go through a temporary file before replacement.
 -   **Project:** An active project model combining resolved settings,
-    resolved root and `.art` path, project-level warnings, and an owned
-    `AssetRegistry`. Warnings merge project and registry warnings
+    resolved root and project file path, project-level warnings, and an
+    owned `AssetRegistry`. Warnings merge project and registry warnings
     without duplicates.
 -   **ProjectManager:** Headless project lifecycle operations:
     -   `CreateProject` validates the name and existing empty directory,
-        creates `assets/`, `scenes/`, `scripts/`, and `.artnae/`, writes
-        the `.art`, initializes and scans the registry, saves the
+        creates `assets/`, `scenes/`, `scripts/`, and `.mofai/`, writes
+        the `.mofai`, initializes and scans the registry, saves the
         database, and makes the project active. Failures roll back new
         files/directories and preserve any prior active project.
-    -   `OpenProject` validates the `.art`, resolves the root, loads the
-        asset database, reconciles by scanning, saves only when dirty,
-        and makes the project active. Corrupt databases are backed up
-        and rebuilt with a warning that GUIDs may change; unsupported
+    -   `OpenProject` validates the project file, resolves the root,
+        loads the asset database, reconciles by scanning, saves only when
+        dirty, and makes the project active. Corrupt databases are backed
+        up and rebuilt with a warning that GUIDs may change; unsupported
         versions fail without overwriting the database.
-    -   `ImportFolder` opens an existing `.art` when exactly one is
-        present, or turns an existing folder into a project by adding
-        only the `.art` and `.artnae/` while preserving all existing
-        user files byte-for-byte and scanning them read-only. Ambiguous
-        multiple `.art` files and invalid folders are rejected; failed
-        imports preserve the active project.
+    -   `ImportFolder` opens an existing `.mofai` (or legacy `.art`)
+        project when exactly one is present, or turns an existing folder
+        into a project by adding only the `.mofai` file and `.mofai/`
+        metadata directory while preserving all existing user files
+        byte-for-byte and scanning them read-only. Ambiguous multiple
+        project files and invalid folders are rejected; failed imports
+        preserve the active project. Importing an existing legacy `.art`
+        project preserves its `.art`/`.artnae/` layout unchanged.
 
 The Project system owns project state while Assets owns asset identity
 and metadata. The dependency direction is
@@ -507,7 +512,7 @@ separate.
 -   **Reflection:** `NObject`, type registry, class inheritance,
     property metadata/access, function metadata/invocation, struct/enum
     descriptors, and object identities are independent of UI.
--   **Header Tool:** `ArtnaeHeaderTool` is a standalone build executable
+-   **Header Tool:** `MofaiHeaderTool` is a standalone build executable
     that uses Clang parsing and emits generated output outside
     handwritten sources.
 -   **BuildSystem:** Runs CMake builds and captures/parses compiler
@@ -534,7 +539,7 @@ Provides runtime user-interface functionality.
 -   **Input:** UI interaction.
 -   **Rendering:** UI rendering integration.
 
-The `ArtnaeUI` target wraps the existing ImGui docking submodule with
+The `MofaiUI` target wraps the existing ImGui docking submodule with
 the SDL3 platform and OpenGL3 renderer backends. `UI::ImGuiLayer` owns
 the ImGui context and backend lifecycle, borrows the application's
 Window and current OpenGL context, accepts native events through the
@@ -559,7 +564,7 @@ Provides visual development and engine management tools.
 The Editor consumes engine functionality through public interfaces
 rather than owning engine implementations.
 
-`ArtnaeEditor` is a separate target layered on `ArtnaeUI` and the
+`MofaiEditor` is a separate target layered on `MofaiUI` and the
 engine's public Scene, Project, and Assets APIs. Its Viewport, Scene
 Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project
 Settings, Code Editor, Game, and Project Hub are separate classes.
@@ -637,7 +642,7 @@ OpenAL during runtime updates. The Inspector also selects animation clips
 from the selected model's imported clips and edits speed, time, loop and
 playing state. The Animator and its renderable must reference the same model.
 
-`ArtnaeParticles` provides a deterministic CPU emitter simulation and a
+`MofaiParticles` provides a deterministic CPU emitter simulation and a
 versioned `ParticleEmitterComponent`. Runtime scenes update it alongside
 animation and audio. The Inspector edits emission rate, lifetime, velocity,
 acceleration, size, count, and start/end colors. The optional Particle Preview
@@ -782,9 +787,9 @@ The repository separates engine implementation, external dependencies,
 and consuming applications.
 
 ``` text
-Artnae/
+Mofai/
 ├── Engine/
-│   ├── Artnae/
+│   ├── Mofai/
 │   │   ├── Animation/
 │   │   │   └── Graph/
 │   │   ├── Assets/
@@ -811,7 +816,7 @@ Artnae/
 │   │   ├── Terrain/
 │   │   ├── UI/
 │   │   ├── Window/
-│   │   └── Engine.h
+│   │   └── Mofai.h
 │   │
 │   ├── External/
 │   └── CMakeLists.txt
@@ -845,34 +850,35 @@ Artnae/
 
 ## 5. Build Architecture
 
-Artnae uses CMake and is organized around three primary build
+Mofai uses CMake and is organized around three primary build
 configurations.
 
   Target    Responsibility
   --------- ---------------------------------------------------------------
   Root      Project configuration and subdirectory management
-  Engine    Builds engine subsystem libraries and the `Artnae` aggregate
-  Sandbox   Builds an editor application linked against `ArtnaeEditor`
+  Engine    Builds engine subsystem libraries and the `Mofai` aggregate
+  Sandbox   Builds an editor application linked against `MofaiEditor`
 
 Engine sources are organized as explicit per-subsystem static library
 targets with explicitly listed source files and target-scoped dependencies.
-Header-only utilities such as `ArtnaeMath` use `INTERFACE` targets. The
-`ArtnaeRuntime` target links the runtime subsystems, `ArtnaeUI` and
-`ArtnaeImGui` provide the interface layer, and `ArtnaeEditor` links the
-subsystems it needs in addition to the runtime. The original `Artnae` target
+Header-only utilities such as `MofaiMath` use `INTERFACE` targets. The
+`MofaiRuntime` target links the runtime subsystems, `MofaiUI` and
+`MofaiImGui` provide the interface layer, and `MofaiEditor` links the
+subsystems it needs in addition to the runtime. The `Mofai` aggregate target
 remains as a compatibility aggregate over the base runtime/engine subsystems so
-existing consumers still work.
+existing consumers still work. Engine headers are exposed under `Mofai/`, so
+the umbrella include is `#include <Mofai/Mofai.h>` with `using namespace Mofai;`.
 
 Sandbox consumes the editor through CMake target linking:
 
 ``` cmake
-target_link_libraries(Sandbox PRIVATE ArtnaeEditor)
+target_link_libraries(Sandbox PRIVATE MofaiEditor)
 ```
 
 Games consume the runtime through:
 
 ``` cmake
-target_link_libraries(OrbitDemo PRIVATE ArtnaeRuntime)
+target_link_libraries(OrbitDemo PRIVATE MofaiRuntime)
 ```
 
 Only targets in the selected link graph are compiled; editor sources are not
@@ -907,7 +913,7 @@ Current dependency selections:
 -   Catch2 --- Testing.
 
 Dependencies must be managed through CMake targets where appropriate.
-Avoid exposing third-party implementation details through public Artnae
+Avoid exposing third-party implementation details through public Mofai
 interfaces unless required.
 
 ## 7. Development Status
@@ -931,7 +937,7 @@ A directory's existence does not mean its subsystem is implemented.
     and Profiling remain planned unless their implementations are
     independently verified.
 -   **Math:** GLM-backed vectors, matrices, and quaternions under the
-    Artnae Math umbrella.
+    Mofai Math umbrella.
 -   **ECS:** Generational entity handles and dense component storage
     with mutable/read-only multi-component iteration.
 -   **Scene:** Entity creation, parent-child hierarchy, cycle-safe
@@ -953,17 +959,19 @@ A directory's existence does not mean its subsystem is implemented.
     files, transactional registry scanning and reconciliation,
     dependency-referencing move/rename operations with warnings, and the
     legacy read-only `AssetCatalog`.
--   **Project:** `.art` settings files, `ProjectSettings`,
-    `ProjectFile`, `Project`, and `ProjectManager` create/open/import
-    flows with rollback and active-project preservation. Project and
-    Assets have no Editor/UI/ImGui/OpenGL dependencies.
+-   **Project:** `.mofai` settings files (`mofai_project 1`), plus
+    read/write compatibility for existing `.art`/`.artnae/` projects,
+    `ProjectSettings`, `ProjectFile`, `Project`, and `ProjectManager`
+    create/open/import flows with rollback and active-project
+    preservation. Project and Assets have no Editor/UI/ImGui/OpenGL
+    dependencies.
 -   **Scripting/Reflection:** Header tool, reflection metadata
     (`NObject`, `NCLASS`, descriptors), build system, and `ScriptEngine`
     project build coordination with the missing-`CMakeLists.txt` guard.
--   **UI:** Separate `ArtnaeUI` target wrapping ImGui docking with
+-   **UI:** Separate `MofaiUI` target wrapping ImGui docking with
     SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and
     input-capture queries.
--   **Editor:** Separate `ArtnaeEditor` target with Viewport, on-demand
+-   **Editor:** Separate `MofaiEditor` target with Viewport, on-demand
     Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree,
     Console, Project Settings, on-demand Code Editor, and lazy Project
     Hub; renderer-owned off-screen targets (released when Game closes),
@@ -975,8 +983,9 @@ A directory's existence does not mean its subsystem is implemented.
     Project menu with Switch Project. The Project Hub is the
     first-launch interface and is destroyed after a successful project
     operation.
--   **Sandbox:** Starts with an empty scene; accepts an optional `.art`
-    path argument to open a project and otherwise shows only the Project
+-   **Sandbox:** Starts with an empty scene; accepts an optional `.mofai`
+    (or legacy `.art`) path argument to open a project and otherwise shows
+    only the Project
     Hub. After a successful Create/Open/Import the hub is destroyed and
     the workspace appears.
 -   **Tests:** Catch2 suites for Core, ECS, Math, Assets,
@@ -996,10 +1005,11 @@ A directory's existence does not mean its subsystem is implemented.
     template system, and native SDL3 dialogs require a real windowed
     video driver.
 -   Building a user project requires a `CMakeLists.txt` at the project
-    root; Artnae does not generate CMake configuration for arbitrary
+    root; Mofai does not generate CMake configuration for arbitrary
     user projects.
--   No OS file-association registration/installer is provided; `.art`
-    files can be passed to Sandbox via CLI or an existing association.
+-   No OS file-association registration/installer is provided; `.mofai`
+    (or legacy `.art`) files can be passed to Sandbox via CLI or an
+    existing association.
 -   External file change detection is refresh/frame based rather than a
     background file watcher.
 -   Animation Graph, Navigation, Networking, Particles, Terrain, shared
@@ -1015,9 +1025,9 @@ A directory's existence does not mean its subsystem is implemented.
 
 ## Native runtime v0.1
 
-`ArtnaeRuntime` provides the native game lifecycle through
+`MofaiRuntime` provides the native game lifecycle through
 `RuntimeApplication`. It links the engine UI layer for optional in-game UI
-and has no dependency on `ArtnaeEditor`. The application opens a project,
+and has no dependency on `MofaiEditor`. The application opens a project,
 loads the startup scene, processes input, runs a fixed physics timestep,
 evaluates animation and audio, and submits the scene through the existing
 OpenGL renderer. Games implement lifecycle hooks and access public engine

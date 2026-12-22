@@ -1,0 +1,314 @@
+#include "ViewportPanel.h"
+#include "EditorDock.h"
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <cmath>
+
+namespace Mofai::Editor
+{
+    namespace
+    {
+        constexpr const char* InteractionItemName = "##ViewportInteraction";
+        constexpr ImGuiButtonFlags InteractionButtonFlags =
+            ImGuiButtonFlags_MouseButtonLeft |
+            ImGuiButtonFlags_MouseButtonRight |
+            ImGuiButtonFlags_MouseButtonMiddle;
+
+        bool IsFinitePositive(float value) noexcept
+        {
+            return std::isfinite(value) && value > 0.0f;
+        }
+
+        ViewportKeyState ReadKeyState(ImGuiKey key) noexcept
+        {
+            ViewportKeyState state;
+            state.Down = ImGui::IsKeyDown(key);
+            state.Pressed = ImGui::IsKeyPressed(key, false);
+            state.Released = ImGui::IsKeyReleased(key);
+            return state;
+        }
+
+        ViewportButtonState ReadButtonState(ImGuiMouseButton button) noexcept
+        {
+            ViewportButtonState state;
+            state.Down = ImGui::GetIO().MouseDown[button];
+            state.Pressed = ImGui::IsMouseClicked(button, false);
+            state.Released = ImGui::IsMouseReleased(button);
+            return state;
+        }
+    }
+
+    PanelSize ViewportPanel::MeasureContent() const
+    {
+        if (!IsOpen())
+            return {};
+        ApplyPanelRedock(const_cast<ViewportPanel&>(*this));
+        if (!ImGui::Begin(GetName()))
+        {
+            ImGui::End();
+            return {};
+        }
+        ImVec2 available = ImGui::GetContentRegionAvail();
+        available.y -= 2.0f * ImGui::GetFrameHeightWithSpacing();
+        ImGui::End();
+        if (!IsFinitePositive(available.x) || !IsFinitePositive(available.y))
+            return {};
+        return {available.x, available.y};
+    }
+
+    void ViewportPanel::ResetInteraction() noexcept
+    {
+        m_ImageSize = {};
+        m_ImageScreenPosition = Math::Vector2{0.0f};
+        m_ImageHovered = false;
+        m_ImageFocused = false;
+        m_ImageActive = false;
+        m_PointerBaselineValid = false;
+        m_LastInput = {};
+    }
+
+    void ViewportPanel::ReleaseActiveItem() noexcept
+    {
+        if (m_InteractionItemId != 0 && ImGui::GetActiveID() == m_InteractionItemId)
+            ImGui::ClearActiveID();
+    }
+
+    void ViewportPanel::DrawToolbar(PanelContext& context)
+    {
+        if (context.Viewport)
+        {
+            const auto tool = context.Viewport->GetGizmoTool();
+            if (ImGui::Button(tool == GizmoTool::Translate ? "[Translate]" : "Translate"))
+                context.Viewport->SetGizmoTool(GizmoTool::Translate);
+            ImGui::SetItemTooltip("Translate (W)");
+            ImGui::SameLine();
+            if (ImGui::Button(tool == GizmoTool::Rotate ? "[Rotate]" : "Rotate"))
+                context.Viewport->SetGizmoTool(GizmoTool::Rotate);
+            ImGui::SetItemTooltip("Rotate (E)");
+            ImGui::SameLine();
+            if (ImGui::Button(tool == GizmoTool::Scale ? "[Scale]" : "Scale"))
+                context.Viewport->SetGizmoTool(GizmoTool::Scale);
+            ImGui::SetItemTooltip("Scale (R)");
+            ImGui::SameLine();
+            const bool world = context.Viewport->GetGizmoSpace() == GizmoSpace::World;
+            if (ImGui::Button(world ? "World" : "Local"))
+                context.Viewport->SetGizmoSpace(world ? GizmoSpace::Local : GizmoSpace::World);
+            ImGui::SetItemTooltip("Toggle transform space (X)");
+            ImGui::NewLine();
+            const bool perspective = context.Viewport->GetCamera().GetProjectionType() ==
+                ProjectionType::Perspective;
+            if (ImGui::Button(perspective ? "Perspective" : "Orthographic"))
+                context.Viewport->ToggleProjectionMode();
+            ImGui::SameLine();
+            if (ImGui::Button("Reset View"))
+            {
+                context.Viewport->CancelInteraction();
+                context.Viewport->GetCamera().Reset();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Focus Origin"))
+            {
+                context.Viewport->CancelInteraction();
+                context.Viewport->GetCamera().Focus(Math::Vector3{0.0f}, 1.0f);
+            }
+            ImGui::SameLine();
+            ImGui::TextUnformatted("RMB Fly | Alt+LMB Orbit | MMB Pan | Wheel Zoom");
+            ImGui::SetItemTooltip("Hold RMB and use WASD / Q / E to move. Hold Shift to boost.");
+        }
+        else
+        {
+            ImGui::TextUnformatted("Viewport");
+        }
+    }
+
+    void ViewportPanel::Render(PanelContext& context)
+    {
+        if (!IsOpen())
+        {
+            ReleaseActiveItem();
+            ResetInteraction();
+            if (context.Viewport)
+                context.Viewport->CancelInteraction();
+            return;
+        }
+        ApplyPanelRedock(*this);
+        if (!ImGui::Begin(GetName()))
+        {
+            ReleaseActiveItem();
+            ResetInteraction();
+            if (context.Viewport)
+                context.Viewport->CancelInteraction();
+            ImGui::End();
+            return;
+        }
+        if (ImGui::IsWindowCollapsed())
+        {
+            ReleaseActiveItem();
+            ResetInteraction();
+            if (context.Viewport)
+                context.Viewport->CancelInteraction();
+            ImGui::End();
+            return;
+        }
+
+        DrawToolbar(context);
+
+        const ImVec2 imagePosition = ImGui::GetCursorScreenPos();
+        m_ImageScreenPosition = {imagePosition.x, imagePosition.y};
+        const ImVec2 available = ImGui::GetContentRegionAvail();
+        m_ImageSize = {
+            IsFinitePositive(available.x) ? available.x : 0.0f,
+            IsFinitePositive(available.y) ? available.y : 0.0f
+        };
+        const bool hasSize = m_ImageSize.Width > 0.0f && m_ImageSize.Height > 0.0f;
+        const bool hasTarget = static_cast<bool>(context.ViewportImage) &&
+            context.ViewportImage.Width > 0 && context.ViewportImage.Height > 0;
+        if (!hasSize || !hasTarget)
+        {
+            ReleaseActiveItem();
+            m_ImageSize = {};
+            m_ImageHovered = false;
+            m_ImageFocused = ImGui::IsWindowFocused();
+            m_ImageActive = false;
+            m_PointerBaselineValid = false;
+            m_LastInput = {};
+            if (context.Viewport)
+                context.Viewport->CancelInteraction();
+            ImGui::TextUnformatted("Scene render target unavailable.");
+            ImGui::End();
+            return;
+        }
+
+        const ImGuiIO& io = ImGui::GetIO();
+        const auto texture = static_cast<ImTextureID>(context.ViewportImage.Texture);
+        ImGui::Image(
+            ImTextureRef{texture},
+            ImVec2(m_ImageSize.Width, m_ImageSize.Height),
+            ImVec2(0.0f, 1.0f),
+            ImVec2(1.0f, 0.0f));
+
+        // One stable-ID interaction item owns pointer capture over the image, including
+        // drags that leave the image/window while a mouse button is held.
+        ImGui::SetCursorScreenPos(imagePosition);
+        ImGui::InvisibleButton(
+            InteractionItemName,
+            ImVec2(m_ImageSize.Width, m_ImageSize.Height),
+            InteractionButtonFlags);
+        m_InteractionItemId = ImGui::GetItemID();
+        const bool viewportItemHovered = ImGui::IsItemHovered();
+        const bool viewportItemActive = ImGui::IsItemActive();
+
+        const bool windowFocused = ImGui::IsWindowFocused();
+        const bool focusLost = io.AppFocusLost;
+        const bool textInputOwned = io.WantTextInput;
+        const bool popupOpen = ImGui::IsPopupOpen(
+            "", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        const bool otherItemActive = ImGui::IsAnyItemActive() && !viewportItemActive;
+        const bool inputBlocked = !windowFocused || focusLost || textInputOwned ||
+            popupOpen || otherItemActive;
+
+        m_ImageFocused = windowFocused;
+        m_ImageHovered = viewportItemHovered && !inputBlocked;
+        m_ImageActive = viewportItemActive && !inputBlocked;
+
+        ViewportInput input;
+        input.Valid = true;
+        input.Hovered = m_ImageHovered;
+        input.Active = m_ImageActive;
+        input.WindowFocused = windowFocused;
+        input.FocusLost = focusLost;
+        input.TextInputOwned = textInputOwned;
+        input.PopupOpen = popupOpen;
+        input.OtherItemActive = otherItemActive;
+        input.ViewportWidth = m_ImageSize.Width;
+        input.ViewportHeight = m_ImageSize.Height;
+        input.PixelWidth = context.ViewportImage.Width;
+        input.PixelHeight = context.ViewportImage.Height;
+        input.DeltaSeconds = std::isfinite(context.DeltaSeconds) && context.DeltaSeconds > 0.0f
+            ? context.DeltaSeconds
+            : 0.0f;
+
+        const bool viewportWasInteracting = context.Viewport &&
+            (context.Viewport->IsInteracting() || context.Viewport->IsPicking());
+        const bool viewportHasInputFocus = !inputBlocked &&
+            (viewportItemHovered || viewportItemActive || viewportWasInteracting);
+        input.AltDown = viewportHasInputFocus && io.KeyAlt;
+        const bool pointerAvailable = ImGui::IsMousePosValid(&io.MousePos);
+        const bool canTrackPointer = viewportHasInputFocus && pointerAvailable;
+        if (!canTrackPointer)
+        {
+            m_PointerBaselineValid = false;
+        }
+        else
+        {
+            if (!m_PointerBaselineValid)
+            {
+                // First usable frame after reactivation: establish a fresh baseline and
+                // ignore any stale pointer delta or wheel from the inactive period.
+                m_LastPointerScreen = {io.MousePos.x, io.MousePos.y};
+                m_PointerBaselineValid = true;
+                input.PointerDelta = {0.0f, 0.0f};
+                input.WheelDelta = 0.0f;
+            }
+            else
+            {
+                input.PointerDelta = {
+                    io.MousePos.x - m_LastPointerScreen.x,
+                    io.MousePos.y - m_LastPointerScreen.y
+                };
+                input.WheelDelta = io.MouseWheel;
+                m_LastPointerScreen = {io.MousePos.x, io.MousePos.y};
+            }
+            input.PointerPosition = {
+                io.MousePos.x - imagePosition.x,
+                io.MousePos.y - imagePosition.y
+            };
+        }
+
+        if (viewportHasInputFocus)
+        {
+            input.Left = ReadButtonState(ImGuiMouseButton_Left);
+            input.Middle = ReadButtonState(ImGuiMouseButton_Middle);
+            input.Right = ReadButtonState(ImGuiMouseButton_Right);
+            input.MoveForward = ReadKeyState(ImGuiKey_W);
+            input.MoveBackward = ReadKeyState(ImGuiKey_S);
+            input.MoveLeft = ReadKeyState(ImGuiKey_A);
+            input.MoveRight = ReadKeyState(ImGuiKey_D);
+            input.MoveUp = ReadKeyState(ImGuiKey_E);
+            input.MoveDown = ReadKeyState(ImGuiKey_Q);
+            input.Boost.Down = io.KeyShift;
+            input.Boost.Pressed = ImGui::IsKeyPressed(ImGuiKey_LeftShift, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_RightShift, false);
+            input.Boost.Released = ImGui::IsKeyReleased(ImGuiKey_LeftShift) ||
+                ImGui::IsKeyReleased(ImGuiKey_RightShift);
+            input.Escape = ReadKeyState(ImGuiKey_Escape);
+        }
+        if (windowFocused && !inputBlocked && !io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.KeyShift)
+        {
+            input.TranslateToolPressed = ImGui::IsKeyPressed(ImGuiKey_W, false);
+            input.RotateToolPressed = ImGui::IsKeyPressed(ImGuiKey_E, false);
+            input.ScaleToolPressed = ImGui::IsKeyPressed(ImGuiKey_R, false);
+            input.ToggleSpacePressed = ImGui::IsKeyPressed(ImGuiKey_X, false);
+        }
+
+        m_LastInput = input;
+        if (context.Viewport)
+        {
+            context.Viewport->Update(
+                input,
+                context.ActiveScene,
+                context.Selection,
+                context.ActiveRenderer);
+            if (inputBlocked || context.Viewport->WasEscapeConsumed())
+            {
+                ReleaseActiveItem();
+                m_ImageActive = false;
+                if (context.Viewport->WasEscapeConsumed())
+                    m_PointerBaselineValid = false;
+            }
+        }
+        ImGui::End();
+    }
+}

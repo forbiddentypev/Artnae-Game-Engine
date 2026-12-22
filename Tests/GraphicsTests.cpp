@@ -32,7 +32,7 @@
 namespace
 {
     std::array<unsigned char, 4> ReadTargetPixel(
-        const Artnae::RenderTargetView& view,
+        const Mofai::RenderTargetView& view,
         int x,
         int y) noexcept
     {
@@ -58,7 +58,7 @@ namespace
         return pixel;
     }
 
-    bool MatricesDiffer(const Artnae::Math::Matrix4& a, const Artnae::Math::Matrix4& b) noexcept
+    bool MatricesDiffer(const Mofai::Math::Matrix4& a, const Mofai::Math::Matrix4& b) noexcept
     {
         for (int column = 0; column < 4; ++column)
             for (int row = 0; row < 4; ++row)
@@ -82,7 +82,7 @@ namespace
         return dr * dr + dg * dg + db * db;
     }
 
-    Rgb ExpectedRgb(const Artnae::RenderColor& color) noexcept
+    Rgb ExpectedRgb(const Mofai::RenderColor& color) noexcept
     {
         return {
             static_cast<int>(std::lround(color.R * 255.0f)),
@@ -92,7 +92,7 @@ namespace
     }
 
     std::array<unsigned char, 4> ReadScreenPixel(
-        const Artnae::RenderTargetView& view,
+        const Mofai::RenderTargetView& view,
         int screenX,
         int screenY) noexcept
     {
@@ -102,13 +102,13 @@ namespace
     }
 
     bool ProjectWorldToScreenPixel(
-        const Artnae::Editor::EditorCamera& camera,
-        const Artnae::Math::Vector3& world,
-        const Artnae::RenderTargetView& view,
+        const Mofai::Editor::EditorCamera& camera,
+        const Mofai::Math::Vector3& world,
+        const Mofai::RenderTargetView& view,
         int& screenX,
         int& screenY) noexcept
     {
-        Artnae::Math::Vector2 screen{};
+        Mofai::Math::Vector2 screen{};
         if (!camera.WorldToScreen(world, screen))
             return false;
         if (screen.x < 0.0f || screen.x >= static_cast<float>(view.Width) ||
@@ -122,7 +122,7 @@ namespace
     // Samples a small neighborhood around a projected world point and returns the pixel
     // that deviates most from the given background color (the anti-aliased line core).
     std::array<unsigned char, 4> ReadLinePixel(
-        const Artnae::RenderTargetView& view,
+        const Mofai::RenderTargetView& view,
         int centerX,
         int centerY,
         int radius,
@@ -150,7 +150,7 @@ namespace
     {
         const char* display = std::getenv("DISPLAY");
         const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
-        const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+        const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
         return requireGraphics || (display && *display) || (waylandDisplay && *waylandDisplay);
     }
 }
@@ -159,14 +159,14 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
 {
     const char* display = std::getenv("DISPLAY");
     const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
     if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
         SKIP("No desktop display is available for the OpenGL resource smoke test.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    if (!window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Graphics Test",
+    if (!window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Graphics Test",
         .Width = 128,
         .Height = 128,
         .Resizable = false,
@@ -177,18 +177,18 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
         SKIP("Could not open a usable desktop display: " + error);
     }
 
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
-    Artnae::UI::ImGuiLayer ui;
+    Mofai::UI::ImGuiLayer ui;
     REQUIRE(ui.Initialize(window, {}, &error));
     REQUIRE(ui.IsInitialized());
-    Artnae::Scene scene;
+    Mofai::Scene scene;
     const auto sceneEntity = scene.CreateEntity();
     REQUIRE(scene.GetRegistry().IsAlive(sceneEntity));
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     editor.SetActiveScene(&scene);
     const std::filesystem::path projectDir =
-        std::filesystem::temp_directory_path() / "artnae_graphics_project_tests";
+        std::filesystem::temp_directory_path() / "mofai_graphics_project_tests";
     std::error_code projectError;
     std::filesystem::remove_all(projectDir, projectError);
     std::filesystem::create_directories(projectDir, projectError);
@@ -209,40 +209,40 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
     REQUIRE(editor.SetPanelVisible("Viewport", true));
     REQUIRE_FALSE(editor.SetPanelVisible("Unknown Panel", true));
 
-    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
-    constexpr std::array<Artnae::RenderVertex, 3> vertices = {{
+    constexpr Mofai::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr std::array<Mofai::RenderVertex, 3> vertices = {{
         {{-0.7f, -0.7f, 0.0f}, white, {0.0f, 0.0f}},
         {{ 0.7f, -0.7f, 0.0f}, white, {1.0f, 0.0f}},
         {{ 0.0f,  0.7f, 0.0f}, white, {0.5f, 1.0f}}
     }};
     constexpr std::array<std::uint32_t, 3> indices{0, 1, 2};
-    Artnae::MeshHandle mesh;
+    Mofai::MeshHandle mesh;
     REQUIRE(renderer.CreateMesh(vertices, indices, mesh, &error));
 
-    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
-    Artnae::MaterialHandle fileMaterial;
+    const std::filesystem::path assets{MF_TEST_ASSET_DIR};
+    Mofai::MaterialHandle fileMaterial;
     REQUIRE(renderer.CreateMaterialFromFile(assets / "materials/checker.artmat", fileMaterial, &error));
 
-    Artnae::ShaderHandle shader;
+    Mofai::ShaderHandle shader;
     REQUIRE(renderer.CreateShaderFromFiles(
         assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
-    Artnae::TextureHandle texture;
+    Mofai::TextureHandle texture;
     REQUIRE(renderer.CreateTextureFromFile(assets / "textures/checker.ppm", texture, &error));
-    Artnae::MaterialHandle sharedMaterial;
+    Mofai::MaterialHandle sharedMaterial;
     REQUIRE(renderer.CreateMaterial(
-        Artnae::MaterialDescription{shader, white, texture}, sharedMaterial, &error));
+        Mofai::MaterialDescription{shader, white, texture}, sharedMaterial, &error));
 
     REQUIRE_FALSE(renderer.DestroyShader(shader, &error));
     REQUIRE_FALSE(renderer.DestroyTexture(texture, &error));
     REQUIRE(renderer.BeginFrame({0.02f, 0.03f, 0.05f, 1.0f}));
-    REQUIRE(renderer.DrawMesh(mesh, fileMaterial, Artnae::Math::Matrix4{1.0f},
-        Artnae::Math::Matrix4{1.0f}, Artnae::Math::Matrix4{1.0f}));
-    REQUIRE(renderer.DrawMesh(mesh, sharedMaterial, Artnae::Math::Matrix4{1.0f},
-        Artnae::Math::Matrix4{1.0f}, Artnae::Math::Matrix4{1.0f}));
+    REQUIRE(renderer.DrawMesh(mesh, fileMaterial, Mofai::Math::Matrix4{1.0f},
+        Mofai::Math::Matrix4{1.0f}, Mofai::Math::Matrix4{1.0f}));
+    REQUIRE(renderer.DrawMesh(mesh, sharedMaterial, Mofai::Math::Matrix4{1.0f},
+        Mofai::Math::Matrix4{1.0f}, Mofai::Math::Matrix4{1.0f}));
     REQUIRE(ui.BeginFrame());
     editor.PrepareFrame(ui);
     ImGui::Begin("UI smoke test");
-    ImGui::TextUnformatted("Artnae UI is rendering through ImGui.");
+    ImGui::TextUnformatted("Mofai UI is rendering through ImGui.");
     ImGui::End();
     editor.Render(ui);
     REQUIRE(ui.EndFrame());
@@ -251,7 +251,7 @@ TEST_CASE("OpenGL device loads material assets, draws, and releases resource dep
 
     // CodeEditorPanel multi-file, duplicate-open, save, unsaved-warning, and ImGui render verification
     const std::filesystem::path codeTestDir =
-        std::filesystem::temp_directory_path() / "artnae_code_editor_tests";
+        std::filesystem::temp_directory_path() / "mofai_code_editor_tests";
     std::error_code fsError;
     std::filesystem::remove_all(codeTestDir, fsError);
     std::filesystem::create_directories(codeTestDir, fsError);
@@ -333,14 +333,14 @@ TEST_CASE("Renderer draw state restores GL state and mesh bounds are authoritati
 {
     const char* display = std::getenv("DISPLAY");
     const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
     if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
         SKIP("No desktop display is available for the draw state graphics test.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    if (!window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Draw State Test",
+    if (!window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Draw State Test",
         .Width = 64,
         .Height = 64,
         .Resizable = false,
@@ -352,9 +352,9 @@ TEST_CASE("Renderer draw state restores GL state and mesh bounds are authoritati
     }
 
     {
-        Artnae::Renderer uninitialized;
-        Artnae::MeshBounds untouched{{7.0f, 8.0f, 9.0f}, {10.0f, 11.0f, 12.0f}};
-        REQUIRE_FALSE(uninitialized.GetMeshBounds(Artnae::MeshHandle{}, untouched));
+        Mofai::Renderer uninitialized;
+        Mofai::MeshBounds untouched{{7.0f, 8.0f, 9.0f}, {10.0f, 11.0f, 12.0f}};
+        REQUIRE_FALSE(uninitialized.GetMeshBounds(Mofai::MeshHandle{}, untouched));
         REQUIRE(untouched.Min.x == 7.0f);
         REQUIRE(untouched.Min.y == 8.0f);
         REQUIRE(untouched.Min.z == 9.0f);
@@ -363,20 +363,20 @@ TEST_CASE("Renderer draw state restores GL state and mesh bounds are authoritati
         REQUIRE(untouched.Max.z == 12.0f);
     }
 
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
-    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr Mofai::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
 
-    constexpr std::array<Artnae::RenderVertex, 4> boundsVertices = {{
+    constexpr std::array<Mofai::RenderVertex, 4> boundsVertices = {{
         {{-2.5f, 1.0f, 0.25f}, white, {0.0f, 0.0f}},
         {{ 3.0f, -4.0f, 2.0f}, white, {0.0f, 0.0f}},
         {{ 0.5f, 2.5f, -1.5f}, white, {0.0f, 0.0f}},
         {{ 1.25f, -0.5f, 0.75f}, white, {0.0f, 0.0f}}
     }};
     constexpr std::array<std::uint32_t, 6> boundsIndices{0, 1, 2, 0, 2, 3};
-    Artnae::MeshHandle boundsMesh;
+    Mofai::MeshHandle boundsMesh;
     REQUIRE(renderer.CreateMesh(boundsVertices, boundsIndices, boundsMesh, &error));
-    Artnae::MeshBounds bounds;
+    Mofai::MeshBounds bounds;
     REQUIRE(renderer.GetMeshBounds(boundsMesh, bounds));
     REQUIRE(bounds.Min.x == Catch::Approx(-2.5f));
     REQUIRE(bounds.Min.y == Catch::Approx(-4.0f));
@@ -385,8 +385,8 @@ TEST_CASE("Renderer draw state restores GL state and mesh bounds are authoritati
     REQUIRE(bounds.Max.y == Catch::Approx(2.5f));
     REQUIRE(bounds.Max.z == Catch::Approx(2.0f));
 
-    Artnae::MeshBounds untouched{{9.0f, 9.0f, 9.0f}, {10.0f, 10.0f, 10.0f}};
-    REQUIRE_FALSE(renderer.GetMeshBounds(Artnae::MeshHandle{}, untouched));
+    Mofai::MeshBounds untouched{{9.0f, 9.0f, 9.0f}, {10.0f, 10.0f, 10.0f}};
+    REQUIRE_FALSE(renderer.GetMeshBounds(Mofai::MeshHandle{}, untouched));
     REQUIRE(untouched.Min.x == 9.0f);
     REQUIRE(untouched.Min.y == 9.0f);
     REQUIRE(untouched.Min.z == 9.0f);
@@ -395,7 +395,7 @@ TEST_CASE("Renderer draw state restores GL state and mesh bounds are authoritati
     REQUIRE(untouched.Max.z == 10.0f);
 
     renderer.DestroyMesh(boundsMesh);
-    Artnae::MeshBounds stale{{9.0f, 9.0f, 9.0f}, {10.0f, 10.0f, 10.0f}};
+    Mofai::MeshBounds stale{{9.0f, 9.0f, 9.0f}, {10.0f, 10.0f, 10.0f}};
     REQUIRE_FALSE(renderer.GetMeshBounds(boundsMesh, stale));
     REQUIRE(stale.Min.x == 9.0f);
     REQUIRE(stale.Min.y == 9.0f);
@@ -404,33 +404,33 @@ TEST_CASE("Renderer draw state restores GL state and mesh bounds are authoritati
     REQUIRE(stale.Max.y == 10.0f);
     REQUIRE(stale.Max.z == 10.0f);
 
-    constexpr std::array<Artnae::RenderVertex, 3> screenVertices = {{
+    constexpr std::array<Mofai::RenderVertex, 3> screenVertices = {{
         {{-1.0f, -1.0f, 0.0f}, white, {0.0f, 0.0f}},
         {{ 3.0f, -1.0f, 0.0f}, white, {2.0f, 0.0f}},
         {{-1.0f,  3.0f, 0.0f}, white, {0.0f, 2.0f}}
     }};
     constexpr std::array<std::uint32_t, 3> screenIndices{0, 1, 2};
-    Artnae::MeshHandle screenMesh;
+    Mofai::MeshHandle screenMesh;
     REQUIRE(renderer.CreateMesh(screenVertices, screenIndices, screenMesh, &error));
 
-    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
-    Artnae::ShaderHandle shader;
+    const std::filesystem::path assets{MF_TEST_ASSET_DIR};
+    Mofai::ShaderHandle shader;
     REQUIRE(renderer.CreateShaderFromFiles(assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
-    Artnae::MaterialHandle redMaterial;
+    Mofai::MaterialHandle redMaterial;
     REQUIRE(renderer.CreateMaterial(
-        Artnae::MaterialDescription{shader, Artnae::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
+        Mofai::MaterialDescription{shader, Mofai::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
         redMaterial, &error));
-    Artnae::MaterialHandle greenMaterial;
+    Mofai::MaterialHandle greenMaterial;
     REQUIRE(renderer.CreateMaterial(
-        Artnae::MaterialDescription{shader, Artnae::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
+        Mofai::MaterialDescription{shader, Mofai::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
         greenMaterial, &error));
 
-    Artnae::RenderTargetHandle target;
+    Mofai::RenderTargetHandle target;
     REQUIRE(renderer.CreateRenderTarget(16, 16, target, &error));
-    const Artnae::Math::Matrix4 identity{1.0f};
-    const auto nearModel = glm::translate(identity, Artnae::Math::Vector3{0.0f, 0.0f, -0.5f});
-    const auto farModel = glm::translate(identity, Artnae::Math::Vector3{0.0f, 0.0f, 0.5f});
-    const Artnae::DrawState customState{
+    const Mofai::Math::Matrix4 identity{1.0f};
+    const auto nearModel = glm::translate(identity, Mofai::Math::Vector3{0.0f, 0.0f, -0.5f});
+    const auto farModel = glm::translate(identity, Mofai::Math::Vector3{0.0f, 0.0f, 0.5f});
+    const Mofai::DrawState customState{
         .DepthTest = false,
         .DepthWrite = false,
         .Blend = true,
@@ -478,14 +478,14 @@ TEST_CASE("Renderer::DrawScene draws visible meshes with world hierarchy and ski
 {
     const char* display = std::getenv("DISPLAY");
     const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
     if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
         SKIP("No desktop display is available for the scene draw graphics test.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    if (!window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Scene Draw Test",
+    if (!window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Scene Draw Test",
         .Width = 64,
         .Height = 64,
         .Resizable = false,
@@ -496,63 +496,63 @@ TEST_CASE("Renderer::DrawScene draws visible meshes with world hierarchy and ski
         SKIP("Could not open a usable display: " + error);
     }
 
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
-    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr Mofai::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
 
-    constexpr std::array<Artnae::RenderVertex, 4> quadVertices = {{
+    constexpr std::array<Mofai::RenderVertex, 4> quadVertices = {{
         {{-0.1f, -0.1f, 0.0f}, white, {0.0f, 0.0f}},
         {{ 0.1f, -0.1f, 0.0f}, white, {1.0f, 0.0f}},
         {{ 0.1f,  0.1f, 0.0f}, white, {1.0f, 1.0f}},
         {{-0.1f,  0.1f, 0.0f}, white, {0.0f, 1.0f}}
     }};
     constexpr std::array<std::uint32_t, 6> quadIndices{0, 1, 2, 0, 2, 3};
-    Artnae::MeshHandle mesh;
+    Mofai::MeshHandle mesh;
     REQUIRE(renderer.CreateMesh(quadVertices, quadIndices, mesh, &error));
 
-    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
-    Artnae::ShaderHandle shader;
+    const std::filesystem::path assets{MF_TEST_ASSET_DIR};
+    Mofai::ShaderHandle shader;
     REQUIRE(renderer.CreateShaderFromFiles(
         assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
-    Artnae::MaterialHandle redMaterial;
+    Mofai::MaterialHandle redMaterial;
     REQUIRE(renderer.CreateMaterial(
-        Artnae::MaterialDescription{shader, Artnae::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
+        Mofai::MaterialDescription{shader, Mofai::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
         redMaterial, &error));
-    Artnae::MaterialHandle greenMaterial;
+    Mofai::MaterialHandle greenMaterial;
     REQUIRE(renderer.CreateMaterial(
-        Artnae::MaterialDescription{shader, Artnae::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
+        Mofai::MaterialDescription{shader, Mofai::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
         greenMaterial, &error));
 
-    Artnae::RenderTargetHandle target;
+    Mofai::RenderTargetHandle target;
     REQUIRE(renderer.CreateRenderTarget(64, 64, target, &error));
 
-    Artnae::Scene scene;
+    Mofai::Scene scene;
     const auto parent = scene.CreateEntity();
-    scene.GetRegistry().Get<Artnae::Transform>(parent).Position = {0.5f, 0.0f, 0.0f};
+    scene.GetRegistry().Get<Mofai::Transform>(parent).Position = {0.5f, 0.0f, 0.0f};
     const auto child = scene.CreateEntity();
-    scene.GetRegistry().Get<Artnae::Transform>(child).Position = {0.0f, 0.5f, 0.0f};
-    auto& childRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(child);
+    scene.GetRegistry().Get<Mofai::Transform>(child).Position = {0.0f, 0.5f, 0.0f};
+    auto& childRenderer = scene.GetRegistry().Emplace<Mofai::MeshRenderer>(child);
     childRenderer.Mesh = mesh;
     childRenderer.Material = redMaterial;
     REQUIRE(scene.SetParent(child, parent));
 
     const auto hidden = scene.CreateEntity();
-    auto& hiddenRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(hidden);
+    auto& hiddenRenderer = scene.GetRegistry().Emplace<Mofai::MeshRenderer>(hidden);
     hiddenRenderer.Mesh = mesh;
     hiddenRenderer.Material = greenMaterial;
     hiddenRenderer.Visible = false;
 
     const auto invalidMesh = scene.CreateEntity();
-    auto& invalidMeshRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(invalidMesh);
-    invalidMeshRenderer.Mesh = Artnae::MeshHandle{999999};
+    auto& invalidMeshRenderer = scene.GetRegistry().Emplace<Mofai::MeshRenderer>(invalidMesh);
+    invalidMeshRenderer.Mesh = Mofai::MeshHandle{999999};
     invalidMeshRenderer.Material = redMaterial;
 
     const auto invalidMaterial = scene.CreateEntity();
-    auto& invalidMaterialRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(invalidMaterial);
+    auto& invalidMaterialRenderer = scene.GetRegistry().Emplace<Mofai::MeshRenderer>(invalidMaterial);
     invalidMaterialRenderer.Mesh = mesh;
-    invalidMaterialRenderer.Material = Artnae::MaterialHandle{999999};
+    invalidMaterialRenderer.Material = Mofai::MaterialHandle{999999};
 
-    const Artnae::Math::Matrix4 identity{1.0f};
+    const Mofai::Math::Matrix4 identity{1.0f};
     REQUIRE(renderer.BeginRenderTarget(target, {0.0f, 0.0f, 1.0f, 1.0f}));
     REQUIRE(renderer.DrawScene(scene, identity, identity) == 1);
 
@@ -587,14 +587,14 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
 {
     const char* display = std::getenv("DISPLAY");
     const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
     if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
         SKIP("No desktop display is available for the viewport render graphics test.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    if (!window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Viewport Render Test",
+    if (!window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Viewport Render Test",
         .Width = 800,
         .Height = 600,
         .Resizable = true,
@@ -605,43 +605,43 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
         SKIP("Could not open a usable display: " + error);
     }
 
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
-    Artnae::UI::ImGuiLayer ui;
+    Mofai::UI::ImGuiLayer ui;
     REQUIRE(ui.Initialize(window, {}, &error));
 
-    Artnae::Scene scene;
-    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
-    constexpr std::array<Artnae::RenderVertex, 4> vertices = {{
+    Mofai::Scene scene;
+    constexpr Mofai::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr std::array<Mofai::RenderVertex, 4> vertices = {{
         {{-0.7f, -0.7f, 0.0f}, white, {0.0f, 0.0f}},
         {{ 0.7f, -0.7f, 0.0f}, white, {1.0f, 0.0f}},
         {{ 0.7f,  0.7f, 0.0f}, white, {1.0f, 1.0f}},
         {{-0.7f,  0.7f, 0.0f}, white, {0.0f, 1.0f}}
     }};
     constexpr std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
-    Artnae::MeshHandle mesh;
+    Mofai::MeshHandle mesh;
     REQUIRE(renderer.CreateMesh(vertices, indices, mesh, &error));
-    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
-    Artnae::ShaderHandle shader;
+    const std::filesystem::path assets{MF_TEST_ASSET_DIR};
+    Mofai::ShaderHandle shader;
     REQUIRE(renderer.CreateShaderFromFiles(
         assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
-    Artnae::MaterialHandle redMaterial;
+    Mofai::MaterialHandle redMaterial;
     REQUIRE(renderer.CreateMaterial(
-        Artnae::MaterialDescription{shader, Artnae::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
+        Mofai::MaterialDescription{shader, Mofai::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
         redMaterial, &error));
     const auto entity = scene.CreateEntity();
-    auto& meshRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(entity);
+    auto& meshRenderer = scene.GetRegistry().Emplace<Mofai::MeshRenderer>(entity);
     meshRenderer.Mesh = mesh;
     meshRenderer.Material = redMaterial;
 
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     editor.SetActiveScene(&scene);
     REQUIRE(editor.SetPanelVisible("Game", false));
     REQUIRE(editor.InitializeViewportRenderer(renderer, &error));
-    constexpr Artnae::RenderColor clearColor{0.035f, 0.055f, 0.09f, 1.0f};
+    constexpr Mofai::RenderColor clearColor{0.035f, 0.055f, 0.09f, 1.0f};
 
-    Artnae::RenderTargetHandle viewportTarget;
-    Artnae::RenderTargetView viewportView;
+    Mofai::RenderTargetHandle viewportTarget;
+    Mofai::RenderTargetView viewportView;
 
     auto EnsureTarget = [&]() {
         const auto size = editor.GetViewportRenderSize();
@@ -656,7 +656,7 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
         }
         else
         {
-            Artnae::RenderTargetView current;
+            Mofai::RenderTargetView current;
             REQUIRE(renderer.GetRenderTargetView(viewportTarget, current));
             if (current.Width != size.first || current.Height != size.second)
                 REQUIRE(renderer.ResizeRenderTarget(viewportTarget, size.first, size.second, &error));
@@ -702,7 +702,7 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
     ImGuiIO& io = ImGui::GetIO();
 
     // A click selects the rendered mesh through its authoritative GPU bounds.
-    const auto candidates = Artnae::Editor::BuildViewportPickCandidates(scene, renderer);
+    const auto candidates = Mofai::Editor::BuildViewportPickCandidates(scene, renderer);
     REQUIRE(candidates.size() == 1);
     REQUIRE(candidates[0].EntityId == entity);
     io.AddMousePosEvent(viewportCenter.x, viewportCenter.y);
@@ -821,14 +821,14 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
 {
     const char* display = std::getenv("DISPLAY");
     const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
     if (!requireGraphics && (!display || !*display) && (!waylandDisplay || !*waylandDisplay))
         SKIP("No desktop display is available for the viewport input boundary graphics test.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    if (!window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Viewport Input Test",
+    if (!window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Viewport Input Test",
         .Width = 800,
         .Height = 600,
         .Resizable = false,
@@ -839,17 +839,17 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
         SKIP("Could not open a usable display: " + error);
     }
 
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
-    Artnae::UI::ImGuiLayer ui;
+    Mofai::UI::ImGuiLayer ui;
     REQUIRE(ui.Initialize(window, {}, &error));
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     REQUIRE(editor.SetPanelVisible("Game", false));
-    constexpr Artnae::RenderColor clearColor{0.035f, 0.055f, 0.09f, 1.0f};
+    constexpr Mofai::RenderColor clearColor{0.035f, 0.055f, 0.09f, 1.0f};
 
-    Artnae::RenderTargetHandle viewportTarget;
-    Artnae::RenderTargetView viewportView;
+    Mofai::RenderTargetHandle viewportTarget;
+    Mofai::RenderTargetView viewportView;
     auto EnsureTarget = [&]() {
         const auto size = editor.GetViewportRenderSize();
         if (size.first <= 0 || size.second <= 0)
@@ -861,7 +861,7 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
             REQUIRE(renderer.CreateRenderTarget(size.first, size.second, viewportTarget, &error));
         else
         {
-            Artnae::RenderTargetView current;
+            Mofai::RenderTargetView current;
             REQUIRE(renderer.GetRenderTargetView(viewportTarget, current));
             if (current.Width != size.first || current.Height != size.second)
                 REQUIRE(renderer.ResizeRenderTarget(viewportTarget, size.first, size.second, &error));
@@ -928,7 +928,7 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::CameraFly);
+        Mofai::Editor::ViewportInteractionState::CameraFly);
     REQUIRE(editor.GetViewportPanel().IsImageActive());
     const auto forwardBeforeDrag = editor.GetViewportCamera().GetForward();
     const auto positionBeforeDrag = editor.GetViewportCamera().GetPosition();
@@ -936,7 +936,7 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     SetMouse(center.x + 30.0f, center.y - 12.0f);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::CameraFly);
+        Mofai::Editor::ViewportInteractionState::CameraFly);
     REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeDrag) > 0.01f);
     const auto forwardBeforeOutside = editor.GetViewportCamera().GetForward();
     const auto positionBeforeOutside = editor.GetViewportCamera().GetPosition();
@@ -944,7 +944,7 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     SetMouse(5.0f, 5.0f);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::CameraFly);
+        Mofai::Editor::ViewportInteractionState::CameraFly);
     REQUIRE(editor.GetViewportPanel().IsImageActive());
     REQUIRE_FALSE(editor.GetViewportPanel().IsImageHovered());
     REQUIRE_FALSE(editor.GetViewportController().IsHovered());
@@ -956,10 +956,10 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::Idle);
+        Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE_FALSE(editor.GetViewportController().IsHovered());
     REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
-        Artnae::Editor::ViewportMouseButton::Right));
+        Mofai::Editor::ViewportMouseButton::Right));
     REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeRelease) < 1e-5f);
     REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeRelease) < 1e-5f);
     (void)positionBeforeDrag;
@@ -971,17 +971,17 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::CameraFly);
+        Mofai::Editor::ViewportInteractionState::CameraFly);
     const auto positionBeforeFocusLoss = editor.GetViewportCamera().GetPosition();
     const auto forwardBeforeFocusLoss = editor.GetViewportCamera().GetForward();
     ImGui::GetIO().AddFocusEvent(false);
     SetMouse(center.x + 20.0f, center.y);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::Idle);
+        Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE_FALSE(editor.GetViewportController().IsHovered());
     REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
-        Artnae::Editor::ViewportMouseButton::Right));
+        Mofai::Editor::ViewportMouseButton::Right));
     REQUIRE_FALSE(editor.GetViewportPanel().IsImageHovered());
     REQUIRE_FALSE(editor.GetViewportPanel().IsImageActive());
     REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeFocusLoss) < 1e-5f);
@@ -995,7 +995,7 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     ImGui::GetIO().AddMouseWheelEvent(0.0f, 2.0f);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::Idle);
+        Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE(editor.GetViewportPanel().IsImageHovered());
     REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeFocusLoss) < 1e-5f);
     REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeFocusLoss) < 1e-5f);
@@ -1024,7 +1024,7 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::Idle);
+        Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE_FALSE(editor.GetViewportController().IsHovered());
     REQUIRE_FALSE(editor.GetViewportPanel().IsImageHovered());
     REQUIRE(editor.GetViewportPanel().GetLastInput().Valid);
@@ -1056,17 +1056,17 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::CameraFly);
+        Mofai::Editor::ViewportInteractionState::CameraFly);
     const auto positionBeforeEscape = editor.GetViewportCamera().GetPosition();
     const auto forwardBeforeEscape = editor.GetViewportCamera().GetForward();
     ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
     SetMouse(center.x + 25.0f, center.y);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::Idle);
+        Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE(editor.WasViewportEscapeConsumed());
     REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
-        Artnae::Editor::ViewportMouseButton::Right));
+        Mofai::Editor::ViewportMouseButton::Right));
     REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeEscape) < 1e-5f);
     REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeEscape) < 1e-5f);
 
@@ -1081,7 +1081,7 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     SetMouse(center.x, center.y);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::CameraFly);
+        Mofai::Editor::ViewportInteractionState::CameraFly);
     const auto positionBeforeHide = editor.GetViewportCamera().GetPosition();
     const auto forwardBeforeHide = editor.GetViewportCamera().GetForward();
     REQUIRE(editor.SetPanelVisible("Viewport", false));
@@ -1089,10 +1089,10 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     ImGui::GetIO().AddMouseWheelEvent(0.0f, 2.0f);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::Idle);
+        Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE_FALSE(editor.GetViewportController().IsHovered());
     REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
-        Artnae::Editor::ViewportMouseButton::Right));
+        Mofai::Editor::ViewportMouseButton::Right));
     REQUIRE(editor.GetViewportPanel().GetImageSize().Width == 0.0f);
     REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeHide) < 1e-5f);
     REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeHide) < 1e-5f);
@@ -1102,9 +1102,9 @@ TEST_CASE("Editor viewport panel owns capture, cancels on focus loss or blockers
     ImGui::GetIO().AddMouseWheelEvent(0.0f, 2.0f);
     Frame(1.0f / 60.0f);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::Idle);
+        Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE_FALSE(editor.GetViewportController().IsKeyHeld(
-        Artnae::Editor::ViewportNavigationKey::Forward));
+        Mofai::Editor::ViewportNavigationKey::Forward));
     REQUIRE(glm::distance(editor.GetViewportCamera().GetPosition(), positionBeforeHide) < 1e-5f);
     REQUIRE(glm::distance(editor.GetViewportCamera().GetForward(), forwardBeforeHide) < 1e-5f);
     ImGui::GetIO().AddKeyEvent(ImGuiKey_W, false);
@@ -1122,12 +1122,12 @@ TEST_CASE("Editor viewport environment renders procedural sky gradient and below
 {
     if (!IsViewportGraphicsTestEnabled())
         SKIP("No desktop display is available for the viewport environment sky test.");
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    if (!window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Viewport Sky Test",
+    if (!window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Viewport Sky Test",
         .Width = 64,
         .Height = 64,
         .Resizable = false,
@@ -1138,24 +1138,24 @@ TEST_CASE("Editor viewport environment renders procedural sky gradient and below
         SKIP("Could not open a usable display: " + error);
     }
 
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
     constexpr int width = 480;
     constexpr int height = 360;
-    Artnae::RenderTargetHandle target;
+    Mofai::RenderTargetHandle target;
     REQUIRE(renderer.CreateRenderTarget(width, height, target, &error));
-    Artnae::RenderTargetView view;
+    Mofai::RenderTargetView view;
     REQUIRE(renderer.GetRenderTargetView(target, view));
 
-    Artnae::Editor::ViewportController controller;
+    Mofai::Editor::ViewportController controller;
     auto& camera = controller.GetCamera();
     camera.SetViewportSize(static_cast<float>(width), static_cast<float>(height));
     camera.Reset();
     // High above the plane so ground-derived passes are outside their fade range and
     // the entire target shows the procedural sky above/below the horizon.
-    camera.Focus(Artnae::Math::Vector3{0.0f, 500.0f, 0.0f}, 1.0f);
+    camera.Focus(Mofai::Math::Vector3{0.0f, 500.0f, 0.0f}, 1.0f);
 
-    Artnae::Editor::ViewportRenderer viewportRenderer;
+    Mofai::Editor::ViewportRenderer viewportRenderer;
     REQUIRE(viewportRenderer.Initialize(renderer, &error));
     REQUIRE(viewportRenderer.GetEnvironmentResourceHandles().IsComplete());
     REQUIRE(viewportRenderer.Render(renderer, target, nullptr, controller, &error));
@@ -1165,7 +1165,7 @@ TEST_CASE("Editor viewport environment renders procedural sky gradient and below
     const auto upperMiddle = ReadScreenPixel(view, width / 2, height / 4);
     const auto nearHorizon = ReadScreenPixel(view, width / 2, height / 2 - 12);
     const auto bottom = ReadScreenPixel(view, width / 2, height - 3);
-    const auto clear = ExpectedRgb(Artnae::RenderColor{0.035f, 0.055f, 0.09f, 1.0f});
+    const auto clear = ExpectedRgb(Mofai::RenderColor{0.035f, 0.055f, 0.09f, 1.0f});
     const auto below = ExpectedRgb(viewportRenderer.GetEnvironmentSettings().SkyBelowHorizonColor);
 
     // Above-horizon sky follows the vertical zenith/horizon gradient.
@@ -1194,12 +1194,12 @@ TEST_CASE("Editor viewport environment renders ground, grid, axes, fade, and sce
 {
     if (!IsViewportGraphicsTestEnabled())
         SKIP("No desktop display is available for the viewport environment grid test.");
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    if (!window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Viewport Grid Test",
+    if (!window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Viewport Grid Test",
         .Width = 64,
         .Height = 64,
         .Resizable = false,
@@ -1210,16 +1210,16 @@ TEST_CASE("Editor viewport environment renders ground, grid, axes, fade, and sce
         SKIP("Could not open a usable display: " + error);
     }
 
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
     constexpr int width = 480;
     constexpr int height = 360;
-    Artnae::RenderTargetHandle target;
+    Mofai::RenderTargetHandle target;
     REQUIRE(renderer.CreateRenderTarget(width, height, target, &error));
-    Artnae::RenderTargetView view;
+    Mofai::RenderTargetView view;
     REQUIRE(renderer.GetRenderTargetView(target, view));
 
-    Artnae::Editor::ViewportEnvironmentSettings settings;
+    Mofai::Editor::ViewportEnvironmentSettings settings;
     settings.GroundColor = {0.16f, 0.28f, 0.20f, 1.0f};
     settings.GroundFadeStart = 30.0f;
     settings.GroundHalfExtent = 60.0f;
@@ -1233,14 +1233,14 @@ TEST_CASE("Editor viewport environment renders ground, grid, axes, fade, and sce
     settings.GridFadeEnd = 22.0f;
     REQUIRE(settings.IsValid());
 
-    Artnae::Editor::ViewportController controller;
+    Mofai::Editor::ViewportController controller;
     auto& camera = controller.GetCamera();
     camera.SetViewportSize(static_cast<float>(width), static_cast<float>(height));
     camera.Reset();
-    camera.Focus(Artnae::Math::Vector3{0.0f, 0.0f, -3.0f}, 3.0f);
+    camera.Focus(Mofai::Math::Vector3{0.0f, 0.0f, -3.0f}, 3.0f);
     camera.Orbit(0.0f, -0.65f);
 
-    Artnae::Editor::ViewportRenderer viewportRenderer;
+    Mofai::Editor::ViewportRenderer viewportRenderer;
     REQUIRE(viewportRenderer.Initialize(renderer, settings, &error));
     REQUIRE(viewportRenderer.IsEnvironmentReady());
     const auto handlesBefore = viewportRenderer.GetEnvironmentResourceHandles();
@@ -1329,28 +1329,28 @@ TEST_CASE("Editor viewport environment renders ground, grid, axes, fade, and sce
     REQUIRE(farDeviation < minorDeviation * 3 / 4);
 
     // Build a small red scene mesh above the grid intersection at (2, 0, -2).
-    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
-    constexpr std::array<Artnae::RenderVertex, 4> quadVertices = {{
+    constexpr Mofai::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr std::array<Mofai::RenderVertex, 4> quadVertices = {{
         {{-0.8f, 0.0f, -0.8f}, white, {0.0f, 0.0f}},
         {{ 0.8f, 0.0f, -0.8f}, white, {1.0f, 0.0f}},
         {{ 0.8f, 0.0f,  0.8f}, white, {1.0f, 1.0f}},
         {{-0.8f, 0.0f,  0.8f}, white, {0.0f, 1.0f}}
     }};
     constexpr std::array<std::uint32_t, 6> quadIndices{0, 1, 2, 0, 2, 3};
-    Artnae::MeshHandle quadMesh;
+    Mofai::MeshHandle quadMesh;
     REQUIRE(renderer.CreateMesh(quadVertices, quadIndices, quadMesh, &error));
-    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
-    Artnae::ShaderHandle meshShader;
+    const std::filesystem::path assets{MF_TEST_ASSET_DIR};
+    Mofai::ShaderHandle meshShader;
     REQUIRE(renderer.CreateShaderFromFiles(
         assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", meshShader, &error));
-    Artnae::MaterialHandle redMaterial;
+    Mofai::MaterialHandle redMaterial;
     REQUIRE(renderer.CreateMaterial(
-        Artnae::MaterialDescription{meshShader, Artnae::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
+        Mofai::MaterialDescription{meshShader, Mofai::RenderColor{1.0f, 0.0f, 0.0f, 1.0f}, {}},
         redMaterial, &error));
-    Artnae::Scene scene;
+    Mofai::Scene scene;
     const auto occluderEntity = scene.CreateEntity();
-    scene.GetRegistry().Get<Artnae::Transform>(occluderEntity).Position = {2.0f, 0.25f, -2.0f};
-    auto& meshRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(occluderEntity);
+    scene.GetRegistry().Get<Mofai::Transform>(occluderEntity).Position = {2.0f, 0.25f, -2.0f};
+    auto& meshRenderer = scene.GetRegistry().Emplace<Mofai::MeshRenderer>(occluderEntity);
     meshRenderer.Mesh = quadMesh;
     meshRenderer.Material = redMaterial;
 
@@ -1365,13 +1365,13 @@ TEST_CASE("Editor viewport environment renders ground, grid, axes, fade, and sce
     REQUIRE(occludedPixel[2] < 60);
 
     // Default scene drawing after the viewport passes still works on a fresh target.
-    Artnae::RenderTargetHandle afterTarget;
+    Mofai::RenderTargetHandle afterTarget;
     REQUIRE(renderer.CreateRenderTarget(width, height, afterTarget, &error));
     REQUIRE(renderer.BeginRenderTarget(afterTarget, {0.0f, 0.0f, 0.0f, 1.0f}));
     REQUIRE(renderer.DrawScene(scene, camera.GetViewMatrix(), camera.GetProjectionMatrix()) == 1);
     REQUIRE(glGetError() == GL_NO_ERROR);
     REQUIRE(renderer.EndRenderTarget());
-    Artnae::RenderTargetView afterView;
+    Mofai::RenderTargetView afterView;
     REQUIRE(renderer.GetRenderTargetView(afterTarget, afterView));
     REQUIRE(ProjectWorldToScreenPixel(camera, {2.0f, 0.0f, -2.0f}, afterView, screenX, screenY));
     const auto afterScenePixel = ReadScreenPixel(afterView, screenX, screenY);
@@ -1420,12 +1420,12 @@ TEST_CASE("Editor viewport environment failure logs and leaves a safe fallback p
 {
     if (!IsViewportGraphicsTestEnabled())
         SKIP("No desktop display is available for the viewport environment failure test.");
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    if (!window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Viewport Failure Test",
+    if (!window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Viewport Failure Test",
         .Width = 64,
         .Height = 64,
         .Resizable = false,
@@ -1436,20 +1436,20 @@ TEST_CASE("Editor viewport environment failure logs and leaves a safe fallback p
         SKIP("Could not open a usable display: " + error);
     }
 
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
     constexpr int width = 64;
     constexpr int height = 64;
-    Artnae::RenderTargetHandle target;
+    Mofai::RenderTargetHandle target;
     REQUIRE(renderer.CreateRenderTarget(width, height, target, &error));
-    Artnae::RenderTargetView view;
+    Mofai::RenderTargetView view;
     REQUIRE(renderer.GetRenderTargetView(target, view));
-    const auto clear = ExpectedRgb(Artnae::RenderColor{0.035f, 0.055f, 0.09f, 1.0f});
+    const auto clear = ExpectedRgb(Mofai::RenderColor{0.035f, 0.055f, 0.09f, 1.0f});
 
     // Editor-level invalid resource settings fail with a console message and keep
     // the viewport rendering the safe clear fallback until shutdown.
-    Artnae::Editor::Editor editor;
-    Artnae::Editor::ViewportEnvironmentSettings invalidSettings;
+    Mofai::Editor::Editor editor;
+    Mofai::Editor::ViewportEnvironmentSettings invalidSettings;
     invalidSettings.GridMinorSpacing = 0.0f;
     error.clear();
     REQUIRE_FALSE(editor.InitializeViewportRenderer(renderer, invalidSettings, &error));
@@ -1474,13 +1474,13 @@ TEST_CASE("Editor viewport environment failure logs and leaves a safe fallback p
 
     // Direct shader-creation failure after the sky shader was created must unwind
     // partial resources, retain the clear fallback, and shutdown cleanly.
-    Artnae::Editor::ViewportRenderer viewportRenderer;
+    Mofai::Editor::ViewportRenderer viewportRenderer;
     int shaderCreationCalls = 0;
     viewportRenderer.SetShaderCreationCallbackForTesting(
-        [&](Artnae::Renderer& activeRenderer,
+        [&](Mofai::Renderer& activeRenderer,
             std::string_view vertexSource,
             std::string_view fragmentSource,
-            Artnae::ShaderHandle& shader,
+            Mofai::ShaderHandle& shader,
             std::string* callbackError) {
             ++shaderCreationCalls;
             if (shaderCreationCalls == 2)
@@ -1502,34 +1502,34 @@ TEST_CASE("Editor viewport environment failure logs and leaves a safe fallback p
     REQUIRE(viewportRenderer.GetEnvironmentResourceHandles().Count() == 0);
     REQUIRE(glGetError() == GL_NO_ERROR);
 
-    Artnae::Editor::ViewportController controller;
+    Mofai::Editor::ViewportController controller;
     controller.GetCamera().SetViewportSize(
         static_cast<float>(width), static_cast<float>(height));
     REQUIRE(viewportRenderer.Render(renderer, target, nullptr, controller, &error));
     REQUIRE(glGetError() == GL_NO_ERROR);
     REQUIRE(RgbDistance(ToRgb(ReadScreenPixel(view, width / 2, height / 2)), clear) < 100);
 
-    constexpr Artnae::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
-    constexpr std::array<Artnae::RenderVertex, 4> vertices = {{
+    constexpr Mofai::RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr std::array<Mofai::RenderVertex, 4> vertices = {{
         {{-0.8f, -0.8f, 0.0f}, white, {0.0f, 0.0f}},
         {{ 0.8f, -0.8f, 0.0f}, white, {1.0f, 0.0f}},
         {{ 0.8f,  0.8f, 0.0f}, white, {1.0f, 1.0f}},
         {{-0.8f,  0.8f, 0.0f}, white, {0.0f, 1.0f}}
     }};
     constexpr std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
-    Artnae::MeshHandle mesh;
+    Mofai::MeshHandle mesh;
     REQUIRE(renderer.CreateMesh(vertices, indices, mesh, &error));
-    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
-    Artnae::ShaderHandle shader;
+    const std::filesystem::path assets{MF_TEST_ASSET_DIR};
+    Mofai::ShaderHandle shader;
     REQUIRE(renderer.CreateShaderFromFiles(
         assets / "shaders/mesh.vert", assets / "shaders/mesh.frag", shader, &error));
-    Artnae::MaterialHandle material;
+    Mofai::MaterialHandle material;
     REQUIRE(renderer.CreateMaterial(
-        Artnae::MaterialDescription{shader, Artnae::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
+        Mofai::MaterialDescription{shader, Mofai::RenderColor{0.0f, 1.0f, 0.0f, 1.0f}, {}},
         material, &error));
-    Artnae::Scene scene;
+    Mofai::Scene scene;
     const auto entity = scene.CreateEntity();
-    auto& meshRenderer = scene.GetRegistry().Emplace<Artnae::MeshRenderer>(entity);
+    auto& meshRenderer = scene.GetRegistry().Emplace<Mofai::MeshRenderer>(entity);
     meshRenderer.Mesh = mesh;
     meshRenderer.Material = material;
 
@@ -1554,27 +1554,27 @@ TEST_CASE("Editor viewport environment failure logs and leaves a safe fallback p
 
 TEST_CASE("Game panel displays its own target independently of the editor viewport")
 {
-    const bool requireGraphics = std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") != nullptr;
+    const bool requireGraphics = std::getenv("MF_REQUIRE_GRAPHICS_TEST") != nullptr;
     if (!requireGraphics && !std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY"))
         SKIP("No desktop display is available for the Game panel test.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    REQUIRE(window.Create(Artnae::WindowProperties{"Game panel test", 640, 480, false, true}, &error));
-    Artnae::Renderer renderer;
+    REQUIRE(window.Create(Mofai::WindowProperties{"Game panel test", 640, 480, false, true}, &error));
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
-    Artnae::UI::ImGuiLayer ui;
+    Mofai::UI::ImGuiLayer ui;
     REQUIRE(ui.Initialize(window, {}, &error));
-    Artnae::RenderTargetHandle game, viewport;
-    Artnae::RenderTargetView gameView, viewportView;
+    Mofai::RenderTargetHandle game, viewport;
+    Mofai::RenderTargetView gameView, viewportView;
     REQUIRE(renderer.CreateRenderTarget(128, 96, game, &error));
     REQUIRE(renderer.CreateRenderTarget(128, 96, viewport, &error));
     REQUIRE(renderer.GetRenderTargetView(game, gameView));
     REQUIRE(renderer.GetRenderTargetView(viewport, viewportView));
     REQUIRE(gameView.Texture != viewportView.Texture);
 
-    Artnae::Editor::GamePanel panel;
-    Artnae::Editor::PanelContext context;
+    Mofai::Editor::GamePanel panel;
+    Mofai::Editor::PanelContext context;
     context.GameImage = gameView;
     context.ViewportImage = viewportView;
     auto frame = [&]() {
@@ -1613,18 +1613,18 @@ TEST_CASE("Asset Browser renders embedded icons and real texture thumbnails")
     if (!IsViewportGraphicsTestEnabled())
         SKIP("No desktop display is available for the Asset Browser graphics test.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    REQUIRE(window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Asset Browser Test",
+    REQUIRE(window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Asset Browser Test",
         .Width = 900,
         .Height = 600,
         .Resizable = false,
         .OpenGL = true
     }, &error));
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
-    Artnae::UI::ImGuiLayer ui;
+    Mofai::UI::ImGuiLayer ui;
     REQUIRE(ui.Initialize(window, {}, &error));
 
     // Renderer memory textures expose a UI view and reject invalid uploads.
@@ -1632,9 +1632,9 @@ TEST_CASE("Asset Browser renders embedded icons and real texture thumbnails")
         255, 255, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 255, 255, 255, 255, 255
     };
-    Artnae::TextureHandle memoryTexture;
+    Mofai::TextureHandle memoryTexture;
     REQUIRE(renderer.CreateTexture(2, 2, whitePixels, memoryTexture, &error));
-    Artnae::TextureView memoryView;
+    Mofai::TextureView memoryView;
     REQUIRE(renderer.GetTextureView(memoryTexture, memoryView));
     REQUIRE(memoryView.Width == 2);
     REQUIRE(memoryView.Height == 2);
@@ -1645,14 +1645,14 @@ TEST_CASE("Asset Browser renders embedded icons and real texture thumbnails")
     REQUIRE_FALSE(error.empty());
 
     const std::filesystem::path projectDir =
-        std::filesystem::temp_directory_path() / "artnae_asset_browser_graphics_test";
+        std::filesystem::temp_directory_path() / "mofai_asset_browser_graphics_test";
     std::error_code cleanupError;
     std::filesystem::remove_all(projectDir, cleanupError);
     std::filesystem::create_directories(projectDir, cleanupError);
 
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     REQUIRE(editor.CreateProject(projectDir, "Asset Browser Test", &error));
-    Artnae::AssetRegistry& registry = *editor.GetAssetRegistry();
+    Mofai::AssetRegistry& registry = *editor.GetAssetRegistry();
     auto writeText = [](const std::filesystem::path& path, std::string_view contents) {
         std::filesystem::create_directories(path.parent_path());
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
@@ -1670,16 +1670,16 @@ TEST_CASE("Asset Browser renders embedded icons and real texture thumbnails")
     writeText(projectDir / "code/script.cpp", "int value = 1;\n");
     writeText(projectDir / "plain/readme.txt", "readme");
     REQUIRE(std::filesystem::copy_file(
-        std::filesystem::path{ARTNAE_TEST_ASSET_DIR} / "textures/checker.ppm",
+        std::filesystem::path{MF_TEST_ASSET_DIR} / "textures/checker.ppm",
         projectDir / "texture.ppm",
         std::filesystem::copy_options::overwrite_existing,
         cleanupError));
     REQUIRE(registry.Scan(&error));
     REQUIRE(registry.Save(&error));
 
-    Artnae::Editor::AssetsBrowserPanel panel;
+    Mofai::Editor::AssetsBrowserPanel panel;
     std::vector<std::string> consoleMessages;
-    Artnae::Editor::PanelContext context;
+    Mofai::Editor::PanelContext context;
     context.Owner = &editor;
     context.ActiveProject = editor.GetActiveProject();
     context.Assets = &registry;
@@ -1690,7 +1690,7 @@ TEST_CASE("Asset Browser renders embedded icons and real texture thumbnails")
     int outputWidth = 0;
     int outputHeight = 0;
     REQUIRE(renderer.GetOutputSize(outputWidth, outputHeight));
-    const bool dumpScreenshot = std::getenv("ARTNAE_BROWSER_SCREENSHOT") != nullptr;
+    const bool dumpScreenshot = std::getenv("MF_BROWSER_SCREENSHOT") != nullptr;
     auto renderFrame = [&]() {
         REQUIRE(renderer.BeginFrame({0.09f, 0.082f, 0.075f, 1.0f}));
         REQUIRE(ui.BeginFrame());
@@ -1807,31 +1807,31 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
     if (!IsViewportGraphicsTestEnabled())
         SKIP("No desktop display is available for the editor layout test.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    REQUIRE(window.Create(Artnae::WindowProperties{
-        .Title = "Artnae Editor Layout Test",
+    REQUIRE(window.Create(Mofai::WindowProperties{
+        .Title = "Mofai Editor Layout Test",
         .Width = 1280,
         .Height = 720,
         .Resizable = false,
         .OpenGL = true
     }, &error));
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
-    Artnae::UI::ImGuiLayer ui;
+    Mofai::UI::ImGuiLayer ui;
     REQUIRE(ui.Initialize(window, {}, &error));
 
     const std::filesystem::path projectDir =
-        std::filesystem::temp_directory_path() / "artnae_layout_project_test";
+        std::filesystem::temp_directory_path() / "mofai_layout_project_test";
     std::error_code cleanupError;
     std::filesystem::remove_all(projectDir, cleanupError);
     std::filesystem::create_directories(projectDir, cleanupError);
 
     {
-        Artnae::Editor::Editor editor;
-        Artnae::Scene scene;
-        const Artnae::Entity mixerEntity = scene.CreateEntity("Mixer Source");
-        scene.GetRegistry().Emplace<Artnae::AudioSourceComponent>(mixerEntity);
+        Mofai::Editor::Editor editor;
+        Mofai::Scene scene;
+        const Mofai::Entity mixerEntity = scene.CreateEntity("Mixer Source");
+        scene.GetRegistry().Emplace<Mofai::AudioSourceComponent>(mixerEntity);
         editor.SetActiveScene(&scene);
         REQUIRE(editor.CreateProject(projectDir, "Layout Test", &error));
         // The workspace is rendered directly when no Project Hub is open.
@@ -2014,7 +2014,7 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         REQUIRE(editor.GetViewportRenderSize() == std::pair<int, int>{0, 0});
         REQUIRE(ImGui::FindWindowByName("Project Hub") != nullptr);
         REQUIRE(ImGui::FindWindowByName("Project Hub")->Active);
-        Artnae::Editor::ProjectHub* hub = editor.GetProjectHub();
+        Mofai::Editor::ProjectHub* hub = editor.GetProjectHub();
         REQUIRE(hub != nullptr);
         hub->ShowCreateTab();
         hub->SetCreateName("Switch Project");
@@ -2037,67 +2037,67 @@ TEST_CASE("Editor Play Mode isolates scene changes and restores selection")
 {
     if (!IsViewportGraphicsTestEnabled())
         SKIP("No desktop display is available for the Play Mode test.");
-    if (!std::filesystem::is_directory(ARTNAE_TEST_DEMO_DIR))
+    if (!std::filesystem::is_directory(MF_TEST_DEMO_DIR))
         SKIP("OrbitDemo project fixture is not present in this checkout.");
 
-    Artnae::Window window;
+    Mofai::Window window;
     std::string error;
-    REQUIRE(window.Create({.Title="Artnae Play Mode Test", .Width=320, .Height=240,
+    REQUIRE(window.Create({.Title="Mofai Play Mode Test", .Width=320, .Height=240,
         .Resizable=false, .OpenGL=true}, &error));
-    Artnae::Renderer renderer;
+    Mofai::Renderer renderer;
     REQUIRE(renderer.Create(window, &error));
 
     const auto root = std::filesystem::temp_directory_path() /
-        ("artnae-play-test-" + Artnae::AssetId::Generate().ToString());
+        ("mofai-play-test-" + Mofai::AssetId::Generate().ToString());
     struct Cleanup {
         std::filesystem::path Path;
         ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(Path, ignored); }
     } cleanup{root};
-    std::filesystem::copy(ARTNAE_TEST_DEMO_DIR, root, std::filesystem::copy_options::recursive);
+    std::filesystem::copy(MF_TEST_DEMO_DIR, root, std::filesystem::copy_options::recursive);
 
     {
-        Artnae::Scene scene;
-        Artnae::Editor::Editor editor;
+        Mofai::Scene scene;
+        Mofai::Editor::Editor editor;
         editor.SetActiveScene(&scene);
         REQUIRE(editor.InitializeViewportRenderer(renderer, &error));
-        REQUIRE(editor.OpenProject(root / "Orbit.art", &error));
+        REQUIRE(editor.OpenProject(root / "Orbit.mofai", &error));
         editor.TickPlay(0);
         const auto player = scene.FindEntityByName("Player");
         REQUIRE(player);
-        REQUIRE(scene.GetRegistry().Has<Artnae::MeshRenderer>(*player));
+        REQUIRE(scene.GetRegistry().Has<Mofai::MeshRenderer>(*player));
         REQUIRE(editor.SetSelection(*player));
-        const float originalY = scene.GetRegistry().Get<Artnae::Transform>(*player).Position.y;
+        const float originalY = scene.GetRegistry().Get<Mofai::Transform>(*player).Position.y;
 
         REQUIRE(editor.StartPlay(&error));
-        REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Playing);
+        REQUIRE(editor.GetPlayState() == Mofai::Editor::PlayState::Playing);
         REQUIRE(editor.GetActiveScene() != &scene);
         auto* playing = editor.GetActiveScene();
         const auto runtimePlayer = playing->FindEntityByName("Player");
         REQUIRE(runtimePlayer);
         REQUIRE_FALSE(editor.SaveScene(&error));
         for (int i = 0; i < 10; ++i) editor.TickPlay(0.1f);
-        const float fallingY = playing->GetRegistry().Get<Artnae::Transform>(*runtimePlayer).Position.y;
+        const float fallingY = playing->GetRegistry().Get<Mofai::Transform>(*runtimePlayer).Position.y;
         REQUIRE(fallingY < originalY);
-        REQUIRE(scene.GetRegistry().Get<Artnae::Transform>(*player).Position.y == Catch::Approx(originalY));
+        REQUIRE(scene.GetRegistry().Get<Mofai::Transform>(*player).Position.y == Catch::Approx(originalY));
 
         editor.PausePlay();
-        REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Paused);
+        REQUIRE(editor.GetPlayState() == Mofai::Editor::PlayState::Paused);
         editor.TickPlay(0.25f);
-        REQUIRE(playing->GetRegistry().Get<Artnae::Transform>(*runtimePlayer).Position.y == Catch::Approx(fallingY));
+        REQUIRE(playing->GetRegistry().Get<Mofai::Transform>(*runtimePlayer).Position.y == Catch::Approx(fallingY));
         REQUIRE(editor.StartPlay(&error));
         editor.TickPlay(0.1f);
         editor.StopPlay();
-        REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+        REQUIRE(editor.GetPlayState() == Mofai::Editor::PlayState::Editing);
         REQUIRE(editor.GetActiveScene() == &scene);
         REQUIRE(editor.GetSelection() == *player);
-        REQUIRE(scene.GetRegistry().Get<Artnae::Transform>(*player).Position.y == Catch::Approx(originalY));
+        REQUIRE(scene.GetRegistry().Get<Mofai::Transform>(*player).Position.y == Catch::Approx(originalY));
         REQUIRE(editor.SaveScene(&error));
-        auto& renderable = scene.GetRegistry().Get<Artnae::RenderableComponent>(*player);
+        auto& renderable = scene.GetRegistry().Get<Mofai::RenderableComponent>(*player);
         const auto model = renderable.Model;
         renderable.Model = {};
         REQUIRE_FALSE(editor.StartPlay(&error));
         REQUIRE_FALSE(error.empty());
-        REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+        REQUIRE(editor.GetPlayState() == Mofai::Editor::PlayState::Editing);
         REQUIRE(editor.GetActiveScene() == &scene);
         renderable.Model = model;
         editor.ShutdownViewportRenderer(renderer);

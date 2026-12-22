@@ -1,0 +1,872 @@
+#include "ViewportRenderer.h"
+
+#include "ViewportController.h"
+#include "TransformGizmo.h"
+
+#include <Scene/Scene.h>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace Mofai::Editor
+{
+    namespace
+    {
+        constexpr RenderColor ViewportClearColor{0.035f, 0.055f, 0.09f, 1.0f};
+
+        bool IsFiniteColor(const RenderColor& color) noexcept
+        {
+            return std::isfinite(color.R) && std::isfinite(color.G) &&
+                std::isfinite(color.B) && std::isfinite(color.A);
+        }
+
+        bool IsValidColor(const RenderColor& color) noexcept
+        {
+            if (!IsFiniteColor(color))
+                return false;
+            return color.R >= 0.0f && color.R <= 1.0f &&
+                color.G >= 0.0f && color.G <= 1.0f &&
+                color.B >= 0.0f && color.B <= 1.0f &&
+                color.A >= 0.0f && color.A <= 1.0f;
+        }
+
+        std::string FormatFloat(float value)
+        {
+            std::ostringstream out;
+            out << std::fixed << std::setprecision(6) << value;
+            return out.str();
+        }
+
+        std::string FormatVec3(const RenderColor& color)
+        {
+            return "vec3(" + FormatFloat(color.R) + ", " + FormatFloat(color.G) + ", " +
+                FormatFloat(color.B) + ")";
+        }
+
+        std::string FormatVec4(const RenderColor& color)
+        {
+            return "vec4(" + FormatFloat(color.R) + ", " + FormatFloat(color.G) + ", " +
+                FormatFloat(color.B) + ", " + FormatFloat(color.A) + ")";
+        }
+
+        const char* const SkyVertexShaderSource = R"glsl(
+#version 330 core
+layout (location = 0) in vec3 a_Position;
+out vec2 v_Ndc;
+void main()
+{
+    v_Ndc = a_Position.xy;
+    gl_Position = vec4(a_Position.xy, 0.0, 1.0);
+}
+)glsl";
+
+        std::string BuildSkyFragmentShader(const ViewportEnvironmentSettings& settings)
+        {
+            std::ostringstream source;
+            source << "#version 330 core\n"
+                << "in vec2 v_Ndc;\n"
+                << "uniform mat4 u_View;\n"
+                << "uniform mat4 u_Projection;\n"
+                << "out vec4 FragColor;\n"
+                << "const vec3 kZenith = " << FormatVec3(settings.SkyZenithColor) << ";\n"
+                << "const vec3 kHorizon = " << FormatVec3(settings.SkyHorizonColor) << ";\n"
+                << "const vec3 kBelow = " << FormatVec3(settings.SkyBelowHorizonColor) << ";\n"
+                << R"glsl(
+vec3 Unproject(vec2 ndc, float z)
+{
+    vec4 world = inverse(u_Projection * u_View) * vec4(ndc, z, 1.0);
+    return world.xyz / world.w;
+}
+
+void main()
+{
+    vec3 nearPoint = Unproject(v_Ndc, -1.0);
+    vec3 farPoint = Unproject(v_Ndc, 1.0);
+    vec3 direction = normalize(farPoint - nearPoint);
+    vec3 color;
+    if (direction.y >= 0.0)
+    {
+        float gradient = pow(clamp(direction.y, 0.0, 1.0), 0.5);
+        color = mix(kHorizon, kZenith, gradient);
+    }
+    else
+    {
+        float fall = smoothstep(0.0, 0.35, -direction.y);
+        color = mix(kHorizon, kBelow, fall);
+    }
+    FragColor = vec4(color, 1.0);
+}
+)glsl";
+            return source.str();
+        }
+
+        const char* const GroundVertexShaderSource = R"glsl(
+#version 330 core
+layout (location = 0) in vec3 a_Position;
+uniform mat4 u_Model;
+uniform mat4 u_View;
+uniform mat4 u_Projection;
+out vec3 v_World;
+void main()
+{
+    vec4 world = u_Model * vec4(a_Position, 1.0);
+    v_World = world.xyz;
+    gl_Position = u_Projection * u_View * world;
+}
+)glsl";
+
+        std::string BuildGroundFragmentShader(const ViewportEnvironmentSettings& settings)
+        {
+            std::ostringstream source;
+            source << "#version 330 core\n"
+                << "in vec3 v_World;\n"
+                << "out vec4 FragColor;\n"
+                << "const vec4 kGround = " << FormatVec4(settings.GroundColor) << ";\n"
+                << "const float kFadeStart = " << FormatFloat(settings.GroundFadeStart) << ";\n"
+                << "const float kHalfExtent = " << FormatFloat(settings.GroundHalfExtent) << ";\n"
+                << R"glsl(
+uniform vec3 u_AmbientColor;
+uniform vec3 u_DirectionalLightDirection;
+uniform vec3 u_DirectionalLightColor;
+uniform mat4 u_ShadowMatrix;
+uniform sampler2D u_ShadowMap;
+uniform bool u_HasShadowMap;
+float shadowAmount(vec3 world, float bias)
+{
+    if (!u_HasShadowMap)
+        return 0.0;
+    vec4 clip = u_ShadowMatrix * vec4(world, 1.0);
+    vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
+    if (p.z <= 0.0 || p.z >= 1.0 || any(lessThan(p.xy, vec2(0.0))) ||
+        any(greaterThan(p.xy, vec2(1.0))))
+        return 0.0;
+    vec2 texel = 1.0 / vec2(textureSize(u_ShadowMap, 0));
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y)
+            shadow += p.z - bias > texture(u_ShadowMap, p.xy + vec2(x, y) * texel).r ? 1.0 : 0.0;
+    return shadow / 9.0;
+}
+void main()
+{
+    float radial = length(v_World.xz);
+    float fade = 1.0 - smoothstep(kFadeStart, kHalfExtent, radial);
+    if (fade <= 0.001)
+        discard;
+    float diffuse = max(dot(vec3(0.0, 1.0, 0.0), normalize(-u_DirectionalLightDirection)), 0.0);
+    float shadow = shadowAmount(v_World, max(0.0015 * (1.0 - diffuse), 0.0004));
+    vec3 light = u_AmbientColor + (1.0 - shadow) * diffuse * u_DirectionalLightColor;
+    FragColor = vec4(kGround.rgb * light, kGround.a * fade);
+}
+)glsl";
+            return source.str();
+        }
+
+        const char* const GridVertexShaderSource = R"glsl(
+#version 330 core
+layout (location = 0) in vec3 a_Position;
+out vec2 v_Ndc;
+void main()
+{
+    v_Ndc = a_Position.xy;
+    gl_Position = vec4(a_Position.xy, 0.0, 1.0);
+}
+)glsl";
+
+        std::string BuildGridFragmentShader(const ViewportEnvironmentSettings& settings)
+        {
+            std::ostringstream source;
+            source << "#version 330 core\n"
+                << "in vec2 v_Ndc;\n"
+                << "uniform mat4 u_View;\n"
+                << "uniform mat4 u_Projection;\n"
+                << "out vec4 FragColor;\n"
+                << "const vec4 kMinor = " << FormatVec4(settings.GridMinorColor) << ";\n"
+                << "const vec4 kMajor = " << FormatVec4(settings.GridMajorColor) << ";\n"
+                << "const vec3 kAxisX = " << FormatVec3(settings.AxisXColor) << ";\n"
+                << "const vec3 kAxisZ = " << FormatVec3(settings.AxisZColor) << ";\n"
+                << "const float kAxisXAlpha = " << FormatFloat(settings.AxisXColor.A) << ";\n"
+                << "const float kAxisZAlpha = " << FormatFloat(settings.AxisZColor.A) << ";\n"
+                << "const float kMinorSpacing = " << FormatFloat(settings.GridMinorSpacing) << ";\n"
+                << "const float kMajorSpacing = " << FormatFloat(settings.GridMajorSpacing) << ";\n"
+                << "const float kFadeStart = " << FormatFloat(settings.GridFadeStart) << ";\n"
+                << "const float kFadeEnd = " << FormatFloat(settings.GridFadeEnd) << ";\n"
+                << R"glsl(
+vec3 Unproject(vec2 ndc, float z)
+{
+    vec4 world = inverse(u_Projection * u_View) * vec4(ndc, z, 1.0);
+    return world.xyz / world.w;
+}
+
+float GridLine(vec2 coordinate, float widthPixels)
+{
+    vec2 derivative = max(fwidth(coordinate), vec2(1e-6));
+    vec2 cell = abs(fract(coordinate - 0.5) - 0.5) / derivative;
+    float distancePixels = min(cell.x, cell.y);
+    return 1.0 - smoothstep(0.0, widthPixels, distancePixels);
+}
+
+void main()
+{
+    vec3 nearPoint = Unproject(v_Ndc, -1.0);
+    vec3 farPoint = Unproject(v_Ndc, 1.0);
+    vec3 direction = normalize(farPoint - nearPoint);
+    if (direction.y >= -1e-6)
+        discard;
+
+    float travel = -nearPoint.y / direction.y;
+    if (travel <= 0.0 || !(travel < 1.0e7))
+        discard;
+
+    vec3 hit = nearPoint + direction * travel;
+    vec3 cameraPosition = (inverse(u_View) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float viewDistance = length(hit - cameraPosition);
+    float fade = 1.0 - smoothstep(kFadeStart, kFadeEnd, viewDistance);
+    if (fade <= 0.001)
+        discard;
+
+    float minor = GridLine(hit.xz / kMinorSpacing, 1.1);
+    float major = GridLine(hit.xz / kMajorSpacing, 1.8);
+    float xAxis = 1.0 - smoothstep(0.0, 1.8, abs(hit.z) / max(fwidth(hit.z), 1e-6));
+    float zAxis = 1.0 - smoothstep(0.0, 1.8, abs(hit.x) / max(fwidth(hit.x), 1e-6));
+
+    vec3 color = kMinor.rgb;
+    float alpha = minor * kMinor.a;
+    if (major > 0.0)
+    {
+        color = mix(color, kMajor.rgb, major);
+        alpha = max(alpha, major * kMajor.a);
+    }
+    if (xAxis > 0.0)
+    {
+        color = mix(color, kAxisX, xAxis);
+        alpha = max(alpha, xAxis * kAxisXAlpha);
+    }
+    if (zAxis > 0.0)
+    {
+        color = mix(color, kAxisZ, zAxis);
+        alpha = max(alpha, zAxis * kAxisZAlpha);
+    }
+    if (alpha <= 0.001)
+        discard;
+
+    vec4 clip = u_Projection * u_View * vec4(hit, 1.0);
+    float depth = clamp((clip.z / clip.w) * 0.5 + 0.5, 0.0, 1.0);
+    gl_FragDepth = depth;
+    FragColor = vec4(color, alpha * fade);
+}
+)glsl";
+            return source.str();
+        }
+
+        std::array<RenderVertex, 3> MakeFullscreenTriangle() noexcept
+        {
+            constexpr RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+            return {{
+                {{-1.0f, -1.0f, 0.0f}, white, {0.0f, 0.0f}},
+                {{ 3.0f, -1.0f, 0.0f}, white, {2.0f, 0.0f}},
+                {{-1.0f,  3.0f, 0.0f}, white, {0.0f, 2.0f}}
+            }};
+        }
+
+        std::array<RenderVertex, 4> MakeGroundQuad(float halfExtent) noexcept
+        {
+            constexpr RenderColor white{1.0f, 1.0f, 1.0f, 1.0f};
+            return {{
+                {{-halfExtent, 0.0f, -halfExtent}, white, {0.0f, 0.0f}},
+                {{ halfExtent, 0.0f, -halfExtent}, white, {1.0f, 0.0f}},
+                {{ halfExtent, 0.0f,  halfExtent}, white, {1.0f, 1.0f}},
+                {{-halfExtent, 0.0f,  halfExtent}, white, {0.0f, 1.0f}}
+            }};
+        }
+
+        void SetError(std::string* error, const std::string& message)
+        {
+            if (error)
+                *error = message;
+        }
+
+        struct GizmoMeshData
+        {
+            std::vector<RenderVertex> Vertices;
+            std::vector<std::uint32_t> Indices;
+
+            void Triangle(const Math::Vector3& a, const Math::Vector3& b, const Math::Vector3& c)
+            {
+                constexpr RenderColor white{1, 1, 1, 1};
+                for (const auto& p : {a, b, c})
+                {
+                    Indices.push_back(static_cast<std::uint32_t>(Vertices.size()));
+                    Vertices.push_back({p, white, {0, 0}});
+                }
+            }
+
+            void Quad(const Math::Vector3& a, const Math::Vector3& b,
+                const Math::Vector3& c, const Math::Vector3& d)
+            {
+                Triangle(a, b, c);
+                Triangle(a, c, d);
+            }
+        };
+
+        constexpr float GizmoPi = 3.14159265358979323846f;
+
+        void GizmoBox(GizmoMeshData& mesh, float start, float end, float radius)
+        {
+            const Math::Vector3 p[] = {
+                {start,-radius,-radius}, {start,radius,-radius}, {start,radius,radius}, {start,-radius,radius},
+                {end,-radius,-radius}, {end,radius,-radius}, {end,radius,radius}, {end,-radius,radius}
+            };
+            mesh.Quad(p[0],p[1],p[2],p[3]);
+            mesh.Quad(p[4],p[7],p[6],p[5]);
+            for (int i = 0; i < 4; ++i)
+                mesh.Quad(p[i],p[(i+1)%4],p[(i+1)%4+4],p[i+4]);
+        }
+
+        Math::Vector3 ShaftPoint(float x, float radius, float angle)
+        {
+            return {x, radius * std::cos(angle), radius * std::sin(angle)};
+        }
+
+        GizmoMeshData MakeAxisMesh(bool arrow)
+        {
+            GizmoMeshData mesh;
+            constexpr int segments = 12;
+            for (int i = 0; i < segments; ++i)
+            {
+                const float a = 2 * GizmoPi * i / segments;
+                const float b = 2 * GizmoPi * (i + 1) / segments;
+                mesh.Quad(ShaftPoint(0.12f,0.018f,a), ShaftPoint(0.12f,0.018f,b),
+                    ShaftPoint(0.78f,0.018f,b), ShaftPoint(0.78f,0.018f,a));
+                if (arrow)
+                {
+                    mesh.Triangle(ShaftPoint(0.75f,0.085f,a), ShaftPoint(0.75f,0.085f,b), {1,0,0});
+                    mesh.Triangle(ShaftPoint(0.75f,0.085f,b), ShaftPoint(0.75f,0.085f,a), {0.75f,0,0});
+                }
+            }
+            if (!arrow)
+                GizmoBox(mesh, 0.78f, 1.0f, 0.075f);
+            return mesh;
+        }
+
+        GizmoMeshData MakeRingMesh()
+        {
+            GizmoMeshData mesh;
+            auto point = [](float around, float tube) -> Math::Vector3 {
+                const float radius = 1.0f + 0.018f * std::cos(tube);
+                return {0.018f * std::sin(tube), radius * std::cos(around), radius * std::sin(around)};
+            };
+            for (int i = 0; i < 64; ++i)
+                for (int j = 0; j < 8; ++j)
+                {
+                    const float a = 2 * GizmoPi * i / 64, b = 2 * GizmoPi * (i+1) / 64;
+                    const float c = 2 * GizmoPi * j / 8, d = 2 * GizmoPi * (j+1) / 8;
+                    mesh.Quad(point(a,c), point(b,c), point(b,d), point(a,d));
+                }
+            return mesh;
+        }
+    }
+
+    std::size_t ViewportEnvironmentResourceHandles::Count() const noexcept
+    {
+        return (SkyShader ? 1u : 0u) + (GroundShader ? 1u : 0u) + (GridShader ? 1u : 0u) +
+            (SkyMaterial ? 1u : 0u) + (GroundMaterial ? 1u : 0u) + (GridMaterial ? 1u : 0u) +
+            (FullscreenMesh ? 1u : 0u) + (GroundMesh ? 1u : 0u);
+    }
+
+    bool ViewportEnvironmentResourceHandles::IsComplete() const noexcept
+    {
+        return Count() == 8;
+    }
+
+    ViewportEnvironmentResourceHandles ViewportRenderer::GetEnvironmentResourceHandles() const noexcept
+    {
+        return {
+            .SkyShader = m_SkyShader,
+            .GroundShader = m_GroundShader,
+            .GridShader = m_GridShader,
+            .SkyMaterial = m_SkyMaterial,
+            .GroundMaterial = m_GroundMaterial,
+            .GridMaterial = m_GridMaterial,
+            .FullscreenMesh = m_FullscreenMesh,
+            .GroundMesh = m_GroundMesh
+        };
+    }
+
+    bool ViewportEnvironmentSettings::IsValid() const noexcept
+    {
+        if (!IsValidColor(SkyZenithColor) || !IsValidColor(SkyHorizonColor) ||
+            !IsValidColor(SkyBelowHorizonColor) || !IsValidColor(GroundColor) ||
+            !IsValidColor(GridMinorColor) || !IsValidColor(GridMajorColor) ||
+            !IsValidColor(AxisXColor) || !IsValidColor(AxisZColor))
+            return false;
+        if (!std::isfinite(GroundHalfExtent) || GroundHalfExtent <= 0.0f ||
+            !std::isfinite(GroundFadeStart) || GroundFadeStart < 0.0f ||
+            GroundFadeStart >= GroundHalfExtent)
+            return false;
+        if (!std::isfinite(GridMinorSpacing) || GridMinorSpacing <= 0.0f ||
+            !std::isfinite(GridMajorSpacing) || GridMajorSpacing < GridMinorSpacing)
+            return false;
+        if (!std::isfinite(GridFadeStart) || GridFadeStart < 0.0f ||
+            !std::isfinite(GridFadeEnd) || GridFadeEnd <= GridFadeStart)
+            return false;
+        const auto finiteVector = [](const Math::Vector3& value) {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        };
+        const float directionLengthSquared = glm::dot(SunDirection, SunDirection);
+        if (!finiteVector(SunDirection) || !std::isfinite(directionLengthSquared) ||
+            directionLengthSquared < 1e-8f ||
+            !finiteVector(SunColor) || !finiteVector(AmbientColor) ||
+            glm::any(glm::lessThan(SunColor, Math::Vector3{0.0f})) ||
+            glm::any(glm::lessThan(AmbientColor, Math::Vector3{0.0f})) ||
+            ShadowMapSize <= 0 || ShadowMapSize > 8192 ||
+            !std::isfinite(4.0f * ShadowExtent) || ShadowExtent <= 0.1f)
+            return false;
+        return true;
+    }
+
+    float ViewportEnvironmentSettings::ComputeGridFade(float distance) const noexcept
+    {
+        if (!std::isfinite(distance) || distance >= GridFadeEnd)
+            return 0.0f;
+        if (distance <= GridFadeStart)
+            return 1.0f;
+        const float span = GridFadeEnd - GridFadeStart;
+        if (!std::isfinite(span) || span <= 0.0f)
+            return 0.0f;
+        const float t = std::clamp((distance - GridFadeStart) / span, 0.0f, 1.0f);
+        return 1.0f - t * t * (3.0f - 2.0f * t);
+    }
+
+    float ViewportEnvironmentSettings::ComputeGroundFade(float radialDistance) const noexcept
+    {
+        if (!std::isfinite(radialDistance) || radialDistance >= GroundHalfExtent)
+            return 0.0f;
+        if (radialDistance <= GroundFadeStart)
+            return 1.0f;
+        const float span = GroundHalfExtent - GroundFadeStart;
+        if (!std::isfinite(span) || span <= 0.0f)
+            return 0.0f;
+        const float t = std::clamp((radialDistance - GroundFadeStart) / span, 0.0f, 1.0f);
+        return 1.0f - t * t * (3.0f - 2.0f * t);
+    }
+
+    bool ViewportRenderer::CreateEnvironmentShader(
+        Renderer& renderer,
+        std::string_view vertexSource,
+        std::string_view fragmentSource,
+        ShaderHandle& shader,
+        std::string& error)
+    {
+        if (m_ShaderCreationCallback)
+            return m_ShaderCreationCallback(
+                renderer, vertexSource, fragmentSource, shader, &error);
+        return renderer.CreateShader(vertexSource, fragmentSource, shader, &error);
+    }
+
+    void ViewportRenderer::TryDestroyResources(Renderer& renderer) noexcept
+    {
+        DestroyGizmoResources(renderer);
+        if (renderer.IsReady())
+        {
+            if (m_ShadowMap)
+                renderer.DestroyRenderTarget(m_ShadowMap);
+            if (m_SkyMaterial)
+                renderer.DestroyMaterial(m_SkyMaterial);
+            if (m_GroundMaterial)
+                renderer.DestroyMaterial(m_GroundMaterial);
+            if (m_GridMaterial)
+                renderer.DestroyMaterial(m_GridMaterial);
+            if (m_SkyShader)
+                (void)renderer.DestroyShader(m_SkyShader);
+            if (m_GroundShader)
+                (void)renderer.DestroyShader(m_GroundShader);
+            if (m_GridShader)
+                (void)renderer.DestroyShader(m_GridShader);
+            if (m_FullscreenMesh)
+                renderer.DestroyMesh(m_FullscreenMesh);
+            if (m_GroundMesh)
+                renderer.DestroyMesh(m_GroundMesh);
+        }
+        m_SkyMaterial = {};
+        m_GroundMaterial = {};
+        m_GridMaterial = {};
+        m_SkyShader = {};
+        m_GroundShader = {};
+        m_GridShader = {};
+        m_FullscreenMesh = {};
+        m_GroundMesh = {};
+        m_ShadowMap = {};
+        m_EnvironmentReady = false;
+    }
+
+    void ViewportRenderer::DestroyGizmoResources(Renderer& renderer) noexcept
+    {
+        if (renderer.IsReady())
+        {
+            for (const auto material : m_GizmoMaterials)
+                if (material) renderer.DestroyMaterial(material);
+            for (const auto mesh : m_GizmoMeshes)
+                if (mesh) renderer.DestroyMesh(mesh);
+            if (m_GizmoShader)
+                (void)renderer.DestroyShader(m_GizmoShader);
+        }
+        m_GizmoMaterials = {};
+        m_GizmoMeshes = {};
+        m_GizmoShader = {};
+        m_GizmoReady = false;
+    }
+
+    bool ViewportRenderer::InitializeGizmo(Renderer& renderer, std::string& error)
+    {
+        constexpr const char* vertex = R"glsl(
+#version 330 core
+layout(location=0) in vec3 a_Position;
+uniform mat4 u_Model;
+uniform mat4 u_View;
+uniform mat4 u_Projection;
+void main() { gl_Position = u_Projection * u_View * u_Model * vec4(a_Position, 1.0); }
+)glsl";
+        constexpr const char* fragment = R"glsl(
+#version 330 core
+uniform vec4 u_Tint;
+out vec4 FragColor;
+void main() { FragColor = u_Tint; }
+)glsl";
+        if (!renderer.CreateShader(vertex, fragment, m_GizmoShader, &error))
+            return false;
+
+        auto translate = MakeAxisMesh(true);
+        auto ring = MakeRingMesh();
+        auto scale = MakeAxisMesh(false);
+        GizmoMeshData center;
+        GizmoBox(center, -0.09f, 0.09f, 0.09f);
+        const GizmoMeshData* meshes[]{&translate, &ring, &scale, &center};
+        for (std::size_t i = 0; i < m_GizmoMeshes.size(); ++i)
+        {
+            if (!renderer.CreateMesh(meshes[i]->Vertices, meshes[i]->Indices, m_GizmoMeshes[i], &error))
+            {
+                DestroyGizmoResources(renderer);
+                return false;
+            }
+        }
+        constexpr RenderColor colors[]{
+            {0.85f,0.16f,0.14f,1}, {0.18f,0.75f,0.22f,1}, {0.18f,0.42f,0.95f,1},
+            {1,0.48f,0.40f,1}, {0.48f,1,0.50f,1}, {0.48f,0.68f,1,1},
+            {1,0.80f,0.18f,1}, {0.75f,0.75f,0.75f,1}, {1,1,1,1}
+        };
+        for (std::size_t i = 0; i < m_GizmoMaterials.size(); ++i)
+        {
+            if (!renderer.CreateMaterial({m_GizmoShader, colors[i], {}}, m_GizmoMaterials[i], &error))
+            {
+                DestroyGizmoResources(renderer);
+                return false;
+            }
+        }
+        m_GizmoReady = true;
+        return true;
+    }
+
+    bool ViewportRenderer::DrawGizmo(
+        Renderer& renderer, const Scene& scene, Entity selection, const ViewportController& controller) noexcept
+    {
+        GizmoFrame frame;
+        if (!m_GizmoReady || !selection ||
+            !TransformGizmo::MakeFrame(scene, selection, controller.GetCamera(), controller.GetGizmoSpace(), frame))
+            return true;
+
+        constexpr GizmoHandle axes[]{GizmoHandle::X, GizmoHandle::Y, GizmoHandle::Z};
+        constexpr float halfPi = GizmoPi * 0.5f;
+        const Math::Matrix4 identity{1.0f};
+        const auto basis = glm::translate(identity, frame.Pivot) * glm::mat4_cast(frame.Orientation);
+        const auto size = glm::scale(identity, Math::Vector3{frame.Size});
+        const auto& camera = controller.GetCamera();
+        const auto tool = controller.GetGizmoTool();
+        const auto top = controller.GetActiveHandle() != GizmoHandle::None
+            ? controller.GetActiveHandle() : controller.GetHoveredHandle();
+        auto draw = [&](GizmoHandle handle, bool overlay) {
+            const int index = handle == GizmoHandle::X ? 0 : handle == GizmoHandle::Y ? 1 : 2;
+            auto orientation = identity;
+            if (handle == GizmoHandle::Y)
+                orientation = glm::rotate(identity, halfPi, Math::Vector3{0,0,1});
+            else if (handle == GizmoHandle::Z)
+                orientation = glm::rotate(identity, -halfPi, Math::Vector3{0,1,0});
+            const bool center = handle == GizmoHandle::Center;
+            const auto mesh = m_GizmoMeshes[center ? 3 : tool == GizmoTool::Translate ? 0 :
+                tool == GizmoTool::Rotate ? 1 : 2];
+            const int material = overlay
+                ? (controller.GetActiveHandle() != GizmoHandle::None ? 6 : center ? 8 : index + 3)
+                : (center ? 7 : index);
+            const DrawState state = overlay
+                ? DrawState{.DepthTest=false, .DepthWrite=false, .Blend=true}
+                : DrawState{};
+            return renderer.DrawMesh(mesh, m_GizmoMaterials[material], basis * orientation * size,
+                camera.GetViewMatrix(), camera.GetProjectionMatrix(), state);
+        };
+        for (const auto axis : axes)
+            if (axis != top && !draw(axis, false))
+                return false;
+        if (tool == GizmoTool::Scale && top != GizmoHandle::Center && !draw(GizmoHandle::Center, false))
+            return false;
+        return top == GizmoHandle::None || draw(top, true);
+    }
+
+    bool ViewportRenderer::Initialize(Renderer& renderer, std::string* error)
+    {
+        return Initialize(renderer, ViewportEnvironmentSettings{}, error);
+    }
+
+    bool ViewportRenderer::Initialize(
+        Renderer& renderer,
+        const ViewportEnvironmentSettings& settings,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (!renderer.IsReady())
+        {
+            SetError(error, "Viewport renderer requires an initialized Renderer.");
+            return false;
+        }
+        if (m_Initialized)
+        {
+            SetError(error, "Viewport renderer is already initialized.");
+            return false;
+        }
+
+        // Baseline clear + scene rendering remains usable even if environment resources
+        // cannot be created, so callers can keep the viewport safe while reporting failure.
+        m_Initialized = true;
+        m_EnvironmentReady = false;
+        m_Settings = settings;
+        if (!settings.IsValid())
+        {
+            SetError(error, "Viewport environment settings are invalid.");
+            return false;
+        }
+
+        std::string resourceError;
+        const auto fullscreenVertices = MakeFullscreenTriangle();
+        const std::array<std::uint32_t, 3> fullscreenIndices{0, 1, 2};
+        if (!renderer.CreateMesh(
+                fullscreenVertices, fullscreenIndices, m_FullscreenMesh, &resourceError))
+        {
+            SetError(error, "Could not create viewport fullscreen mesh: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+        const auto groundVertices = MakeGroundQuad(settings.GroundHalfExtent);
+        const std::array<std::uint32_t, 6> groundIndices{0, 1, 2, 0, 2, 3};
+        if (!renderer.CreateMesh(groundVertices, groundIndices, m_GroundMesh, &resourceError))
+        {
+            SetError(error, "Could not create viewport ground mesh: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+
+        const std::string skyFragment = BuildSkyFragmentShader(settings);
+        if (!CreateEnvironmentShader(
+                renderer, SkyVertexShaderSource, skyFragment, m_SkyShader, resourceError))
+        {
+            SetError(error, "Could not create viewport sky shader: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+        const std::string groundFragment = BuildGroundFragmentShader(settings);
+        if (!CreateEnvironmentShader(
+                renderer, GroundVertexShaderSource, groundFragment, m_GroundShader, resourceError))
+        {
+            SetError(error, "Could not create viewport ground shader: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+        const std::string gridFragment = BuildGridFragmentShader(settings);
+        if (!CreateEnvironmentShader(
+                renderer, GridVertexShaderSource, gridFragment, m_GridShader, resourceError))
+        {
+            SetError(error, "Could not create viewport grid shader: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+
+        constexpr MaterialDescription whiteMaterial{
+            .Shader = {},
+            .Tint = RenderColor{1.0f, 1.0f, 1.0f, 1.0f},
+            .Texture = {}
+        };
+        auto material = whiteMaterial;
+        material.Shader = m_SkyShader;
+        if (!renderer.CreateMaterial(material, m_SkyMaterial, &resourceError))
+        {
+            SetError(error, "Could not create viewport sky material: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+        material.Shader = m_GroundShader;
+        if (!renderer.CreateMaterial(material, m_GroundMaterial, &resourceError))
+        {
+            SetError(error, "Could not create viewport ground material: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+        material.Shader = m_GridShader;
+        if (!renderer.CreateMaterial(material, m_GridMaterial, &resourceError))
+        {
+            SetError(error, "Could not create viewport grid material: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+
+        if (!renderer.CreateShadowMap(settings.ShadowMapSize, settings.ShadowMapSize, m_ShadowMap, &resourceError))
+        {
+            SetError(error, "Could not create viewport shadow map: " + resourceError);
+            TryDestroyResources(renderer);
+            return false;
+        }
+        m_EnvironmentReady = true;
+        if (!InitializeGizmo(renderer, resourceError))
+        {
+            DestroyGizmoResources(renderer);
+            SetError(error, "Could not create viewport gizmo resources: " + resourceError);
+            return false;
+        }
+        return true;
+    }
+
+    void ViewportRenderer::Shutdown(Renderer& renderer) noexcept
+    {
+        TryDestroyResources(renderer);
+        m_ShaderCreationCallback = {};
+        m_Initialized = false;
+    }
+
+    bool ViewportRenderer::Render(
+        Renderer& renderer,
+        RenderTargetHandle target,
+        const Scene* scene,
+        const ViewportController& controller,
+        std::string* error,
+        Entity selection) noexcept
+    {
+        if (error)
+            error->clear();
+        if (!m_Initialized)
+        {
+            SetError(error, "Viewport renderer is not initialized.");
+            return false;
+        }
+        if (!renderer.IsReady() || !renderer.HasRenderTarget(target))
+        {
+            SetError(error, "Viewport render target is unavailable.");
+            return false;
+        }
+        const EditorCamera& camera = controller.GetCamera();
+        SceneDrawSettings lighting;
+        if (m_EnvironmentReady)
+        {
+            lighting.Enabled = true;
+            lighting.AmbientColor = m_Settings.AmbientColor;
+            lighting.DirectionalDirection = glm::normalize(m_Settings.SunDirection);
+            lighting.DirectionalColor = m_Settings.SunColor;
+            if (scene && m_ShadowMap)
+            {
+                const float extent = m_Settings.ShadowExtent;
+                const Math::Vector3 center = camera.GetPivot();
+                const Math::Vector3 up = std::abs(lighting.DirectionalDirection.y) > 0.99f
+                    ? Math::Vector3{0.0f, 0.0f, 1.0f} : Math::Vector3{0.0f, 1.0f, 0.0f};
+                const auto lightView = glm::lookAt(
+                    center - lighting.DirectionalDirection * (2.0f * extent), center, up);
+                const auto lightProjection = glm::ortho(
+                    -extent, extent, -extent, extent, 0.1f, 4.0f * extent);
+                lighting.ShadowMatrix = lightProjection * lightView;
+                if (!renderer.DrawDirectionalShadows(m_ShadowMap, *scene, lightView, lightProjection))
+                {
+                    SetError(error, "Could not render the viewport directional shadow map before the scene target.");
+                    return false;
+                }
+                lighting.ShadowMap = m_ShadowMap;
+            }
+        }
+        if (!renderer.BeginRenderTarget(target, ViewportClearColor))
+        {
+            SetError(error, "Could not begin the viewport render target.");
+            return false;
+        }
+
+        const Math::Matrix4& view = camera.GetViewMatrix();
+        const Math::Matrix4& projection = camera.GetProjectionMatrix();
+        const Math::Matrix4 identity{1.0f};
+        bool drawSucceeded = true;
+
+        auto failRender = [&](const std::string& message) {
+            if (drawSucceeded)
+            {
+                drawSucceeded = false;
+                SetError(error, message);
+            }
+        };
+
+        if (m_EnvironmentReady)
+        {
+            // Pass order: sky (depth off/write off) -> opaque scene -> ground -> grid.
+            if (!renderer.DrawMesh(
+                    m_FullscreenMesh, m_SkyMaterial, identity, view, projection,
+                    DrawState{false, false, false}))
+            {
+                failRender("Could not draw the viewport sky pass.");
+            }
+            if (drawSucceeded && scene)
+            {
+                (void)renderer.DrawScene(*scene, view, projection, lighting);
+            }
+            if (drawSucceeded && !renderer.DrawMesh(
+                    m_GroundMesh, m_GroundMaterial, identity, view, projection,
+                    DrawState{
+                        .DepthTest = true,
+                        .DepthWrite = true,
+                        .Blend = true,
+                        .CullBackFace = false,
+                        .PolygonOffset = true,
+                        .PolygonOffsetFactor = 1.0f,
+                        .PolygonOffsetUnits = 1.0f
+                    }, lighting))
+            {
+                failRender("Could not draw the viewport ground pass.");
+            }
+            if (drawSucceeded && !renderer.DrawMesh(
+                    m_FullscreenMesh, m_GridMaterial, identity, view, projection,
+                    DrawState{
+                        .DepthTest = true,
+                        .DepthWrite = false,
+                        .Blend = true,
+                        .CullBackFace = false,
+                        .PolygonOffset = false,
+                        .PolygonOffsetFactor = 0.0f,
+                        .PolygonOffsetUnits = 0.0f
+                    }))
+            {
+                failRender("Could not draw the viewport grid pass.");
+            }
+        }
+        else if (scene)
+        {
+            // Fallback when environment resources failed to initialize.
+            (void)renderer.DrawScene(*scene, view, projection);
+        }
+
+        if (drawSucceeded && scene && !DrawGizmo(renderer, *scene, selection, controller))
+            failRender("Could not draw the viewport gizmo.");
+
+        const bool ended = renderer.EndRenderTarget();
+        if (!ended && drawSucceeded)
+            SetError(error, "Could not end the viewport render target.");
+        return drawSucceeded && ended;
+    }
+}

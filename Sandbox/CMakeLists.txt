@@ -9,14 +9,14 @@ add_executable(Sandbox ${SANDBOX_SOURCES})
 
 target_include_directories(Sandbox PRIVATE
     ${CMAKE_SOURCE_DIR}/Engine
-    ${CMAKE_SOURCE_DIR}/Engine/Artnae
+    ${CMAKE_SOURCE_DIR}/Engine/Mofai
 )
 
 target_precompile_headers(Sandbox PRIVATE
-    ${CMAKE_SOURCE_DIR}/Engine/Artnae/PCH/pch.h
+    ${CMAKE_SOURCE_DIR}/Engine/Mofai/PCH/pch.h
 )
 
-target_link_libraries(Sandbox PRIVATE ArtnaeEditor)
+target_link_libraries(Sandbox PRIVATE MofaiEditor)
 
 add_custom_command(TARGET Sandbox POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -25,13 +25,13 @@ add_custom_command(TARGET Sandbox POST_BUILD
 )
 
 if (WIN32)
-    target_compile_definitions(Sandbox PRIVATE AN_PLATFORM_WINDOWS)
+    target_compile_definitions(Sandbox PRIVATE MF_PLATFORM_WINDOWS)
 endif()
 
 target_compile_definitions(Sandbox PRIVATE
-    $<$<CONFIG:Debug>:AN_DEBUG>
-    $<$<CONFIG:Release>:AN_RELEASE>
-    $<$<CONFIG:RelWithDebInfo>:AN_RELEASE>
+    $<$<CONFIG:Debug>:MF_DEBUG>
+    $<$<CONFIG:Release>:MF_RELEASE>
+    $<$<CONFIG:RelWithDebInfo>:MF_RELEASE>
 )
 
 if (MSVC)

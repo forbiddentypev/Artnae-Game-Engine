@@ -9,8 +9,8 @@
 
 namespace
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
 
     Math::Vector2 Project(const Ed::EditorCamera& camera, const Math::Vector3& point)
     {
@@ -32,8 +32,8 @@ namespace
 
 TEST_CASE("Transform gizmo projects handles consistently and prioritizes the scale center")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
     Scene scene;
     const Entity entity = scene.CreateEntity();
     Ed::EditorCamera camera;
@@ -64,8 +64,8 @@ TEST_CASE("Transform gizmo projects handles consistently and prioritizes the sca
 
 TEST_CASE("Transform gizmo translates rotates and scales from the original hierarchy snapshot")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
     Scene scene;
     const Entity parent = scene.CreateEntity();
     const Entity entity = scene.CreateEntity();
@@ -121,8 +121,8 @@ TEST_CASE("Transform gizmo translates rotates and scales from the original hiera
 
 TEST_CASE("Viewport gizmo capture commits outside and restores on cancellation")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
     Scene scene;
     const Entity entity = scene.CreateEntity();
     Entity selection = entity;
@@ -163,8 +163,8 @@ TEST_CASE("Viewport gizmo capture commits outside and restores on cancellation")
 
 TEST_CASE("Viewport gizmo cancels on focus loss and restricts tool shortcuts")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
     Scene scene;
     const Entity entity = scene.CreateEntity();
     Entity selection = entity;

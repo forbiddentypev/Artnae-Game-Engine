@@ -1,6 +1,6 @@
-# Artnae Game Engine
+# Mofai Game Engine
 
-Artnae is a modular game engine foundation written in C++20. The project aims to provide a flexible, efficient, and maintainable base for game development.
+Mofai is a modular game engine foundation written in C++20. The project aims to provide a flexible, efficient, and maintainable base for game development.
 
 ## Build
 
@@ -18,17 +18,17 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The default build includes SDL3, GLAD, the static `Artnae` library, `Sandbox`, and `OrbitDemo`. Engine sources are split into explicit per-subsystem CMake targets (for example `ArtnaeCore`, `ArtnaeRenderer`, `ArtnaeRuntime`, and `ArtnaeEditor`), each listing its own sources and linking only the dependencies it uses. Building an individual target such as `OrbitDemo`, `ArtnaeTests`, or `Sandbox` therefore compiles only the modules and third-party libraries in that target's dependency graph; `Artnae` remains a compatibility aggregate for the engine library. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
+The default build includes SDL3, GLAD, the static `Mofai` library, `Sandbox`, and `OrbitDemo`. Engine sources are split into explicit per-subsystem CMake targets (for example `MofaiCore`, `MofaiRenderer`, `MofaiRuntime`, and `MofaiEditor`), each listing its own sources and linking only the dependencies it uses. Building an individual target such as `OrbitDemo`, `MofaiTests`, or `Sandbox` therefore compiles only the modules and third-party libraries in that target's dependency graph; `Mofai` remains a compatibility aggregate for the engine library. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
 
 For headless graphics verification on Linux with a usable offscreen OpenGL driver run
 
 ```sh
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 ## Native runtime and Orbit Demo
 
-The runtime links through `ArtnaeRuntime` and does not require the Editor. Build
+The runtime links through `MofaiRuntime` and does not require the Editor. Build
 and launch the included game from the repository root:
 
 ```sh
@@ -38,8 +38,9 @@ cmake --build build --target OrbitDemo --parallel
 ```
 
 Use WASD to move the player. The player falls onto the ground and plays a sound
-on contact. The beacon uses a skeletal animation. Pass a different `.art` file
-as the first argument to open another project. For a finite smoke run, pass
+on contact. The beacon uses a skeletal animation. Pass a different `.mofai`
+project file (or a legacy `.art` file) as the first argument to open another
+project. For a finite smoke run, pass
 `--frames 120`. On Linux without a display or audio device, an available
 Mesa offscreen driver and OpenAL's null backend can be used:
 
@@ -52,20 +53,20 @@ SDL_VIDEODRIVER=offscreen ALSOFT_DRIVERS=null ./build/bin/RelWithDebInfo/OrbitDe
 See [Games/OrbitDemo](Games/OrbitDemo) for the game entry point, project files,
 assets and CMake integration. A game subclasses `RuntimeApplication` from
 `<Runtime/Runtime.h>` and implements the start, frame, fixed-update, collision
-and stop hooks as needed. Link against `ArtnaeRuntime`. Create an empty
+and stop hooks as needed. Link against `MofaiRuntime`. Create an empty
 project with `ProjectManager::CreateProject` or the Editor, add assets and a
 startup scene, and set the project path passed to the application.
 
 The demo also builds independently against this checkout:
 
 ```sh
-cmake -S Games/OrbitDemo -B build-orbit -DARTNAE_ROOT="$PWD"
+cmake -S Games/OrbitDemo -B build-orbit -DMF_ROOT="$PWD"
 cmake --build build-orbit --target OrbitDemo --parallel
 ./build-orbit/OrbitDemo
 ```
 
-For a separate game, adapt the demo CMake file and provide the Artnae checkout
-as `ARTNAE_ROOT`. The demo copies its project assets beside the executable on
+For a separate game, adapt the demo CMake file and provide the Mofai checkout
+as `MF_ROOT`. The demo copies its project assets beside the executable on
 build. OpenAL requires a working device unless the null backend is selected
 for testing. Runtime scene formats and ownership are described in the
 [architecture guide](Docs/Architecture/Architecture.md#native-runtime-v01).
@@ -154,13 +155,15 @@ for shader types and conventions.
 
 ## Projects
 
-Artnae projects store human-readable settings in a `.art` file at the project root and generated asset metadata in `.artnae/`.
+Mofai projects store human-readable settings in a `.mofai` file at the project root and generated asset metadata in `.mofai/`.
 
-- **Create:** In the Editor's **Project** menu or **Project Hub**, enter a **Project Name** and an existing **Location** folder. The location must be empty; Artnae creates `assets/`, `scenes/`, `scripts/`, and `.artnae/`, writes the `.art` file, and builds the initial asset database. Spaces in the project name become `-` in the `.art` filename.
-- **Open:** Choose an existing `.art` file. Its containing folder is the project root. The asset registry reconciles the database with files on disk. Corrupt databases are backed up and rebuilt with a warning; unsupported database versions fail without overwriting the file.
-- **Import:** Choose an existing folder. If it already contains one `.art` file, that project is opened. Otherwise Artnae adds only a `.art` file and `.artnae/` metadata folder, scans existing files without moving, overwriting, or deleting them, and preserves their bytes. An optional project name can be supplied; otherwise a valid name is derived from the folder name.
+- **Create:** In the Editor's **Project** menu or **Project Hub**, enter a **Project Name** and an existing **Location** folder. The location must be empty; Mofai creates `assets/`, `scenes/`, `scripts/`, and `.mofai/`, writes the `.mofai` file, and builds the initial asset database. Spaces in the project name become `-` in the `.mofai` filename.
+- **Open:** Choose an existing `.mofai` file (or a legacy `.art` project file). Its containing folder is the project root. The asset registry reconciles the database with files on disk. Corrupt databases are backed up and rebuilt with a warning; unsupported database versions fail without overwriting the file.
+- **Import:** Choose an existing folder. If it already contains one project file (`.mofai`, or a legacy `.art` file), that project is opened. Otherwise Mofai adds only a `.mofai` file and `.mofai/` metadata folder, scans existing files without moving, overwriting, or deleting them, and preserves their bytes. An optional project name can be supplied; otherwise a valid name is derived from the folder name.
 
-Project settings persist in the `.art` file (GUID, name, version, asset database path, optional startup scene). The asset database `.artnae/assets.artdb` stores GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Assets Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
+Project settings persist in the `.mofai` file (GUID, name, version, asset database path, optional startup scene) using the `mofai_project 1` format. New asset databases default to `.mofai/assets.artdb` with the `mofai_assets 1` header and store GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Assets Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
+
+**Legacy project compatibility:** Existing `.art` projects remain usable. Mofai recognizes `artnae_project 1` project files, `.artnae/` metadata directories, `artnae_assets 1` asset databases, `.artnae/navigation.artnav` navigation grids, and `ARTNAE_SCENE` scene files. Opening or importing an existing legacy project does not overwrite its project file, metadata, or assets; saving a legacy `.art` project keeps its legacy `.art`/`artnae_project 1` identity so older data is not silently replaced.
 
 The Asset Browser presents the registry as a folder-based icon grid with breadcrumbs, parent navigation, recursive case-insensitive search, type/path/size/GUID tooltips, descriptions of the empty and no-results states, and compact asset details. Its category icons are the checked-in SVGs embedded at build time and rasterized with NanoSVG, while texture assets display cached GPU thumbnails decoded through the existing renderer and fall back to the texture icon when no real preview is available. The Asset Tree remains a separate panel.
 
@@ -173,15 +176,15 @@ is used for imported meshes because source material assignments are not yet
 stored in `ModelData`. Failed model imports leave the scene unchanged and
 write a useful message to Console.
 
-**`.artmat` dependency caveat:** Renaming or moving an asset preserves its GUID and updates the asset database, and affected dependent assets are reported as warnings in the Editor/Console. Artnae does not rewrite source files on rename/move, so relative `vertex`, `fragment`, or `texture` paths inside `.artmat` files can become broken if a referenced dependency is moved or renamed. Edit the `.artmat` file manually to repair the path.
+**`.artmat` dependency caveat:** Renaming or moving an asset preserves its GUID and updates the asset database, and affected dependent assets are reported as warnings in the Editor/Console. Mofai does not rewrite source files on rename/move, so relative `vertex`, `fragment`, or `texture` paths inside `.artmat` files can become broken if a referenced dependency is moved or renamed. Edit the `.artmat` file manually to repair the path.
 
 Launch the Sandbox directly into an existing project:
 
 ```sh
-./build/bin/Sandbox path/to/Project.art
+./build/bin/Sandbox path/to/Project.mofai
 ```
 
-The `.art` path can also come from an operating-system file association that launches the executable with the project path as its first argument. Artnae only supports this command-line invocation; it does not register OS file associations or install an association handler. With no project argument, the Sandbox opens with only the Project Hub; a failed project open keeps the hub alive with the error and prefilled path, while a successful Create/Open/Import closes and destroys the hub and shows the workspace. Use **Project → Switch Project...** in the workspace to return to the Project Hub.
+A legacy `.art` project path is also accepted. The project path can also come from an operating-system file association that launches the executable with the project path as its first argument. Mofai only supports this command-line invocation; it does not register OS file associations or install an association handler. With no project argument, the Sandbox opens with only the Project Hub; a failed project open keeps the hub alive with the error and prefilled path, while a successful Create/Open/Import closes and destroys the hub and shows the workspace. Use **Project → Switch Project...** in the workspace to return to the Project Hub.
 
 ## Implemented foundation
 
@@ -193,17 +196,17 @@ The `.art` path can also come from an operating-system file association that lau
 - Frame timing through `FrameClock` and `TimeStep`.
 - Aligned allocation with allocation statistics and an STL-compatible allocator.
 - Generational entity handles and dense component storage with mutable and read-only multi-component iteration.
-- GLM-backed vector, matrix, and quaternion types through the Artnae Math umbrella.
+- GLM-backed vector, matrix, and quaternion types through the Mofai Math umbrella.
 - Scene entity creation, parent-child hierarchy, cycle-safe reparenting, composed world transforms, clear/reset behavior, and versioned file persistence for built-in transforms and hierarchy.
 - Asset identity and persistence: persistent UUID `AssetId`s, `AssetRecord` metadata (path, type, size, content hash, last-write marker, dependency GUIDs), extension classification, content hashing, and path validation.
-- Versioned asset database (`.artnae/assets.artdb`, format 1) with atomic save, `.bak` recovery copy, `.corrupt` backups, typed load statuses, and corrupt-database recovery warnings.
-- `AssetImporter` for `.artmat` dependency extraction and validation; `AssetRegistry` transactional disk scanning, GUID-preserving rename/move with dependent warnings, ignore rules (`.artnae`, VCS/build directories, hidden entries, `.art`), and legacy read-only `AssetCatalog` scanning.
-- Project system: `.art` project files, `ProjectSettings`, `ProjectFile`, `Project`, and headless `ProjectManager` create/open/import flows with rollback and active-project preservation.
+- Versioned asset database (`.mofai/assets.artdb`, format 1, `mofai_assets 1`; reads legacy `artnae_assets 1` databases) with atomic save, `.bak` recovery copy, `.corrupt` backups, typed load statuses, and corrupt-database recovery warnings.
+- `AssetImporter` for `.artmat` dependency extraction and validation; `AssetRegistry` transactional disk scanning, GUID-preserving rename/move with dependent warnings, ignore rules (`.mofai` and legacy `.artnae`, VCS/build directories, hidden entries, `.mofai` and legacy `.art` project files), and legacy read-only `AssetCatalog` scanning.
+- Project system: `.mofai` project files (`mofai_project 1`), `ProjectSettings`, `ProjectFile`, `Project`, and headless `ProjectManager` create/open/import flows with rollback and active-project preservation, plus read/write compatibility for existing `.art`/`.artnae/` projects.
 - Project Hub and Project menu for Create/Open/Import, native SDL3 dialogs with headless text-field fallback, Project Settings displaying real persisted settings and database state, and project/registry warnings surfaced in the Console. The hub is the first-launch interface and is destroyed after a successful project operation; failed or cancelled operations keep it alive.
-- ImGui docking UI infrastructure in the separate `ArtnaeUI` target, with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
-- A separate `ArtnaeEditor` target with a default Unreal-inspired docking layout: centre Viewport over bottom-centre Console/Asset Browser tabs, right-column Hierarchy over Inspector, and hidden-but-toggleable Asset Tree and Project Settings in those docks. It includes Viewport, on-demand Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, on-demand Code Editor, and lazy Project Hub panels. Its centralized Artnae theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox starts with an empty scene.
+- ImGui docking UI infrastructure in the separate `MofaiUI` target, with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
+- A separate `MofaiEditor` target with a default Unreal-inspired docking layout: centre Viewport over bottom-centre Console/Asset Browser tabs, right-column Hierarchy over Inspector, and hidden-but-toggleable Asset Tree and Project Settings in those docks. It includes Viewport, on-demand Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, on-demand Code Editor, and lazy Project Hub panels. Its centralized Mofai theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox starts with an empty scene.
 - Code Editor re-keys open documents after asset rename/move while preserving unsaved edits, and warns about externally rewritten or removed files with an explicit reload action.
-- Scripting build guard: `ScriptEngine::BuildCurrentProject` refuses a project without a root `CMakeLists.txt` instead of walking up to build the Artnae workspace.
+- Scripting build guard: `ScriptEngine::BuildCurrentProject` refuses a project without a root `CMakeLists.txt` instead of walking up to build the Mofai workspace.
 - Perspective and orthographic cameras with transform-based view matrices.
 - SDL-managed OpenGL 3.3 core context creation and GLAD function loading.
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.
@@ -215,12 +218,12 @@ The `.art` path can also come from an operating-system file association that lau
 - Runtime Audio Source and Animator controls, per-source mixer controls, deterministic CPU particle simulation and an editor preview; current audio mixing and particle rendering do not include DSP buses or a 3D GPU particle path.
 - A persistent A* navigation grid with runtime Navigation Agents, plus editable heightfield terrain with brush operations, project persistence, and OBJ export into the existing model-import workflow.
 
-The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files persist hierarchy, transforms, names and registered components with asset references. The runtime resolves these references into cached resources and renderer bindings. Project settings and asset metadata are persisted in `.art` and `.artnae/assets.artdb`; the Editor supports creating, opening, importing, and working with projects, including rename/move and open-code-document re-keying.
+The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files persist hierarchy, transforms, names and registered components with asset references. The runtime resolves these references into cached resources and renderer bindings. Project settings and asset metadata are persisted in `.mofai` and `.mofai/assets.artdb`, with compatibility for legacy `.art` and `.artnae/assets.artdb` projects; the Editor supports creating, opening, importing, and working with projects, including rename/move and open-code-document re-keying.
 
 Current limitations:
 - Renaming/moving a dependency asset can leave relative `.artmat` paths broken. Dependency tracking reports affected assets as warnings but does not rewrite source files.
 - External file rewrite detection is refresh/frame-based (no background file watcher).
-- Building a user project requires a root `CMakeLists.txt`; Artnae does not generate project build configuration.
+- Building a user project requires a root `CMakeLists.txt`; Mofai does not generate project build configuration.
 - Native dialogs require a real windowed video driver; headless modes use text fields.
 - No recent-project list, project templates, multi-project editing, or OS file-association installer is provided.
 - Render graphs, advanced animation graphs and keyframe authoring, networking, terrain GPU integration, 3D particle rendering, and full scripting bindings remain future work.

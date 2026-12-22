@@ -13,7 +13,7 @@
 
 namespace
 {
-    std::array<unsigned char, 4> ReadColor(const Artnae::RenderTargetView& view, int x, int y)
+    std::array<unsigned char, 4> ReadColor(const Mofai::RenderTargetView& view, int x, int y)
     {
         std::array<unsigned char, 4> pixel{};
         GLint previous = 0;
@@ -32,18 +32,18 @@ namespace
 
     void RequireDisplay()
     {
-        if (!std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") && !std::getenv("DISPLAY") &&
+        if (!std::getenv("MF_REQUIRE_GRAPHICS_TEST") && !std::getenv("DISPLAY") &&
             !std::getenv("WAYLAND_DISPLAY"))
             SKIP("No display available for lighting graphics tests.");
     }
 
-    constexpr Artnae::RenderColor White{1, 1, 1, 1};
+    constexpr Mofai::RenderColor White{1, 1, 1, 1};
     constexpr std::array<std::uint32_t, 6> Indices{0, 1, 2, 0, 2, 3};
 }
 
 TEST_CASE("Shadow targets and optional lighting preserve texture bindings")
 {
-    using namespace Artnae;
+    using namespace Mofai;
     RequireDisplay();
     Window window;
     Renderer renderer;
@@ -103,7 +103,7 @@ void main() { color = vec4(u_AmbientColor); }
     REQUIRE_FALSE(renderer.CreateShader(vertex, invalidFragment, shader, &error));
     REQUIRE(error.find("u_AmbientColor") != std::string::npos);
     REQUIRE(renderer.CreateShader(vertex, fragment, shader, &error));
-    const std::filesystem::path assets{ARTNAE_TEST_ASSET_DIR};
+    const std::filesystem::path assets{MF_TEST_ASSET_DIR};
     REQUIRE(renderer.CreateTextureFromFile(assets / "textures/checker.ppm", texture, &error));
     REQUIRE(renderer.CreateMaterial({shader, White, texture}, material, &error));
     Scene scene;
@@ -149,8 +149,8 @@ void main() { color = vec4(u_AmbientColor); }
 
 TEST_CASE("Viewport ground receives directional shadows from enabled casters")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
     RequireDisplay();
     Window window;
     Renderer renderer;

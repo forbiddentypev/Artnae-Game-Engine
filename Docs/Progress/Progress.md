@@ -1,6 +1,15 @@
-# Artnae Development Progress
+# Mofai Development Progress
 
-Updated: 2026-12-21
+Updated: 2026-12-22
+
+## Rename to Mofai — 2026-12-22
+
+- Renamed the engine identity from Artnae to Mofai across engine namespaces, public include paths, macros, CMake targets, editor branding, tooling, resources, and documentation:
+  - `Mofai` namespace, `#include <Mofai/Mofai.h>`, umbrella `Mofai.h`, and public `Mofai/` include root.
+  - `MF_` platform/build macros and `MF_*` reflection markers; `Mofai*` CMake targets including `MofaiCore`, `MofaiEditor`, `MofaiRuntime`, `MofaiUI`, `MofaiHeaderTool`, and the four test targets.
+  - `.mofai` project files with `mofai_project 1`, `.mofai/assets.artdb` with `mofai_assets 1`, `.mofai/navigation.artnav`, and `MF_SCENE` scene signatures.
+- Preserved compatibility for existing user projects: legacy `.art` files (`artnae_project 1`), `.artnae/assets.artdb` (`artnae_assets 1`), `.artnae/navigation.artnav`, and `ARTNAE_SCENE` scenes remain loadable. Saving a legacy `.art` project keeps its legacy extension/header, and opening/importing an existing legacy project does not overwrite its metadata or assets.
+- Updated tests with explicit legacy format coverage; all four CTest suites pass from clean and existing builds.
 
 ## Sandbox Empty Scene — 2026-12-20
 
@@ -63,7 +72,7 @@ The full build and all three CTest targets passed with offscreen OpenGL required
 
 The latest published checkpoint is `27fedf6` (`feat: add engine UI and editor foundation`), pushed to `origin/main`. It implements the UI foundation first with ImGui docking and SDL3/OpenGL3 backends, then adds the separate Editor target with six modular panels and a Sandbox integration.
 
-The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. The graphics smoke test initializes the UI layer and runs the Editor panel render path on the OpenGL context. CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was compiled but not visually inspected during this pass.
+The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure` passes both CTest targets. The graphics smoke test initializes the UI layer and runs the Editor panel render path on the OpenGL context. CI installs Xvfb and requires the graphics test to create a context, compile/load resources, draw, and release them. The Sandbox was compiled but not visually inspected during this pass.
 
 ## Implemented
 
@@ -80,8 +89,8 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - Detaching keeps local Transform values and makes the entity a root. Destroying an entity removes only it; direct children are promoted to roots with their local transforms unchanged, and grandchildren remain attached to those children.
 - Scene clear/reset invalidates handles for all Scene-created entities. Version 1 scene files save and load entity hierarchy and local Transform values; malformed records and parent cycles are rejected before the current scene is cleared.
 - AssetCatalog scans regular files below a root without following symlinks, returns sorted relative paths and basic extension-based types/sizes, rejects path traversal, and keeps the prior catalog intact if a scan fails.
-- `ArtnaeUI` owns ImGui context and SDL3/OpenGL3 backend lifecycle while borrowing Window and Graphics context ownership. It receives native SDL events through an opaque Window callback, exposes capture state, and renders without swapping the application's buffers.
-- `ArtnaeEditor` is a separate consumer of UI and public engine interfaces, with dedicated Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings panels. The Sandbox demonstrates the dockable panels over the existing scene renderer.
+- `MofaiUI` owns ImGui context and SDL3/OpenGL3 backend lifecycle while borrowing Window and Graphics context ownership. It receives native SDL events through an opaque Window callback, exposes capture state, and renders without swapping the application's buffers.
+- `MofaiEditor` is a separate consumer of UI and public engine interfaces, with dedicated Viewport, Scene Hierarchy, Inspector, Assets Browser, Console, and Project Settings panels. The Sandbox demonstrates the dockable panels over the existing scene renderer.
 - Renderer shader compilation, indexed mesh upload with vertex color and UV coordinates, depth testing, texture sampling, camera/model matrix uniforms, and buffer swapping.
 - Sandbox starts with an empty scene and exits through its named `Exit` action or the window close event.
 - GraphicsDevice owns persistent indexed mesh buffers, shader programs, and OpenGL textures. Renderer loads GLSL and image files, parses a small `.artmat` material format, retains material dependencies, rejects destroying referenced shader/texture handles, and releases file-material dependencies when the material is destroyed. Device shutdown releases remaining GPU objects before the context is destroyed.
@@ -90,7 +99,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - Application shutdown hook releases renderer resources before destroying the window.
 - README and architecture documentation updated to distinguish implemented foundations from planned systems.
 - Runtime reflection with `NObject`, `NType`, `NClass`, `NProperty`, `NFunction`, `NRegistry`, reflection macros, inheritance lookup, and safe property/function access.
-- `ArtnaeHeaderTool` as an independent executable that invokes Clang for syntax/AST validation and emits generated reflection output separately from handwritten sources.
+- `MofaiHeaderTool` as an independent executable that invokes Clang for syntax/AST validation and emits generated reflection output separately from handwritten sources.
 - `BuildSystem` and `ScriptEngine` for CMake builds, captured compiler output, accurate success/failure reporting, and GCC/MSVC diagnostic parsing.
 - A dockable code-editor panel with file tabs, duplicate-path activation, disk loading/saving, unsaved indicators, discard handling, and Asset Browser opening.
 - Reflection tests for registry lookup, inheritance, ordinary C++ members, property access, and function invocation.
@@ -115,7 +124,7 @@ The CMake build succeeds with GCC. `SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRA
 - `edd5190` — read-only AssetCatalog indexing and scan/path safety tests.
 - `27fedf6` — ImGui docking UI target, native event/frame integration, separate Editor target, six panels, Sandbox wiring, and OpenGL UI smoke coverage.
 - `NObject`, `NType`, `NClass`, `NProperty`, `NFunction`, `NRegistry` reflection macros, inheritance lookup, and safe property/function access.
-- `ArtnaeHeaderTool` executable for syntax/AST validation and reflection output.
+- `MofaiHeaderTool` executable for syntax/AST validation and reflection output.
 - `BuildSystem` and `ScriptEngine` for CMake builds, compiler output capture, and diagnostic parsing.
 - Dockable code-editor panel with file tabs, disk loading/saving, and Asset Browser opening.
 - Reflection tests for registry lookup, inheritance, C++ members, property access, and function invocation.
@@ -147,29 +156,29 @@ On the current Linux build, SDL3 was configured with X11 screensaver and X11 tes
 ### Summary
 
 - Added runtime reflection with `NObject`, `NType`, `NClass`, `NProperty`, `NFunction`, `NRegistry`, reflection macros, inheritance lookup, and safe property/function access.
-- Added `ArtnaeHeaderTool` as an independent executable that invokes Clang for syntax/AST validation and emits generated reflection output separately from handwritten sources.
+- Added `MofaiHeaderTool` as an independent executable that invokes Clang for syntax/AST validation and emits generated reflection output separately from handwritten sources.
 - Added `BuildSystem` and `ScriptEngine` for CMake builds, captured compiler output, accurate success/failure reporting, and GCC/MSVC diagnostic parsing.
 - Added a dockable code-editor panel with file tabs, duplicate-path activation, disk loading/saving, unsaved indicators, discard handling, and Asset Browser opening.
 - Added reflection tests for registry lookup, inheritance, ordinary C++ members, property access, and function invocation.
 
 ### Files and directories created or modified
 
-- Created `Engine/Artnae/Reflection/*`.
-- Created `Engine/Artnae/Editor/CodeEditorPanel.{h,cpp}`.
-- Created `Engine/Artnae/Scripting/BuildSystem.{h,cpp}` and `ScriptEngine.{h,cpp}`.
-- Created `Tools/ArtnaeHeaderTool/*`.
+- Created `Engine/Mofai/Reflection/*`.
+- Created `Engine/Mofai/Editor/CodeEditorPanel.{h,cpp}`.
+- Created `Engine/Mofai/Scripting/BuildSystem.{h,cpp}` and `ScriptEngine.{h,cpp}`.
+- Created `Tools/MofaiHeaderTool/*`.
 - Modified public Engine/Scripting umbrellas, Editor assembly/context, Asset Browser, CMake configuration, and test registration.
 - Added `Tests/ReflectionTests.cpp`.
 
 ### Verification
 
 - Full configure and parallel build succeeds.
-- CTest passes both `ArtnaeTests` and `ArtnaeGraphicsTests` (2/2).
+- CTest passes both `MofaiTests` and `MofaiGraphicsTests` (2/2).
 - The Header Tool was smoke-executed successfully against a C++ header.
 
 ### Known limitations
 
-- AHT validates with Clang but does not yet emit complete per-class/property/function registration metadata.
+- `MofaiHeaderTool` validates with Clang but does not yet emit complete per-class/property/function registration metadata.
 - Runtime reflection descriptors are explicit; generated descriptors are future work.
 - The editor is an ImGui multiline text buffer without semantic C++ highlighting, line numbers, or autocomplete.
 - Unsaved close currently uses an in-panel discard confirmation rather than a native modal.
@@ -191,14 +200,14 @@ On the current Linux build, SDL3 was configured with X11 screensaver and X11 tes
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - CMake configure succeeded. SDL3 reported optional unavailable dependencies (ALSA, JACK, PipeWire, PulseAudio, sndio, fribidi, libthai, gbm, libdecor, dbus, ibus, libusb) and configured with the available dummy/offscreen/X11/Wayland paths.
 - `cmake --build build --parallel` completed with no work required (`ninja: no work to do`), confirming the baseline was already built.
 - CTest passed 2/2:
-  - `ArtnaeTests` — Passed (30.94 s)
-  - `ArtnaeGraphicsTests` — Passed (10.28 s)
+  - `MofaiTests` — Passed (30.94 s)
+  - `MofaiGraphicsTests` — Passed (10.28 s)
 
 ### Files and directories created or modified
 
@@ -219,7 +228,7 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Added FNV-1a 64-bit content hashing (`ContentHasher`, `HashBytes`, `HashFile`, hash format/parse helpers) for move detection. Documented as non-cryptographic.
 - Added `AssetRecord` metadata model: ID, relative path, type, size, content hash, last-write marker, dependency GUIDs.
 - Added relative-path validation/normalization rejecting empty paths, absolute/rooted paths, `..` traversal, and line-breaking characters.
-- Added `AssetDatabase` persistent `.artdb` format (`artnae_assets 1`):
+- Added `AssetDatabase` persistent `.artdb` format (`mofai_assets 1`):
   - `asset <guid> <type> <size> <hash> <last-write-marker> <path>`
   - `dep <guid> <dependency-guid>`
   - Deterministic save ordering by relative path, strict load validation, duplicate ID/path/edge rejection, dependency validation, add/set dependency APIs.
@@ -229,11 +238,11 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ### Files and directories created or modified
 
-- Created `Engine/Artnae/Assets/Asset.h`, `Asset.cpp`.
-- Created `Engine/Artnae/Assets/AssetHash.h`, `AssetHash.cpp`.
-- Created `Engine/Artnae/Assets/AssetDatabase.h`, `AssetDatabase.cpp`.
-- Modified `Engine/Artnae/Assets/AssetCatalog.h` (removed local `AssetType`, includes `Asset.h`).
-- Modified `Engine/Artnae/Assets/Assets.h` umbrella to expose the new headers.
+- Created `Engine/Mofai/Assets/Asset.h`, `Asset.cpp`.
+- Created `Engine/Mofai/Assets/AssetHash.h`, `AssetHash.cpp`.
+- Created `Engine/Mofai/Assets/AssetDatabase.h`, `AssetDatabase.cpp`.
+- Modified `Engine/Mofai/Assets/AssetCatalog.h` (removed local `AssetType`, includes `Asset.h`).
+- Modified `Engine/Mofai/Assets/Assets.h` umbrella to expose the new headers.
 - Modified `Engine/CMakeLists.txt` to compile the new Asset sources.
 - Created `Tests/AssetDatabaseTests.cpp`; registered it in `Tests/CMakeLists.txt`.
 - Modified `Tests/ReflectionTests.cpp` to keep global reflection registry entries test-order independent.
@@ -243,12 +252,12 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Configure and parallel build succeeded.
 - New tests cover GUID generation/parse/uniqueness, FNV-1a vectors/file hashing, `.artdb` save/load round-trips with paths containing spaces and dependencies, `.bak` recovery copies, empty databases, invalid record/dependency mutations, missing/unsupported/malformed database handling, corrupt backup creation and unique backup naming, and preservation of previous state on failed loads.
-- CTest passed 2/2 (`ArtnaeTests`, `ArtnaeGraphicsTests`).
+- CTest passed 2/2 (`MofaiTests`, `MofaiGraphicsTests`).
 
 ### Known limitations
 
@@ -262,7 +271,7 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ### Summary
 
 - Kept `AssetCatalog` as the raw file scanner and added configurable ignore rules:
-  - Default ignored directory names (case-insensitive): `.artnae`, `.git`, `.svn`, `.hg`, `build`, `bin`, `obj`.
+  - Default ignored directory names (case-insensitive): `.mofai`, `.git`, `.svn`, `.hg`, `build`, `bin`, `obj`.
   - Hidden entries (names starting with `.`) ignored by default; both defaults can be overridden with `AssetIgnoreRules`.
   - Symlinks skipped; results normalized and deterministically sorted.
   - Shared `ClassifyAssetType` extension classification with common scene/shader/material/texture/model/audio/font/script extensions.
@@ -287,11 +296,11 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ### Files and directories created or modified
 
-- Created `Engine/Artnae/Assets/AssetImporter.h`, `AssetImporter.cpp`.
-- Created `Engine/Artnae/Assets/AssetRegistry.h`, `AssetRegistry.cpp`.
-- Modified `Engine/Artnae/Assets/Asset.h`, `Asset.cpp` (shared type classification).
-- Modified `Engine/Artnae/Assets/AssetCatalog.h`, `AssetCatalog.cpp` (ignore rules, APIs).
-- Modified `Engine/Artnae/Assets/Assets.h` umbrella to expose importer and registry.
+- Created `Engine/Mofai/Assets/AssetImporter.h`, `AssetImporter.cpp`.
+- Created `Engine/Mofai/Assets/AssetRegistry.h`, `AssetRegistry.cpp`.
+- Modified `Engine/Mofai/Assets/Asset.h`, `Asset.cpp` (shared type classification).
+- Modified `Engine/Mofai/Assets/AssetCatalog.h`, `AssetCatalog.cpp` (ignore rules, APIs).
+- Modified `Engine/Mofai/Assets/Assets.h` umbrella to expose importer and registry.
 - Modified `Engine/CMakeLists.txt` to compile the new Asset sources.
 - Created `Tests/AssetRegistryTests.cpp`; registered it in `Tests/CMakeLists.txt`.
 
@@ -300,12 +309,12 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Configure and parallel build succeeded.
 - New tests cover empty-root scans, deterministic ordering, ignore rules, stable GUIDs, hash reuse across rescans, deletion, unique external move recovery, ambiguous move rejection, material dependency extraction/errors, GUID dependency edges, reverse lookups, missing-dependency warnings, safe rename/move validation, rollback on save failure, and transactional failed rescans.
-- CTest passed 2/2 (`ArtnaeTests`, `ArtnaeGraphicsTests`).
+- CTest passed 2/2 (`MofaiTests`, `MofaiGraphicsTests`).
 
 ### Known limitations
 
@@ -314,27 +323,27 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - `.artmat` parsing rejects unknown keys, matching the current Renderer material format; additions such as normal maps will need importer updates.
 - Path comparison remains lexical/case-sensitive in v1.
 
-## Stage 3 Checkpoint — `.art` Project File and Settings (2026-12-18)
+## Stage 3 Checkpoint — `.mofai` Project File and Settings (2026-12-18)
 
 ### Summary
 
-- Added the engine-level `Project` system under `Engine/Artnae/Project/`, independent of Editor, UI, ImGui, and OpenGL, with the dependency direction `Project -> Assets`.
+- Added the engine-level `Project` system under `Engine/Mofai/Project/`, independent of Editor, UI, ImGui, and OpenGL, with the dependency direction `Project -> Assets`.
 - Added `ProjectSettings`: project UUID (`AssetId`), display name, version, startup scene, and asset database relative path.
-- Added `ProjectFile` with versioned line-oriented `.art` I/O (`artnae_project 1`):
+- Added `ProjectFile` with versioned line-oriented `.mofai` I/O (`mofai_project 1`):
   - Persists `id`, `name`, `version`, `root = .`, `asset_database`, and `startup_scene`.
   - Resolves the project root from the containing folder at load time, so moved project folders remain valid.
   - Validates project names (non-empty ASCII letters/digits/spaces/`_`/`-`), versions, UUID validity, and relative in-root paths for `asset_database` and `startup_scene`.
   - Rejects unknown keys, malformed or blank lines, missing keys, duplicate keys, invalid `root`, unsupported versions, wrong file extensions, and invalid path escapes with clear errors.
-  - Saves atomically via `<file>.tmp` with a `<file>.bak` copy of the previous `.art` file.
+  - Saves atomically via `<file>.tmp` with a `<file>.bak` copy of the previous `.mofai` file.
   - Failed loads leave the caller's previous `ProjectFileData` unchanged.
-- Added `ProjectFile::DeriveProjectFileName` (spaces replaced with `-`, `.art` suffix) and `ValidateNewProjectLocation` (existing empty directory only).
+- Added `ProjectFile::DeriveProjectFileName` (spaces replaced with `-`, `.mofai` suffix) and `ValidateNewProjectLocation` (existing empty directory only).
 - Added `Project.h` umbrella exposing `ProjectSettings.h` and `ProjectFile.h`.
 
 ### Files and directories created or modified
 
-- Created `Engine/Artnae/Project/ProjectSettings.h`.
-- Created `Engine/Artnae/Project/ProjectFile.h`, `ProjectFile.cpp`.
-- Created `Engine/Artnae/Project/Project.h` umbrella.
+- Created `Engine/Mofai/Project/ProjectSettings.h`.
+- Created `Engine/Mofai/Project/ProjectFile.h`, `ProjectFile.cpp`.
+- Created `Engine/Mofai/Project/Project.h` umbrella.
 - Created `Tests/ProjectFileTests.cpp`; registered it in `Tests/CMakeLists.txt`.
 - Modified `Engine/CMakeLists.txt` to compile `ProjectFile.cpp`.
 
@@ -343,17 +352,17 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Configure and parallel build succeeded.
 - Added 5 test cases (148 assertions) covering round-trip read/write, `.bak` backups, moved project folders, name/version/filename validation, location validation, malformed/unknown/duplicate/missing keys, unsupported versions, invalid IDs, absolute/traversal paths, and save-time validation without replacing existing files.
-- CTest passed 2/2 (`ArtnaeTests`, `ArtnaeGraphicsTests`).
+- CTest passed 2/2 (`MofaiTests`, `MofaiGraphicsTests`).
 
 ### Known limitations
 
 - `Project` and `ProjectManager` lifecycle (create/open/import, active project, registry integration) arrive in Stage 4.
-- `Engine.h` does not yet export the `Project` umbrella; that wiring is part of Stage 4.
+- `Mofai.h` does not yet export the `Project` umbrella; that wiring is part of Stage 4.
 - Project IDs are validated UUIDs generated by callers at creation time; no creation helper exists until Stage 4.
 
 ## Stage 4 Checkpoint — `Project` and `ProjectManager` Lifecycle (2026-12-19)
@@ -361,47 +370,47 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ### Summary
 
 - Expanded `Project` (`Project.h/.cpp`) into the active project model:
-  - Holds `ProjectSettings`, canonical `.art` path, resolved root, owned `AssetRegistry`, and project-level warnings.
+  - Holds `ProjectSettings`, canonical `.mofai` path, resolved root, owned `AssetRegistry`, and project-level warnings.
   - Exposes database path, mutable/const registry access, `IsValid`, and combined project/registry warnings.
 - Added `ProjectManager` (`ProjectManager.h/.cpp`) for headless project lifecycle:
-  - **CreateProject**: validates name and empty existing directory, creates `assets/`, `scenes/`, `scripts/`, `.artnae/`, writes the derived `.art`, initializes the registry, scans, saves the database, and makes the project active. Rolls back newly created files/directories on failure and preserves any prior active project.
-  - **OpenProject**: validates the `.art`, resolves the root from its folder, loads the database, rescans, saves only when dirty, and makes the project active. Failed opens preserve the previous active project.
+  - **CreateProject**: validates name and empty existing directory, creates `assets/`, `scenes/`, `scripts/`, `.mofai/`, writes the derived `.mofai`, initializes the registry, scans, saves the database, and makes the project active. Rolls back newly created files/directories on failure and preserves any prior active project.
+  - **OpenProject**: validates the `.mofai`, resolves the root from its folder, loads the database, rescans, saves only when dirty, and makes the project active. Failed opens preserve the previous active project.
   - **Corrupt database recovery**: detects corrupt databases through the new typed load status, backs them up via `.corrupt`, rebuilds from a scan, saves a fresh database, and exposes a warning that asset GUIDs may change. Unsupported database versions still fail without overwriting the file.
-  - **ImportFolder**: opens an existing `.art` when one is present (and rejects ambiguous multiple `.art` files); otherwise derives a validated name from the folder when needed, creates only the `.art` and `.artnae/`, scans existing files read-only into the database, preserves all user files byte-for-byte, and makes the project active.
+  - **ImportFolder**: opens an existing `.mofai` when one is present (and rejects ambiguous multiple `.mofai` files); otherwise derives a validated name from the folder when needed, creates only the `.mofai` and `.mofai/`, scans existing files read-only into the database, preserves all user files byte-for-byte, and makes the project active.
 - Added typed load-status reporting to `AssetDatabase` (`AssetDatabaseLoadStatus`) and `AssetRegistry` (`AssetRegistryLoadStatus`) while keeping existing call sites compatible.
-- Extended `AssetIgnoreRules` with `IgnoredFileExtensions` defaulting to `.art` so project metadata files are not indexed as assets.
-- Updated `Engine.h` to export the `Project` umbrella.
+- Extended `AssetIgnoreRules` with `IgnoredFileExtensions` defaulting to `.mofai` so project metadata files are not indexed as assets.
+- Updated `Mofai.h` to export the `Project` umbrella.
 
 ### Files and directories created or modified
 
-- Created `Engine/Artnae/Project/Project.cpp`.
-- Created `Engine/Artnae/Project/ProjectManager.h`, `ProjectManager.cpp`.
-- Expanded `Engine/Artnae/Project/Project.h` with the active project model and umbrella exports.
-- Modified `Engine/Artnae/Assets/AssetDatabase.h`, `AssetDatabase.cpp` (load status).
-- Modified `Engine/Artnae/Assets/AssetRegistry.h`, `AssetRegistry.cpp` (load status).
-- Modified `Engine/Artnae/Assets/AssetCatalog.h`, `AssetCatalog.cpp` (ignored file extensions).
-- Modified `Engine/Artnae/Engine.h` (Project export).
+- Created `Engine/Mofai/Project/Project.cpp`.
+- Created `Engine/Mofai/Project/ProjectManager.h`, `ProjectManager.cpp`.
+- Expanded `Engine/Mofai/Project/Project.h` with the active project model and umbrella exports.
+- Modified `Engine/Mofai/Assets/AssetDatabase.h`, `AssetDatabase.cpp` (load status).
+- Modified `Engine/Mofai/Assets/AssetRegistry.h`, `AssetRegistry.cpp` (load status).
+- Modified `Engine/Mofai/Assets/AssetCatalog.h`, `AssetCatalog.cpp` (ignored file extensions).
+- Modified `Engine/Mofai/Mofai.h` (Project export).
 - Modified `Engine/CMakeLists.txt` to compile `Project.cpp` and `ProjectManager.cpp`.
 - Created `Tests/ProjectManagerTests.cpp`; registered it in `Tests/CMakeLists.txt`.
-- Updated `Tests/AssetRegistryTests.cpp` to cover `.art` extension ignoring.
+- Updated `Tests/AssetRegistryTests.cpp` to cover `.mofai` extension ignoring.
 
 ### Verification
 
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Configure and parallel build succeeded.
-- Added 7 `ProjectManager` test cases (153 assertions) covering create structure/`.art` content/database/active state, open with assets and moved folders, import preserving existing files and byte contents with only `.art`/`.artnae` added, existing `.art` opening during import, derived import names, corrupt database recovery with GUID warning, unsupported database rejection, and invalid/non-empty path rejection while preserving the active project.
-- Full CTest passed 2/2 (`ArtnaeTests`, `ArtnaeGraphicsTests`).
+- Added 7 `ProjectManager` test cases (153 assertions) covering create structure/`.mofai` content/database/active state, open with assets and moved folders, import preserving existing files and byte contents with only `.mofai`/`.mofai` added, existing `.mofai` opening during import, derived import names, corrupt database recovery with GUID warning, unsupported database rejection, and invalid/non-empty path rejection while preserving the active project.
+- Full CTest passed 2/2 (`MofaiTests`, `MofaiGraphicsTests`).
 
 ### Known limitations
 
 - Corrupt database rebuild assigns fresh GUIDs for all recovered assets; external references to old GUIDs are not preserved.
-- Multiple `.art` files in one folder are rejected as ambiguous rather than selecting one.
-- Import uses the default `.artnae/assets.artdb` location and `0.1.0` version; templates and custom settings UI arrive in later stages.
+- Multiple `.mofai` files in one folder are rejected as ambiguous rather than selecting one.
+- Import uses the default `.mofai/assets.artdb` location and `0.1.0` version; templates and custom settings UI arrive in later stages.
 - Editor/UI integration and Project Hub remain Stage 5 and Stage 6 work.
 
 ## Stage 5 Checkpoint — Editor Integration (2026-12-19)
@@ -411,10 +420,10 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Replaced the Editor's raw `AssetCatalog`/`ProjectRoot` panel contract with `Project*` and `AssetRegistry*` in `PanelContext`.
 - `Editor` now owns a `ProjectManager` and a transient `AssetRegistry` compatibility mode:
   - Added `CreateProject`, `OpenProject`, `ImportFolder`, `CloseProject`, and active project/registry/root accessors.
-  - Preserved `SetProjectRoot` as an in-memory, no-`.art`, no-`.artnae` transient root mode for tests and tools.
+  - Preserved `SetProjectRoot` as an in-memory, no-`.mofai`, no-`.mofai` transient root mode for tests and tools.
   - Console logging now records project creation/open/import events and project/registry warnings, including missing dependencies.
 - Updated panels:
-  - **ProjectSettingsPanel**: shows real project name, version, ID, `.art` path, root, startup scene, database path/state/file presence, indexed asset count, rescan with save-when-dirty, and project/registry warnings. Removed the "not persisted" placeholder.
+  - **ProjectSettingsPanel**: shows real project name, version, ID, `.mofai` path, root, startup scene, database path/state/file presence, indexed asset count, rescan with save-when-dirty, and project/registry warnings. Removed the "not persisted" placeholder.
   - **AssetsBrowserPanel**: lists registry records with paths, GUIDs, type/size tooltips, double-click source opening, and safe rename/move actions for saved projects; re-keys open code documents and logs warnings after moves.
   - **AssetTreePanel**: shows registry-backed assets grouped by directory with GUIDs and filter support.
   - **ConsolePanel**: continues to surface warnings through the existing console message flow.
@@ -422,19 +431,19 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
   - `HandlePathMoved` re-keys open documents after asset rename/move while preserving unsaved edits.
   - `RefreshExternalChanges` detects externally rewritten, removed, or replaced open files and shows an external-change warning with a "Reload from disk" action.
   - `ReloadDocument` refreshes text and clears the warning.
-- Added the Scripting build guard: `ScriptEngine::BuildCurrentProject` now fails clearly when the active project root has no `CMakeLists.txt` instead of walking up and building the Artnae workspace.
+- Added the Scripting build guard: `ScriptEngine::BuildCurrentProject` now fails clearly when the active project root has no `CMakeLists.txt` instead of walking up and building the Mofai workspace.
 - Added `ProjectManager.h` to the `Project.h` umbrella so Editor consumes the Project system through its umbrella header.
 
 ### Files and directories created or modified
 
-- Modified `Engine/Artnae/Editor/EditorPanel.h`, `Editor.h`, `Editor.cpp`.
-- Modified `Engine/Artnae/Editor/ProjectSettingsPanel.cpp`.
-- Modified `Engine/Artnae/Editor/AssetsBrowserPanel.h`, `AssetsBrowserPanel.cpp`.
-- Modified `Engine/Artnae/Editor/AssetTreePanel.cpp`.
-- Modified `Engine/Artnae/Editor/CodeEditorPanel.h`, `CodeEditorPanel.cpp`.
-- Modified `Engine/Artnae/Project/Project.h` (umbrella now exports `ProjectManager`).
-- Modified `Engine/Artnae/Scripting/ScriptEngine.cpp` (build guard).
-- Created `Tests/EditorTests.cpp`; registered `ArtnaeEditorTests` in `Tests/CMakeLists.txt`.
+- Modified `Engine/Mofai/Editor/EditorPanel.h`, `Editor.h`, `Editor.cpp`.
+- Modified `Engine/Mofai/Editor/ProjectSettingsPanel.cpp`.
+- Modified `Engine/Mofai/Editor/AssetsBrowserPanel.h`, `AssetsBrowserPanel.cpp`.
+- Modified `Engine/Mofai/Editor/AssetTreePanel.cpp`.
+- Modified `Engine/Mofai/Editor/CodeEditorPanel.h`, `CodeEditorPanel.cpp`.
+- Modified `Engine/Mofai/Project/Project.h` (umbrella now exports `ProjectManager`).
+- Modified `Engine/Mofai/Scripting/ScriptEngine.cpp` (build guard).
+- Created `Tests/EditorTests.cpp`; registered `MofaiEditorTests` in `Tests/CMakeLists.txt`.
 - Updated `Tests/GraphicsTests.cpp` to use the Editor project creation flow while keeping render and code-editor smoke coverage.
 
 ### Verification
@@ -442,30 +451,30 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Configure and parallel build succeeded.
 - Added 4 Editor-level test cases (72 assertions) covering transient root mode, create/open/import and dependency warning logging, code-editor document re-keying/external rewrite warnings/reload, and the Scripting build guard.
-- Full CTest passed 3/3 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`).
+- Full CTest passed 3/3 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`).
 
 ### Known limitations
 
 - External file changes are detected on refresh/frame checks rather than through a background file watcher.
-- Panel rename/move actions are disabled in transient project-root mode to avoid writing `.artnae` metadata without a project.
-- Project Hub UI, native file/folder dialogs, Project menu, and Sandbox `.art` CLI startup remain Stage 6 work.
+- Panel rename/move actions are disabled in transient project-root mode to avoid writing `.mofai` metadata without a project.
+- Project Hub UI, native file/folder dialogs, Project menu, and Sandbox `.mofai` CLI startup remain Stage 6 work.
 - Editor panels still use ImGui rendering; headless tests cover Editor/Project/CodeEditor logic without constructing an ImGui frame.
 
 ## Stage 6 Checkpoint — Project Hub, Project Menu, Sandbox/CLI (2026-12-19)
 
 ### Summary
 
-- Added `ProjectHub` (`ProjectHub.h/.cpp`) to `ArtnaeEditor`:
+- Added `ProjectHub` (`ProjectHub.h/.cpp`) to `MofaiEditor`:
   - Tabbed Create / Open / Import window with inline validation and error messages.
-  - Create tab fields for Project Name and Location, derived `.art` filename preview, and native folder Browse.
-  - Open tab with `.art` file Browse and text field.
+  - Create tab fields for Project Name and Location, derived `.mofai` filename preview, and native folder Browse.
+  - Open tab with `.mofai` file Browse and text field.
   - Import tab with folder Browse, optional project name, and text fields.
-  - Native SDL3 open-file/folder dialogs via `SDL_ShowOpenFileDialog`/`SDL_ShowOpenFolderDialog` with `.art` filter, disabled when no native window handle is available (including offscreen/dummy video drivers), falling back to manual path entry.
+  - Native SDL3 open-file/folder dialogs via `SDL_ShowOpenFileDialog`/`SDL_ShowOpenFolderDialog` with `.mofai` filter, disabled when no native window handle is available (including offscreen/dummy video drivers), falling back to manual path entry.
   - Dialog callbacks write results under a mutex and never touch ImGui; completed results are polled and applied on the main thread.
   - Headless-testable `SubmitCreate`/`SubmitOpen`/`SubmitImport` entry points.
 - Updated `Editor`:
@@ -473,39 +482,39 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
   - Added Project menu with New Project, Open Project, Import Folder, Project Hub toggle, and Close Project.
   - Renders the hub through the Editor frame flow, including when a project fails to open at startup.
 - Updated `Sandbox`:
-  - `Main.cpp` accepts an optional first argument `.art` path and passes it to `SandboxApplication`.
-  - Removed hardcoded `Sandbox/assets` as the Editor project root; demo cube resources still load separately from `ARTNAE_SANDBOX_ASSET_DIR`.
-  - With a valid `.art` argument the project opens and the hub is hidden; with no argument the Project Hub is shown over the working cube scene; failed opens log an error and show the hub prefilled with the failed path.
-- Documented project usage and command-line `.art` launching/OS association caveat in `README.md` (CLI invocation only, no installer or registry changes).
-- Added `ProjectHub.cpp` to `Engine/CMakeLists.txt` (`ArtnaeEditor`).
+  - `Main.cpp` accepts an optional first argument `.mofai` path and passes it to `SandboxApplication`.
+  - Removed hardcoded `Sandbox/assets` as the Editor project root; demo cube resources still load separately from `MF_SANDBOX_ASSET_DIR`.
+  - With a valid `.mofai` argument the project opens and the hub is hidden; with no argument the Project Hub is shown over the working cube scene; failed opens log an error and show the hub prefilled with the failed path.
+- Documented project usage and command-line `.mofai` launching/OS association caveat in `README.md` (CLI invocation only, no installer or registry changes).
+- Added `ProjectHub.cpp` to `Engine/CMakeLists.txt` (`MofaiEditor`).
 
 ### Files and directories created or modified
 
-- Created `Engine/Artnae/Editor/ProjectHub.h`, `ProjectHub.cpp`.
-- Modified `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`.
+- Created `Engine/Mofai/Editor/ProjectHub.h`, `ProjectHub.cpp`.
+- Modified `Engine/Mofai/Editor/Editor.h`, `Editor.cpp`.
 - Modified `Sandbox/src/Main.cpp`, `SandboxApplication.cpp`.
 - Modified `Engine/CMakeLists.txt`.
 - Modified `Tests/EditorTests.cpp` (added ProjectHub create/open/import and inline error test).
 - Modified `Tests/GraphicsTests.cpp` (exercises ProjectHub rendering in the offscreen frame and project startup flow).
-- Modified `README.md` (project hub and `.art` CLI/association notes).
+- Modified `README.md` (project hub and `.mofai` CLI/association notes).
 
 ### Verification
 
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Configure and parallel build succeeded.
-- Editor tests passed 5 cases (110 assertions), including ProjectHub create/open/import submission, spaces-to-`-` `.art` naming, invalid name/location inline errors, existing `.art` open, import preserving existing files and bytes, and failed operations preserving the active project.
-- Full CTest passed 3/3 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`).
-- CLI smoke: `SDL_VIDEODRIVER=offscreen ./build/bin/Sandbox /tmp/artnae_smoke_project/Smoke.art` started the application, opened the project, and wrote `.artnae/assets.artdb` containing the indexed `assets/smoke.txt` record. Interactive manual dialog clicking was not available in this headless environment.
+- Editor tests passed 5 cases (110 assertions), including ProjectHub create/open/import submission, spaces-to-`-` `.mofai` naming, invalid name/location inline errors, existing `.mofai` open, import preserving existing files and bytes, and failed operations preserving the active project.
+- Full CTest passed 3/3 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`).
+- CLI smoke: `SDL_VIDEODRIVER=offscreen ./build/bin/Sandbox /tmp/mofai_smoke_project/Smoke.mofai` started the application, opened the project, and wrote `.mofai/assets.artdb` containing the indexed `assets/smoke.txt` record. Interactive manual dialog clicking was not available in this headless environment.
 
 ### Known limitations
 
 - Native SDL3 dialogs are unavailable under offscreen/dummy video drivers; the hub falls back to text fields.
-- OS double-click `.art` association requires the user to configure an association that invokes `Sandbox` with the `.art` path; no installer or registry changes are performed.
+- OS double-click `.mofai` association requires the user to configure an association that invokes `Sandbox` with the `.mofai` path; no installer or registry changes are performed.
 - Project Hub fields are simple single-line text fields (no recent-project list or templates yet).
 - User-project building with no `CMakeLists.txt` still fails with the Stage 5 guard rather than generating one.
 
@@ -515,13 +524,13 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ### Summary
 
 - Synchronized `Docs/Architecture/Architecture.md` with the implemented system:
-  - Added the `Project` subsystem (settings, `.art` file, `Project`, `ProjectManager`, rollback/active-project preservation, corrupt-database recovery).
+  - Added the `Project` subsystem (settings, `.mofai` file, `Project`, `ProjectManager`, rollback/active-project preservation, corrupt-database recovery).
   - Replaced the stale Assets description with the implemented identity (`AssetId` UUID), metadata, content hashing, `AssetImporter`, versioned/atomic `AssetDatabase` with `.bak`/`.corrupt` handling, transactional `AssetRegistry` scanning, ignore rules, dependency warnings, and GUID-preserving rename/move behavior.
   - Documented dependency direction `Editor -> Project -> Assets -> std::filesystem/Core` and the rule that Assets/Project must not depend on Editor, UI, ImGui, or OpenGL.
   - Updated Scripting/Editor/Sandbox status, repository/build layout notes, and the development-status section with implemented systems and known limitations.
   - Documented the `.artmat` caveat: moving/renaming a dependency preserves GUID/dependency edges and reports affected dependents, but does not rewrite relative paths inside `.artmat` or source files.
 - Updated `README.md`:
-  - Added Create/Open/Import project workflow, `.art` settings and `.artnae/assets.artdb` persistence details, Project Hub/Project menu usage, and the `.artmat` dependency path caveat.
+  - Added Create/Open/Import project workflow, `.mofai` settings and `.mofai/assets.artdb` persistence details, Project Hub/Project menu usage, and the `.artmat` dependency path caveat.
   - Added asset identity/database/registry/importer, Project system, Project Hub, Code Editor re-keying/external-change warnings, and Scripting build-guard bullets.
   - Replaced stale “AssetCatalog only / project settings not persisted” text with current implemented behavior and current limitations.
 - Architectural review:
@@ -541,30 +550,30 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 rm -rf build
 cmake -S . -B build
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Clean configure and full parallel build succeeded with no build errors or compiler warnings reported.
 - Full CTest passed 3/3:
-  - `ArtnaeTests` — Passed (22.48 s).
-  - `ArtnaeEditorTests` — Passed (0.01 s; 5 cases / 110 assertions).
-  - `ArtnaeGraphicsTests` — Passed (9.56 s; offscreen graphics/UI smoke).
+  - `MofaiTests` — Passed (22.48 s).
+  - `MofaiEditorTests` — Passed (0.01 s; 5 cases / 110 assertions).
+  - `MofaiGraphicsTests` — Passed (9.56 s; offscreen graphics/UI smoke).
 - `git diff --check` clean.
 
 ### Final known limitations
 
 - Renaming or moving a dependency asset (such as a shader or texture referenced by a `.artmat`) preserves its GUID and reports dependent assets as warnings, but does not rewrite `.artmat`/source files; relative paths can remain broken until edited manually.
 - External file rewrite detection in `CodeEditorPanel` is refresh/frame-based rather than a background file watcher.
-- Building a user project requires `CMakeLists.txt` at the project root; Artnae does not generate build configuration and does not walk up to build an enclosing workspace.
+- Building a user project requires `CMakeLists.txt` at the project root; Mofai does not generate build configuration and does not walk up to build an enclosing workspace.
 - Native SDL3 file/folder dialogs require a real windowed video driver; offscreen/dummy/headless modes fall back to text fields.
-- No recent-project list, project templates, simultaneous multi-project editing, or OS file-association installer/registry changes are provided. `.art` CLI launching requires the path as the Sandbox's first argument or an existing user-configured association.
+- No recent-project list, project templates, simultaneous multi-project editing, or OS file-association installer/registry changes are provided. `.mofai` CLI launching requires the path as the Sandbox's first argument or an existing user-configured association.
 - Runtime resource loading/caching, asset references in scenes, arbitrary ECS component serialization, RenderGraph/render hardware abstraction, Audio, Physics, Animation, and broader scripting bindings remain future work.
 
 ## Editor Layout and Workspace Lifecycle Redesign (2026-12-20)
 
 ### Summary
 
-- Redesigned the default Artnae Editor dock layout to match the Unreal-inspired reference while retaining the existing warm charcoal/copper-orange/ivory theme:
+- Redesigned the default Mofai Editor dock layout to match the Unreal-inspired reference while retaining the existing warm charcoal/copper-orange/ivory theme:
   - Centre: Viewport occupying the majority of the workspace, with the Game Panel docking as a tab beside it once created.
   - Right column: Hierarchy over Inspector in an even vertical split.
   - Bottom centre: Console and Asset Browser tabs, with Console selected by default; Asset Browser remains part of the default workspace with its existing functionality.
@@ -584,7 +593,7 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
   - While the hub is visible, only the Project Hub renders: workspace dock layout and panel measuring are skipped and render target sizes are zero, so no render targets are created behind it.
   - Successful Create/Open/Import mark the hub for deferred destruction after rendering (`PollProjectHubLifecycle`), avoiding destroying it inside its own callback; failed or cancelled operations keep the hub alive with inline state.
   - Project menu replaces the old Project Hub visibility toggle with **Switch Project...**, which recreates/shows the hub; New Project/Open Project/Import Folder open their respective hub tabs.
-  - Sandbox startup unchanged in workflow: valid `.art` CLI argument opens directly, no argument shows only the Project Hub, failed open prefills the hub and keeps it alive.
+  - Sandbox startup unchanged in workflow: valid `.mofai` CLI argument opens directly, no argument shows only the Project Hub, failed open prefills the hub and keeps it alive.
 - Added tests:
   - Default visibility of every panel, Asset Tree/Browser toggles, and unknown-panel handling.
   - C++ Editor lazy creation, reuse across files, release after closing with no documents, diagnostic goto, and Panels-menu creation/release.
@@ -596,11 +605,11 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ### Files modified
 
-- `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`
-- `Engine/Artnae/Editor/EditorPanel.h`
-- `Engine/Artnae/Editor/CodeEditorPanel.h`, `CodeEditorPanel.cpp`
-- `Engine/Artnae/Editor/AssetsBrowserPanel.cpp`
-- `Engine/Artnae/Editor/ConsolePanel.cpp`
+- `Engine/Mofai/Editor/Editor.h`, `Editor.cpp`
+- `Engine/Mofai/Editor/EditorPanel.h`
+- `Engine/Mofai/Editor/CodeEditorPanel.h`, `CodeEditorPanel.cpp`
+- `Engine/Mofai/Editor/AssetsBrowserPanel.cpp`
+- `Engine/Mofai/Editor/ConsolePanel.cpp`
 - `Sandbox/src/SandboxApplication.cpp`
 - `Tests/EditorTests.cpp`, `Tests/GraphicsTests.cpp`
 - `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`
@@ -610,13 +619,13 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ```sh
 cmake --build build --clean-first -j
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Clean rebuild succeeded with no compiler warnings.
-- Full CTest passed 3/3 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`).
-- `ArtnaeEditorTests`: 36 test cases / 702 assertions passed.
-- `ArtnaeGraphicsTests`: 13 test cases / 854 assertions passed under offscreen OpenGL.
+- Full CTest passed 3/3 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`).
+- `MofaiEditorTests`: 36 test cases / 702 assertions passed.
+- `MofaiGraphicsTests`: 13 test cases / 854 assertions passed under offscreen OpenGL.
 - New graphics layout test verifies the reference arrangement, default tab selection, lazy panel absence, Game docking, and Hub/workspace transition.
 
 ### Known limitations
@@ -637,7 +646,7 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Integrated Bullet rigid bodies, fixed steps, collision filtering and
   contact transitions, OpenAL Soft sources/listeners and shared buffers, and
   skeletal sampling and CPU skinning.
-- Added `ArtnaeRuntime` and native game lifecycle hooks. It uses the existing
+- Added `MofaiRuntime` and native game lifecycle hooks. It uses the existing
   renderer and optional engine UI without linking the Editor.
 - Added the standalone-capable Orbit Demo in `Games/OrbitDemo`, including
   scene, assets, native game code and a finite verification mode.
@@ -664,7 +673,7 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
   desktop window were not verified in this environment.
 - The standalone Orbit Demo configuration, build and offscreen verification
   passed. This uncovered a missing public C++20 target requirement, which is
-  now propagated through the Artnae library target.
+  now propagated through the Mofai library target.
 
 ## Editor Play Mode (2026-12-21)
 
@@ -696,9 +705,9 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ### Affected files
 
-- `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`, `EditorPanel.h`, `EditorDock.h` (new), `EditorSelection.h` (new)
-- `Engine/Artnae/Editor/GamePanel.cpp`, `InspectorPanel.h`, `InspectorPanel.cpp`, `SceneHierarchyPanel.cpp`
-- `Engine/Artnae/Editor/AssetTreePanel.cpp`, `AssetsBrowserPanel.cpp`, `CodeEditorPanel.cpp`, `ConsolePanel.cpp`, `ProjectSettingsPanel.cpp`, `ViewportPanel.cpp`
+- `Engine/Mofai/Editor/Editor.h`, `Editor.cpp`, `EditorPanel.h`, `EditorDock.h` (new), `EditorSelection.h` (new)
+- `Engine/Mofai/Editor/GamePanel.cpp`, `InspectorPanel.h`, `InspectorPanel.cpp`, `SceneHierarchyPanel.cpp`
+- `Engine/Mofai/Editor/AssetTreePanel.cpp`, `AssetsBrowserPanel.cpp`, `CodeEditorPanel.cpp`, `ConsolePanel.cpp`, `ProjectSettingsPanel.cpp`, `ViewportPanel.cpp`
 - `Tests/EditorTests.cpp`, `Tests/GraphicsTests.cpp`, `Tests/RuntimeTests.cpp`
 - `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`
 
@@ -706,14 +715,14 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ```sh
 cmake --build build --parallel
-SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
 - Workspace build succeeded.
-- Full CTest passed 4/4 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`, `ArtnaeRuntimeTests`).
-- `ArtnaeEditorTests`: 42 test cases / 944 assertions passed.
-- `ArtnaeGraphicsTests`: 15 test cases / 1107 assertions passed; 14 passed and 1 skipped (Editor Play Mode requires the removed OrbitDemo fixture).
-- `ArtnaeRuntimeTests`: 4 test cases / 257 assertions passed; 2 passed and 2 skipped (OrbitDemo fixture).
+- Full CTest passed 4/4 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`).
+- `MofaiEditorTests`: 42 test cases / 944 assertions passed.
+- `MofaiGraphicsTests`: 15 test cases / 1107 assertions passed; 14 passed and 1 skipped (Editor Play Mode requires the removed OrbitDemo fixture).
+- `MofaiRuntimeTests`: 4 test cases / 257 assertions passed; 2 passed and 2 skipped (OrbitDemo fixture).
 - Layout test created a project, rendered the editor workspace offscreen, and verified default docking, on-demand Game/Asset Tree visibility and redocking, tab selection, Reset Layout, and Hub-to-workspace transition.
 - Offscreen Sandbox launch initialized and started the application; interactive desktop appearance was not visually inspected.
 
@@ -734,14 +743,14 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ### Affected files
 
-- `Engine/Artnae/Editor/ObjectCreationWindow.h`, `ObjectCreationWindow.cpp`, `PrimitiveAssets.h`, `PrimitiveAssets.cpp`
-- `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`, `SceneHierarchyPanel.cpp`, `InspectorPanel.h`, `InspectorPanel.cpp`
+- `Engine/Mofai/Editor/ObjectCreationWindow.h`, `ObjectCreationWindow.cpp`, `PrimitiveAssets.h`, `PrimitiveAssets.cpp`
+- `Engine/Mofai/Editor/Editor.h`, `Editor.cpp`, `SceneHierarchyPanel.cpp`, `InspectorPanel.h`, `InspectorPanel.cpp`
 - `Engine/CMakeLists.txt`, `Tests/EditorTests.cpp`, `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`
 
 ### Verification
 
-- `CCACHE_DISABLE=1 cmake --build build --target Sandbox ArtnaeTests ArtnaeEditorTests ArtnaeGraphicsTests ArtnaeRuntimeTests --parallel 4` succeeded. Caching was disabled because the configured cache directory is read-only in this environment.
-- The final offscreen CTest run passed all four suites: `ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`, and `ArtnaeRuntimeTests` (100%). `ArtnaeEditorTests` passed 45 cases and 7,209 assertions.
+- `CCACHE_DISABLE=1 cmake --build build --target Sandbox MofaiTests MofaiEditorTests MofaiGraphicsTests MofaiRuntimeTests --parallel 4` succeeded. Caching was disabled because the configured cache directory is read-only in this environment.
+- The final offscreen CTest run passed all four suites: `MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, and `MofaiRuntimeTests` (100%). `MofaiEditorTests` passed 45 cases and 7,209 assertions.
 - The scene round-trip test verifies that the saved scene is indexed as an asset after reopening. The chooser test checks its explicit open state because ImGui retains window metadata after a window stops rendering.
 - Verification used offscreen rendering. A human-driven desktop walkthrough of each primitive is still pending.
 
@@ -762,12 +771,12 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ### Affected files
 
-- `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`, `AssetsBrowserPanel.cpp`, `PrimitiveAssets.h`, `PrimitiveAssets.cpp`
+- `Engine/Mofai/Editor/Editor.h`, `Editor.cpp`, `AssetsBrowserPanel.cpp`, `PrimitiveAssets.h`, `PrimitiveAssets.cpp`
 - `Tests/EditorTests.cpp`, `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`
 
 ### Verification
 
-- `ArtnaeEditorTests` passed, including the imported multi-mesh model round-trip test (38 assertions).
+- `MofaiEditorTests` passed, including the imported multi-mesh model round-trip test (38 assertions).
 - Model source format validation uses the existing ResourceManager importer. Current supported formats are OBJ and glTF/GLB.
 
 ### Known limitations
@@ -802,7 +811,7 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ### Verification
 
-- `ArtnaeTests` passed with the new JobSystem cases.
+- `MofaiTests` passed with the new JobSystem cases.
 
 ### Known limitations
 
@@ -815,14 +824,14 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Expanded the Inspector with Audio Source clip selection, gain, pitch, looping, spatial attenuation and playback controls. Added Add Component entries for Audio Source, Audio Listener, Animator, and Particle Emitter.
 - Added an Audio Mixer panel that lists scene sources and edits volume, pitch, and playback. It docks with the Console/Asset Browser group and is available from Panels.
 - Added Animator inspection and controls for selecting imported model clips, playback speed/time, loop and play state. Model references are checked against the entity Renderable binding.
-- Added `ArtnaeParticles` with a deterministic CPU emitter simulation, finite-range validated and versioned scene component serialization, and runtime update integration.
+- Added `MofaiParticles` with a deterministic CPU emitter simulation, finite-range validated and versioned scene component serialization, and runtime update integration.
 - Added particle emitter authoring controls and an optional live X/Y Particle Preview panel backed by the same simulation API.
 - Added tests for particle emission, motion, lifetime, capacity, serialization and entity cleanup, and graphics coverage for the Audio Mixer dock lifecycle.
 
 ### Verification
 
 - Workspace build succeeded for Sandbox and all test executables.
-- Full offscreen CTest passed 4/4 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`, and `ArtnaeRuntimeTests`).
+- Full offscreen CTest passed 4/4 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, and `MofaiRuntimeTests`).
 
 ### Known limitations
 
@@ -834,7 +843,7 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 
 ### Delivered
 
-- Added a bounded, persistent navigation grid with walkability editing, four-direction A* pathfinding, route previews, and a `NavigationAgentComponent` with destination, speed, and enabled state. The runtime loads the project grid from `.artnae/navigation.artnav` and moves enabled agents along computed paths. Agent data is registered with scene serialization.
+- Added a bounded, persistent navigation grid with walkability editing, four-direction A* pathfinding, route previews, and a `NavigationAgentComponent` with destination, speed, and enabled state. The runtime loads the project grid from `.mofai/navigation.artnav` and moves enabled agents along computed paths. Agent data is registered with scene serialization.
 - Added a terrain heightfield with bounded dimensions, brush-based height edits and falloff, binary project persistence, and OBJ mesh export. The Terrain panel previews the edited heightfield and writes the exported model to `Assets/Terrain/Terrain.obj` so the existing asset importer and renderable workflow can consume it.
 - Added Navigation and Terrain panels to the existing modular editor and Panels menu, plus Inspector controls for navigation agents.
 - Added tests covering navigation routes around obstacles, walkability persistence, agent movement and scene serialization, terrain brush edits, heightfield persistence, and OBJ output.
@@ -842,7 +851,7 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 ### Verification
 
 - Rebuilt Sandbox, all engine/editor test targets, and the runtime test target after adding Stage 7. The first test run exposed an incorrect movement expectation in the new test; the expectation was corrected to verify incremental movement toward the next path waypoint.
-- Final full CTest passed 4/4 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`, and `ArtnaeRuntimeTests`). The general engine suite includes the new navigation and terrain tests.
+- Final full CTest passed 4/4 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, and `MofaiRuntimeTests`). The general engine suite includes the new navigation and terrain tests.
 
 ### Known limitations
 

@@ -13,31 +13,31 @@ namespace
 {
     std::filesystem::path SceneTestFile(const char* suffix)
     {
-        return std::filesystem::temp_directory_path() / (std::string("artnae_scene_") + suffix + ".scene");
+        return std::filesystem::temp_directory_path() / (std::string("mofai_scene_") + suffix + ".scene");
     }
 }
 
 TEST_CASE("Scene round trips local transforms and hierarchy through a versioned file")
 {
     const auto file = SceneTestFile("roundtrip");
-    Artnae::Scene source;
+    Mofai::Scene source;
     const auto root = source.CreateEntity();
     const auto child = source.CreateEntity();
     const auto secondRoot = source.CreateEntity();
-    auto& rootTransform = source.GetRegistry().Get<Artnae::Transform>(root);
+    auto& rootTransform = source.GetRegistry().Get<Mofai::Transform>(root);
     rootTransform.Position = {3.5f, -2.0f, 7.0f};
     rootTransform.Scale = {2.0f, 1.5f, 0.5f};
-    auto& childTransform = source.GetRegistry().Get<Artnae::Transform>(child);
+    auto& childTransform = source.GetRegistry().Get<Mofai::Transform>(child);
     childTransform.Position = {-1.0f, 4.0f, 2.5f};
     childTransform.Rotation = {0.9238795f, 0.0f, 0.3826834f, 0.0f};
-    source.GetRegistry().Get<Artnae::Transform>(secondRoot).Position.x = 12.0f;
+    source.GetRegistry().Get<Mofai::Transform>(secondRoot).Position.x = 12.0f;
     REQUIRE(source.SetParent(child, root));
 
     std::string error;
     REQUIRE(source.SaveToFile(file, &error));
     REQUIRE(error.empty());
 
-    Artnae::Scene restored;
+    Mofai::Scene restored;
     const auto oldEntity = restored.CreateEntity();
     REQUIRE(restored.LoadFromFile(file, &error));
     REQUIRE(error.empty());
@@ -46,13 +46,13 @@ TEST_CASE("Scene round trips local transforms and hierarchy through a versioned 
     const auto entities = restored.GetEntities();
     REQUIRE(entities.size() == 3);
     REQUIRE(restored.GetParent(entities[1]) == entities[0]);
-    REQUIRE(restored.GetChildren(entities[0]) == std::vector<Artnae::Entity>{entities[1]});
+    REQUIRE(restored.GetChildren(entities[0]) == std::vector<Mofai::Entity>{entities[1]});
 
-    const auto& restoredRoot = restored.GetRegistry().Get<Artnae::Transform>(entities[0]);
+    const auto& restoredRoot = restored.GetRegistry().Get<Mofai::Transform>(entities[0]);
     REQUIRE(restoredRoot.Position.x == Catch::Approx(rootTransform.Position.x));
     REQUIRE(restoredRoot.Position.y == Catch::Approx(rootTransform.Position.y));
     REQUIRE(restoredRoot.Scale.z == Catch::Approx(rootTransform.Scale.z));
-    const auto& restoredChild = restored.GetRegistry().Get<Artnae::Transform>(entities[1]);
+    const auto& restoredChild = restored.GetRegistry().Get<Mofai::Transform>(entities[1]);
     REQUIRE(restoredChild.Position.z == Catch::Approx(childTransform.Position.z));
     REQUIRE(restoredChild.Rotation.y == Catch::Approx(childTransform.Rotation.y));
 
@@ -80,8 +80,8 @@ TEST_CASE("Scene file replacement keeps a recovery copy and removes temporary ou
     std::filesystem::remove(backup, ignored);
     std::filesystem::remove(temporary, ignored);
 
-    Artnae::Scene scene;
-    const Artnae::Entity entity = scene.CreateEntity("Before Save");
+    Mofai::Scene scene;
+    const Mofai::Entity entity = scene.CreateEntity("Before Save");
     std::string error;
     REQUIRE(scene.SaveToFile(file, &error));
     REQUIRE(error.empty());
@@ -100,7 +100,7 @@ TEST_CASE("Scene file replacement keeps a recovery copy and removes temporary ou
     REQUIRE(backupContents == firstContents);
     REQUIRE_FALSE(std::filesystem::exists(temporary));
 
-    Artnae::Scene restored;
+    Mofai::Scene restored;
     REQUIRE(restored.LoadFromFile(file, &error));
     REQUIRE(restored.GetName(restored.GetEntities().front()) == "After Save");
 
@@ -114,21 +114,50 @@ TEST_CASE("Invalid scene files are rejected without replacing the current scene"
     const auto file = SceneTestFile("invalid_cycle");
     {
         std::ofstream output(file);
-        output << "ARTNAE_SCENE 1\n"
+        output << "MF_SCENE 1\n"
             << "entities 2\n"
             << "entity 0 1 0 0 0 0 0 0 1 1 1 1\n"
             << "entity 1 0 0 0 0 0 0 0 1 1 1 1\n";
     }
 
-    Artnae::Scene scene;
+    Mofai::Scene scene;
     const auto existing = scene.CreateEntity();
-    scene.GetRegistry().Get<Artnae::Transform>(existing).Position.x = 42.0f;
+    scene.GetRegistry().Get<Mofai::Transform>(existing).Position.x = 42.0f;
     std::string error;
     REQUIRE_FALSE(scene.LoadFromFile(file, &error));
     REQUIRE_FALSE(error.empty());
-    REQUIRE(scene.GetEntities() == std::vector<Artnae::Entity>{existing});
-    REQUIRE(scene.GetRegistry().Get<Artnae::Transform>(existing).Position.x == Catch::Approx(42.0f));
+    REQUIRE(scene.GetEntities() == std::vector<Mofai::Entity>{existing});
+    REQUIRE(scene.GetRegistry().Get<Mofai::Transform>(existing).Position.x == Catch::Approx(42.0f));
 
     std::error_code ignored;
     std::filesystem::remove(file, ignored);
+}
+
+TEST_CASE("Scene files with the legacy Artnae signature remain loadable and save using Mofai identity")
+{
+    const auto file = SceneTestFile("legacy_signature");
+    const auto savedFile = SceneTestFile("legacy_signature_saved");
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+    std::filesystem::remove(savedFile, ignored);
+    {
+        std::ofstream output(file, std::ios::binary | std::ios::trunc);
+        output << "ARTNAE_SCENE 1\nentities 0\n";
+    }
+
+    Mofai::Scene scene;
+    std::string error;
+    REQUIRE(scene.LoadFromFile(file, &error));
+    REQUIRE(error.empty());
+    REQUIRE(scene.GetEntities().empty());
+
+    REQUIRE(scene.SaveToFile(savedFile, &error));
+    REQUIRE(error.empty());
+    std::ifstream input(savedFile, std::ios::binary);
+    std::string signature;
+    input >> signature;
+    REQUIRE(signature == "MF_SCENE");
+
+    std::filesystem::remove(file, ignored);
+    std::filesystem::remove(savedFile, ignored);
 }

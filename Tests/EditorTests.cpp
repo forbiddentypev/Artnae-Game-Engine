@@ -40,7 +40,7 @@ namespace
 {
     std::filesystem::path EditorTestRoot(const char* name)
     {
-        return std::filesystem::temp_directory_path() / (std::string{"artnae_editor_tests_"} + name);
+        return std::filesystem::temp_directory_path() / (std::string{"mofai_editor_tests_"} + name);
     }
 
     void ResetDirectory(const std::filesystem::path& path)
@@ -73,9 +73,9 @@ namespace
         });
     }
 
-    Artnae::Editor::ViewportInput MakeViewportInput()
+    Mofai::Editor::ViewportInput MakeViewportInput()
     {
-        Artnae::Editor::ViewportInput input;
+        Mofai::Editor::ViewportInput input;
         input.Valid = true;
         input.Hovered = true;
         input.WindowFocused = true;
@@ -87,7 +87,7 @@ namespace
         return input;
     }
 
-    bool IsFinite3(const Artnae::Math::Vector3& value) noexcept
+    bool IsFinite3(const Mofai::Math::Vector3& value) noexcept
     {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
@@ -111,12 +111,12 @@ namespace
 
 TEST_CASE("Editor SVG icons embed and rasterize to tintable RGBA artwork")
 {
-    std::array<std::string_view, Artnae::Editor::EditorIconCount> names{};
-    for (std::size_t index = 0; index < Artnae::Editor::EditorIconCount; ++index)
+    std::array<std::string_view, Mofai::Editor::EditorIconCount> names{};
+    for (std::size_t index = 0; index < Mofai::Editor::EditorIconCount; ++index)
     {
-        const auto icon = static_cast<Artnae::Editor::EditorIcon>(index);
-        const std::string_view name = Artnae::Editor::GetEditorIconName(icon);
-        const std::string_view svg = Artnae::Editor::GetEditorIconSvg(icon);
+        const auto icon = static_cast<Mofai::Editor::EditorIcon>(index);
+        const std::string_view name = Mofai::Editor::GetEditorIconName(icon);
+        const std::string_view svg = Mofai::Editor::GetEditorIconSvg(icon);
         INFO("Icon index " << index << " (" << name << ")");
         REQUIRE_FALSE(name.empty());
         REQUIRE(svg.find("<svg") != std::string_view::npos);
@@ -124,9 +124,9 @@ TEST_CASE("Editor SVG icons embed and rasterize to tintable RGBA artwork")
             REQUIRE(names[previous] != name);
         names[index] = name;
 
-        Artnae::Editor::RasterizedIcon rasterized;
+        Mofai::Editor::RasterizedIcon rasterized;
         std::string error;
-        REQUIRE(Artnae::Editor::RasterizeEditorIcon(svg, 64, rasterized, &error));
+        REQUIRE(Mofai::Editor::RasterizeEditorIcon(svg, 64, rasterized, &error));
         REQUIRE(error.empty());
         REQUIRE(rasterized.Width == 64);
         REQUIRE(rasterized.Height == 64);
@@ -156,12 +156,12 @@ TEST_CASE("Editor SVG icons embed and rasterize to tintable RGBA artwork")
         REQUIRE(whiteRgb);
     }
 
-    Artnae::Editor::RasterizedIcon invalid;
+    Mofai::Editor::RasterizedIcon invalid;
     std::string error;
-    REQUIRE_FALSE(Artnae::Editor::RasterizeEditorIcon("", 32, invalid, &error));
+    REQUIRE_FALSE(Mofai::Editor::RasterizeEditorIcon("", 32, invalid, &error));
     REQUIRE_FALSE(error.empty());
-    REQUIRE_FALSE(Artnae::Editor::RasterizeEditorIcon(
-        Artnae::Editor::GetEditorIconSvg(Artnae::Editor::EditorIcon::Folder), 0, invalid, &error));
+    REQUIRE_FALSE(Mofai::Editor::RasterizeEditorIcon(
+        Mofai::Editor::GetEditorIconSvg(Mofai::Editor::EditorIcon::Folder), 0, invalid, &error));
     REQUIRE_FALSE(error.empty());
 }
 
@@ -180,11 +180,11 @@ TEST_CASE("Asset browser model derives folders, breadcrumbs, search, and icon ca
         "fragment = ../shaders/missing.frag\n");
     WriteText(root / "assets/shaders/mesh.vert", "void main() {}\n");
 
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     std::string error;
     REQUIRE(editor.SetProjectRoot(root, &error));
-    Artnae::AssetRegistry& registry = *editor.GetAssetRegistry();
-    namespace Model = Artnae::Editor::AssetBrowserModel;
+    Mofai::AssetRegistry& registry = *editor.GetAssetRegistry();
+    namespace Model = Mofai::Editor::AssetBrowserModel;
 
     REQUIRE(Model::NormalizeFolder("assets/audio/../audio/").generic_string() == "assets/audio");
     REQUIRE(Model::NormalizeFolder("./assets").generic_string() == "assets");
@@ -243,15 +243,15 @@ TEST_CASE("Asset browser model derives folders, breadcrumbs, search, and icon ca
     REQUIRE(Model::SearchAssets(registry, "assets/scripts", "player.h").size() == 1);
     REQUIRE(Model::SearchAssets(registry, {}, "no-such-asset").empty());
 
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Audio) == Artnae::Editor::EditorIcon::Audio);
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Material) == Artnae::Editor::EditorIcon::Material);
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Model) == Artnae::Editor::EditorIcon::Mesh);
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Shader) == Artnae::Editor::EditorIcon::Shader);
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Texture) == Artnae::Editor::EditorIcon::Texture);
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Script) == Artnae::Editor::EditorIcon::Script);
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Scene) == Artnae::Editor::EditorIcon::Mesh);
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Font) == Artnae::Editor::EditorIcon::Script);
-    REQUIRE(Model::IconForAssetType(Artnae::AssetType::Unknown) == Artnae::Editor::EditorIcon::Script);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Audio) == Mofai::Editor::EditorIcon::Audio);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Material) == Mofai::Editor::EditorIcon::Material);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Model) == Mofai::Editor::EditorIcon::Mesh);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Shader) == Mofai::Editor::EditorIcon::Shader);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Texture) == Mofai::Editor::EditorIcon::Texture);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Script) == Mofai::Editor::EditorIcon::Script);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Scene) == Mofai::Editor::EditorIcon::Mesh);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Font) == Mofai::Editor::EditorIcon::Script);
+    REQUIRE(Model::IconForAssetType(Mofai::AssetType::Unknown) == Mofai::Editor::EditorIcon::Script);
 
     std::filesystem::remove_all(root);
 }
@@ -262,7 +262,7 @@ TEST_CASE("Editor transient project root uses the asset registry without creatin
     ResetDirectory(root);
     WriteText(root / "assets/hero.txt", "hero");
 
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     REQUIRE_FALSE(editor.HasActiveProject());
     REQUIRE_FALSE(editor.IsTransientProjectRoot());
     REQUIRE(editor.GetAssetRegistry() == nullptr);
@@ -277,8 +277,8 @@ TEST_CASE("Editor transient project root uses the asset registry without creatin
     REQUIRE(editor.GetAssetRegistry() != nullptr);
     REQUIRE(editor.GetAssetRegistry()->GetRecords().size() == 1);
     REQUIRE(editor.GetAssetRegistry()->FindByPath("assets/hero.txt") != nullptr);
-    REQUIRE_FALSE(std::filesystem::exists(root / ".artnae"));
-    REQUIRE_FALSE(std::filesystem::exists(root / "hero.art"));
+    REQUIRE_FALSE(std::filesystem::exists(root / ".mofai"));
+    REQUIRE_FALSE(std::filesystem::exists(root / "hero.mofai"));
 
     // Invalid roots fail without replacing the active transient registry.
     REQUIRE_FALSE(editor.SetProjectRoot(EditorTestRoot("transient_missing"), &error));
@@ -298,7 +298,7 @@ TEST_CASE("Editor creates, opens, and imports projects and logs dependency warni
     const auto createRoot = EditorTestRoot("create");
     ResetDirectory(createRoot);
 
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     std::string error;
     REQUIRE(editor.CreateProject(createRoot, "Editor Created", &error));
     REQUIRE(error.empty());
@@ -306,7 +306,7 @@ TEST_CASE("Editor creates, opens, and imports projects and logs dependency warni
     REQUIRE_FALSE(editor.IsTransientProjectRoot());
     REQUIRE(editor.GetActiveProject() != nullptr);
     REQUIRE(editor.GetActiveProject()->GetProjectFilePath() ==
-        std::filesystem::canonical(createRoot) / "Editor-Created.art");
+        std::filesystem::canonical(createRoot) / "Editor-Created.mofai");
     REQUIRE(editor.GetAssetRegistry() == &editor.GetActiveProject()->GetAssetRegistry());
     REQUIRE(editor.GetProjectRoot() == std::filesystem::canonical(createRoot));
     REQUIRE(ContainsMessageContaining(editor.GetConsoleMessages(), "Created project: Editor Created"));
@@ -327,14 +327,14 @@ TEST_CASE("Editor creates, opens, and imports projects and logs dependency warni
     REQUIRE(ContainsMessageContaining(editor.GetConsoleMessages(), "Missing dependency:"));
 
     // Failed opens preserve the active project.
-    const auto badProject = EditorTestRoot("bad.art");
+    const auto badProject = EditorTestRoot("bad.mofai");
     WriteText(badProject, "not_a_project 1\n");
     REQUIRE_FALSE(editor.OpenProject(badProject, &error));
     REQUIRE_FALSE(error.empty());
     REQUIRE(editor.GetActiveProject() != nullptr);
     REQUIRE(editor.GetActiveProject()->GetSettings().Name == "Imported Editor");
 
-    REQUIRE(editor.OpenProject(importRoot / "Imported-Editor.art", &error));
+    REQUIRE(editor.OpenProject(importRoot / "Imported-Editor.mofai", &error));
     REQUIRE(error.empty());
     REQUIRE(editor.GetActiveProject()->GetSettings().Name == "Imported Editor");
     REQUIRE(ContainsMessageContaining(editor.GetConsoleMessages(), "Opened project: Imported Editor"));
@@ -354,7 +354,7 @@ TEST_CASE("CodeEditorPanel rekeys moved documents and warns about external rewri
     ResetDirectory(root);
     WriteText(root / "Player.cpp", "int value = 1;\n");
 
-    Artnae::Editor::CodeEditorPanel codeEditor;
+    Mofai::Editor::CodeEditorPanel codeEditor;
     std::string error;
     REQUIRE(codeEditor.OpenSource(root / "Player.cpp", &error));
     auto* document = codeEditor.GetDocument(root / "Player.cpp");
@@ -408,14 +408,14 @@ TEST_CASE("ProjectHub submits create, open, and import flows and is destroyed af
     const auto createLocation = base / "new_project";
     std::filesystem::create_directories(createLocation);
 
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     REQUIRE(editor.GetProjectHub() == nullptr);
     REQUIRE_FALSE(editor.IsProjectHubVisible());
     editor.ShowProjectHub(true);
     auto* hub = editor.GetProjectHub();
     REQUIRE(hub != nullptr);
     REQUIRE(hub->IsVisible());
-    REQUIRE(hub->GetActiveTab() == Artnae::Editor::ProjectHubTab::Create);
+    REQUIRE(hub->GetActiveTab() == Mofai::Editor::ProjectHubTab::Create);
 
     hub->ShowCreateTab();
     hub->SetCreateName("Spaces Project");
@@ -426,7 +426,7 @@ TEST_CASE("ProjectHub submits create, open, and import flows and is destroyed af
     REQUIRE_FALSE(hub->IsVisible());
     REQUIRE(editor.GetActiveProject() != nullptr);
     REQUIRE(editor.GetActiveProject()->GetSettings().Name == "Spaces Project");
-    REQUIRE(std::filesystem::is_regular_file(createLocation / "Spaces-Project.art"));
+    REQUIRE(std::filesystem::is_regular_file(createLocation / "Spaces-Project.mofai"));
     // The hub is destroyed once the successful operation completes.
     editor.PollProjectHubLifecycle();
     REQUIRE(editor.GetProjectHub() == nullptr);
@@ -452,7 +452,7 @@ TEST_CASE("ProjectHub submits create, open, and import flows and is destroyed af
     REQUIRE(editor.GetProjectHub() == hub);
 
     hub->ShowOpenTab();
-    hub->SetOpenProjectPath(createLocation / "Spaces-Project.art");
+    hub->SetOpenProjectPath(createLocation / "Spaces-Project.mofai");
     REQUIRE(hub->SubmitOpen(editor, &error));
     REQUIRE(error.empty());
     REQUIRE_FALSE(hub->IsVisible());
@@ -463,7 +463,7 @@ TEST_CASE("ProjectHub submits create, open, and import flows and is destroyed af
     editor.ShowProjectHub(true);
     hub = editor.GetProjectHub();
     REQUIRE(hub != nullptr);
-    const auto badProject = base / "bad.art";
+    const auto badProject = base / "bad.mofai";
     WriteText(badProject, "not_a_project 1\n");
     hub->ShowOpenTab();
     hub->SetOpenProjectPath(badProject);
@@ -488,7 +488,7 @@ TEST_CASE("ProjectHub submits create, open, and import flows and is destroyed af
     REQUIRE(editor.GetActiveProject()->GetSettings().Name == "existing_project");
     REQUIRE(editor.GetActiveProject()->GetRoot() == std::filesystem::canonical(importFolder));
     REQUIRE(ReadText(importFolder / "notes.txt") == "keep these bytes");
-    REQUIRE(std::filesystem::is_regular_file(importFolder / "existing_project.art"));
+    REQUIRE(std::filesystem::is_regular_file(importFolder / "existing_project.mofai"));
     REQUIRE_FALSE(std::filesystem::exists(importFolder / "assets"));
     editor.PollProjectHubLifecycle();
     REQUIRE(editor.GetProjectHub() == nullptr);
@@ -517,7 +517,7 @@ TEST_CASE("ProjectHub submits create, open, and import flows and is destroyed af
 
 TEST_CASE("Editor defaults hide Asset Tree while keeping Asset Browser in the workspace")
 {
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     REQUIRE(editor.IsPanelVisible("Viewport"));
     REQUIRE(editor.IsPanelVisible("Hierarchy"));
     REQUIRE(editor.IsPanelVisible("Inspector"));
@@ -562,7 +562,7 @@ TEST_CASE("C++ Editor is created on demand, reused across files, and released wh
     WriteText(root / "Player.h", "#pragma once\n");
     WriteText(root / "data.artmat", "key = value\n");
 
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     std::string error;
     REQUIRE(editor.GetCodeEditorPanel() == nullptr);
 
@@ -576,7 +576,7 @@ TEST_CASE("C++ Editor is created on demand, reused across files, and released wh
 
     REQUIRE(editor.OpenSourceFile(root / "Player.cpp", &error));
     REQUIRE(error.empty());
-    Artnae::Editor::CodeEditorPanel* codeEditor = editor.GetCodeEditorPanel();
+    Mofai::Editor::CodeEditorPanel* codeEditor = editor.GetCodeEditorPanel();
     REQUIRE(codeEditor != nullptr);
     REQUIRE(editor.IsPanelVisible("C++ Editor"));
     REQUIRE(codeEditor->GetOpenDocumentCount() == 1);
@@ -600,7 +600,7 @@ TEST_CASE("C++ Editor is created on demand, reused across files, and released wh
     REQUIRE(editor.GetCodeEditorPanel()->GetOpenDocumentCount() == 1);
 
     // Diagnostic jumps also create the editor on demand and set the goto target.
-    Artnae::Editor::Editor locator;
+    Mofai::Editor::Editor locator;
     REQUIRE(locator.OpenSourceAtLocation(root / "Player.cpp", 1, 5, &error));
     REQUIRE(locator.GetCodeEditorPanel() != nullptr);
     auto* document = locator.GetCodeEditorPanel()->GetDocument(root / "Player.cpp");
@@ -610,7 +610,7 @@ TEST_CASE("C++ Editor is created on demand, reused across files, and released wh
     REQUIRE_FALSE(locator.OpenSourceAtLocation(root / "data.artmat", 1, 1, &error));
 
     // The Panels menu can also show the editor on demand and release it again.
-    Artnae::Editor::Editor toggled;
+    Mofai::Editor::Editor toggled;
     REQUIRE(toggled.GetCodeEditorPanel() == nullptr);
     REQUIRE(toggled.SetPanelVisible("C++ Editor", true));
     REQUIRE(toggled.GetCodeEditorPanel() != nullptr);
@@ -628,7 +628,7 @@ TEST_CASE("Game Panel is created lazily, reused across requests, and owned by th
     ResetDirectory(root);
     WriteText(root / "assets/note.txt", "note");
 
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     std::string error;
     REQUIRE_FALSE(editor.HasGamePanel());
     REQUIRE(editor.GetGameRenderSize() == std::pair<int, int>{0, 0});
@@ -640,7 +640,7 @@ TEST_CASE("Game Panel is created lazily, reused across requests, and owned by th
     editor.TriggerProjectBuild();
     REQUIRE(editor.HasGamePanel());
     REQUIRE(editor.IsPanelVisible("Game"));
-    Artnae::Editor::GamePanel* gamePanel = editor.GetGamePanel();
+    Mofai::Editor::GamePanel* gamePanel = editor.GetGamePanel();
     REQUIRE(gamePanel != nullptr);
 
     // Repeated Build requests while building do not create another instance.
@@ -655,7 +655,7 @@ TEST_CASE("Game Panel is created lazily, reused across requests, and owned by th
 
     // The panel is owned by the editor and released with its scope.
     {
-        Artnae::Editor::Editor scoped;
+        Mofai::Editor::Editor scoped;
         REQUIRE(scoped.SetProjectRoot(root, &error));
         scoped.TriggerProjectBuild();
         REQUIRE(scoped.HasGamePanel());
@@ -673,7 +673,7 @@ TEST_CASE("Editor layout schema migration discards stale persisted layouts once"
     const auto version = root / "EditorLayout.ini.version";
     WriteText(layout, "[Window][Old]\nPos=0,0\nSize=10,10\n");
 
-    Artnae::Editor::Editor first;
+    Mofai::Editor::Editor first;
     std::string error;
     REQUIRE(first.SetLayoutFile(layout, &error));
     REQUIRE(error.empty());
@@ -682,7 +682,7 @@ TEST_CASE("Editor layout schema migration discards stale persisted layouts once"
 
     // Once migrated, a user-customized layout is preserved.
     WriteText(layout, "[Window][Custom]\nPos=1,1\nSize=2,2\n");
-    Artnae::Editor::Editor second;
+    Mofai::Editor::Editor second;
     REQUIRE(second.SetLayoutFile(layout, &error));
     REQUIRE(error.empty());
     REQUIRE(std::filesystem::exists(layout));
@@ -700,7 +700,7 @@ TEST_CASE("ScriptEngine build refuses projects without CMakeLists instead of wal
     std::filesystem::create_directories(project);
     WriteText(parent / "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(ShouldNotBuild)\n");
 
-    Artnae::Scripting::ScriptEngine engine(project);
+    Mofai::Scripting::ScriptEngine engine(project);
     const auto result = engine.BuildCurrentProject();
     REQUIRE_FALSE(result.Success);
     REQUIRE(result.Output.find("CMakeLists.txt") != std::string::npos);
@@ -711,7 +711,7 @@ TEST_CASE("ScriptEngine build refuses projects without CMakeLists instead of wal
 
 TEST_CASE("EditorCamera orbits around its pivot with clamped pitch and finite transforms")
 {
-    Artnae::Editor::EditorCamera camera;
+    Mofai::Editor::EditorCamera camera;
     camera.SetViewportSize(800.0f, 600.0f);
     const auto pivotBefore = camera.GetPivot();
     const auto positionBefore = camera.GetPosition();
@@ -740,7 +740,7 @@ TEST_CASE("EditorCamera orbits around its pivot with clamped pitch and finite tr
 
 TEST_CASE("EditorCamera pan scales with viewport height, distance, and stays in the view plane")
 {
-    Artnae::Editor::EditorCamera camera;
+    Mofai::Editor::EditorCamera camera;
     camera.SetViewportSize(800.0f, 600.0f);
     const auto pivotBefore = camera.GetPivot();
     const auto positionBefore = camera.GetPosition();
@@ -756,14 +756,14 @@ TEST_CASE("EditorCamera pan scales with viewport height, distance, and stays in 
     const float expected = 100.0f * visibleHeight / 600.0f;
     REQUIRE(glm::length(pivotDelta) == Catch::Approx(expected).epsilon(1e-4f));
 
-    Artnae::Editor::EditorCamera tallViewport;
+    Mofai::Editor::EditorCamera tallViewport;
     tallViewport.SetViewportSize(800.0f, 1200.0f);
     const auto tallPivot = tallViewport.GetPivot();
     tallViewport.Pan(100.0f, 0.0f, 800.0f, 1200.0f);
     REQUIRE(glm::length(tallViewport.GetPivot() - tallPivot) ==
         Catch::Approx(expected * 0.5f).epsilon(1e-4f));
 
-    Artnae::Editor::EditorCamera zoomedOut;
+    Mofai::Editor::EditorCamera zoomedOut;
     zoomedOut.SetViewportSize(800.0f, 600.0f);
     zoomedOut.Zoom(-1.0f);
     REQUIRE(zoomedOut.GetDistance() > camera.GetDistance());
@@ -783,7 +783,7 @@ TEST_CASE("EditorCamera pan scales with viewport height, distance, and stays in 
 
 TEST_CASE("EditorCamera wheel zoom changes perspective distance and orthographic height monotonically")
 {
-    Artnae::Editor::EditorCamera camera;
+    Mofai::Editor::EditorCamera camera;
     camera.SetViewportSize(800.0f, 600.0f);
     const float perspectiveDistance = camera.GetDistance();
     camera.Zoom(1.5f);
@@ -793,8 +793,8 @@ TEST_CASE("EditorCamera wheel zoom changes perspective distance and orthographic
     REQUIRE(camera.GetDistance() > closerDistance);
     REQUIRE(IsFinite3(camera.GetPosition()));
 
-    camera.SetProjectionMode(Artnae::ProjectionType::Orthographic);
-    REQUIRE(camera.GetProjectionType() == Artnae::ProjectionType::Orthographic);
+    camera.SetProjectionMode(Mofai::ProjectionType::Orthographic);
+    REQUIRE(camera.GetProjectionType() == Mofai::ProjectionType::Orthographic);
     const float orthoHeight = camera.GetOrthographicHeight();
     camera.Zoom(1.5f);
     REQUIRE(camera.GetOrthographicHeight() < orthoHeight);
@@ -806,14 +806,14 @@ TEST_CASE("EditorCamera wheel zoom changes perspective distance and orthographic
     camera.Zoom(std::numeric_limits<float>::quiet_NaN());
     REQUIRE(glm::distance(camera.GetPivot(), pivotGuard) == Catch::Approx(0.0f).margin(1e-6f));
 
-    camera.SetProjectionMode(Artnae::ProjectionType::Perspective);
-    REQUIRE(camera.GetProjectionType() == Artnae::ProjectionType::Perspective);
+    camera.SetProjectionMode(Mofai::ProjectionType::Perspective);
+    REQUIRE(camera.GetProjectionType() == Mofai::ProjectionType::Perspective);
     REQUIRE(std::isfinite(camera.GetDistance()));
 }
 
 TEST_CASE("EditorCamera fly rotates in place and moves with dt, keys, and boost")
 {
-    Artnae::Editor::EditorCamera camera;
+    Mofai::Editor::EditorCamera camera;
     camera.SetViewportSize(800.0f, 600.0f);
     const auto positionBefore = camera.GetPosition();
     const auto forwardBefore = camera.GetForward();
@@ -852,7 +852,7 @@ TEST_CASE("EditorCamera fly rotates in place and moves with dt, keys, and boost"
 
 TEST_CASE("EditorCamera aspect and ray/screen conversions stay finite for resizes and projections")
 {
-    Artnae::Editor::EditorCamera camera;
+    Mofai::Editor::EditorCamera camera;
     camera.SetViewportSize(0.0f, 0.0f);
     REQUIRE(std::isfinite(camera.GetAspectRatio()));
     REQUIRE(camera.GetAspectRatio() > 0.0f);
@@ -868,20 +868,20 @@ TEST_CASE("EditorCamera aspect and ray/screen conversions stay finite for resize
     camera.SetViewportSize(800.0f, 600.0f);
     REQUIRE(camera.GetAspectRatio() == Catch::Approx(800.0f / 600.0f));
 
-    constexpr std::array<Artnae::ProjectionType, 2> modes = {
-        Artnae::ProjectionType::Perspective,
-        Artnae::ProjectionType::Orthographic
+    constexpr std::array<Mofai::ProjectionType, 2> modes = {
+        Mofai::ProjectionType::Perspective,
+        Mofai::ProjectionType::Orthographic
     };
-    constexpr std::array<Artnae::Math::Vector2, 5> pixels = {
-        Artnae::Math::Vector2{400.0f, 300.0f},
-        Artnae::Math::Vector2{0.0f, 0.0f},
-        Artnae::Math::Vector2{800.0f, 0.0f},
-        Artnae::Math::Vector2{0.0f, 600.0f},
-        Artnae::Math::Vector2{800.0f, 600.0f}
+    constexpr std::array<Mofai::Math::Vector2, 5> pixels = {
+        Mofai::Math::Vector2{400.0f, 300.0f},
+        Mofai::Math::Vector2{0.0f, 0.0f},
+        Mofai::Math::Vector2{800.0f, 0.0f},
+        Mofai::Math::Vector2{0.0f, 600.0f},
+        Mofai::Math::Vector2{800.0f, 600.0f}
     };
     for (const auto mode : modes)
     {
-        Artnae::Editor::EditorCamera testCamera;
+        Mofai::Editor::EditorCamera testCamera;
         testCamera.SetViewportSize(800.0f, 600.0f);
         testCamera.SetProjectionMode(mode);
         testCamera.Orbit(0.35f, -0.2f);
@@ -891,8 +891,8 @@ TEST_CASE("EditorCamera aspect and ray/screen conversions stay finite for resize
             REQUIRE(IsFinite3(ray.Origin));
             REQUIRE(IsFinite3(ray.Direction));
             REQUIRE(glm::length(ray.Direction) == Catch::Approx(1.0f).margin(1e-4f));
-            const Artnae::Math::Vector3 world = ray.Origin + ray.Direction * 5.0f;
-            Artnae::Math::Vector2 screen{};
+            const Mofai::Math::Vector3 world = ray.Origin + ray.Direction * 5.0f;
+            Mofai::Math::Vector2 screen{};
             REQUIRE(testCamera.WorldToScreen(world, screen));
             REQUIRE(screen.x == Catch::Approx(pixel.x).margin(0.05f));
             REQUIRE(screen.y == Catch::Approx(pixel.y).margin(0.05f));
@@ -909,68 +909,68 @@ TEST_CASE("EditorCamera aspect and ray/screen conversions stay finite for resize
 
 TEST_CASE("ViewportController navigation requires hover and continues captured drags outside")
 {
-    Artnae::Editor::ViewportController controller;
+    Mofai::Editor::ViewportController controller;
 
-    Artnae::Editor::ViewportInput unhovered = MakeViewportInput();
+    Mofai::Editor::ViewportInput unhovered = MakeViewportInput();
     unhovered.Hovered = false;
     unhovered.Right.Pressed = true;
     unhovered.Right.Down = true;
     unhovered.PointerDelta = {25.0f, 10.0f};
     unhovered.WheelDelta = 2.5f;
     controller.Update(unhovered, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE_FALSE(controller.IsInteracting());
     REQUIRE(controller.GetCamera().GetDistance() == Catch::Approx(3.5f).margin(1e-5f));
     REQUIRE(controller.GetCamera().GetYawRadians() == Catch::Approx(0.0f).margin(1e-6f));
 
-    Artnae::Editor::ViewportInput orbit = MakeViewportInput();
+    Mofai::Editor::ViewportInput orbit = MakeViewportInput();
     orbit.AltDown = true;
     orbit.Left.Pressed = true;
     orbit.Left.Down = true;
     orbit.PointerDelta = {10.0f, 0.0f};
     const auto forwardBefore = controller.GetCamera().GetForward();
     controller.Update(orbit, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraOrbit);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraOrbit);
     REQUIRE(controller.IsHovered());
-    REQUIRE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Left));
+    REQUIRE(controller.IsButtonHeld(Mofai::Editor::ViewportMouseButton::Left));
     const auto forwardAfterPress = controller.GetCamera().GetForward();
     REQUIRE(glm::distance(forwardAfterPress, forwardBefore) > 0.01f);
 
-    Artnae::Editor::ViewportInput dragOutside = MakeViewportInput();
+    Mofai::Editor::ViewportInput dragOutside = MakeViewportInput();
     dragOutside.Hovered = false;
     dragOutside.WindowFocused = true;
     dragOutside.Left.Down = true;
     dragOutside.PointerDelta = {20.0f, 0.0f};
     controller.Update(dragOutside, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraOrbit);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraOrbit);
     REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardAfterPress) > 0.01f);
     const auto forwardBeforeRelease = controller.GetCamera().GetForward();
 
-    Artnae::Editor::ViewportInput release = MakeViewportInput();
+    Mofai::Editor::ViewportInput release = MakeViewportInput();
     release.Hovered = false;
     release.Left.Down = false;
     release.Left.Released = true;
     release.PointerDelta = {30.0f, 0.0f};
     controller.Update(release, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardBeforeRelease) ==
         Catch::Approx(0.0f).margin(1e-5f));
-    REQUIRE_FALSE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Left));
+    REQUIRE_FALSE(controller.IsButtonHeld(Mofai::Editor::ViewportMouseButton::Left));
 
     // Middle-drag pans and right-drag flies, each keeping its own capture until release.
-    Artnae::Editor::ViewportController panController;
-    Artnae::Editor::ViewportInput pan = MakeViewportInput();
+    Mofai::Editor::ViewportController panController;
+    Mofai::Editor::ViewportInput pan = MakeViewportInput();
     pan.Middle.Pressed = true;
     pan.Middle.Down = true;
     pan.PointerDelta = {15.0f, 0.0f};
     const auto panPivot = panController.GetCamera().GetPivot();
     panController.Update(pan, nullptr, nullptr);
-    REQUIRE(panController.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraPan);
+    REQUIRE(panController.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraPan);
     REQUIRE(glm::distance(panController.GetCamera().GetPivot(), panPivot) > 0.001f);
     panController.CancelInteraction();
 
-    Artnae::Editor::ViewportController flyController;
-    Artnae::Editor::ViewportInput fly = MakeViewportInput();
+    Mofai::Editor::ViewportController flyController;
+    Mofai::Editor::ViewportInput fly = MakeViewportInput();
     fly.Right.Pressed = true;
     fly.Right.Down = true;
     fly.MoveForward.Down = true;
@@ -978,36 +978,36 @@ TEST_CASE("ViewportController navigation requires hover and continues captured d
     fly.DeltaSeconds = 0.5f;
     const auto flyStart = flyController.GetCamera().GetPosition();
     flyController.Update(fly, nullptr, nullptr);
-    REQUIRE(flyController.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraFly);
+    REQUIRE(flyController.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraFly);
     REQUIRE(glm::distance(flyController.GetCamera().GetPosition(), flyStart) ==
         Catch::Approx(flyController.GetCamera().GetFlySpeed() * 0.5f).epsilon(1e-4f));
-    REQUIRE(flyController.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
+    REQUIRE(flyController.IsKeyHeld(Mofai::Editor::ViewportNavigationKey::Forward));
 
-    Artnae::Editor::ViewportInput flyRelease = MakeViewportInput();
+    Mofai::Editor::ViewportInput flyRelease = MakeViewportInput();
     flyRelease.Hovered = false;
     flyRelease.MoveForward.Down = true;
     flyRelease.DeltaSeconds = 0.5f;
     const auto flyReleasedFrom = flyController.GetCamera().GetPosition();
     flyController.Update(flyRelease, nullptr, nullptr);
-    REQUIRE(flyController.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(flyController.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE(glm::distance(flyController.GetCamera().GetPosition(), flyReleasedFrom) ==
         Catch::Approx(0.0f).margin(1e-5f));
 }
 
 TEST_CASE("ViewportController prioritizes active navigation and ignores new presses or wheel during gestures")
 {
-    Artnae::Editor::ViewportController controller;
-    Artnae::Editor::ViewportInput orbit = MakeViewportInput();
+    Mofai::Editor::ViewportController controller;
+    Mofai::Editor::ViewportInput orbit = MakeViewportInput();
     orbit.AltDown = true;
     orbit.Left.Pressed = true;
     orbit.Left.Down = true;
     orbit.PointerDelta = {5.0f, 0.0f};
     controller.Update(orbit, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraOrbit);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraOrbit);
     const float distanceBefore = controller.GetCamera().GetDistance();
     const auto forwardBefore = controller.GetCamera().GetForward();
 
-    Artnae::Editor::ViewportInput competing = MakeViewportInput();
+    Mofai::Editor::ViewportInput competing = MakeViewportInput();
     competing.Left.Down = true;
     competing.Right.Pressed = true;
     competing.Right.Down = true;
@@ -1016,40 +1016,40 @@ TEST_CASE("ViewportController prioritizes active navigation and ignores new pres
     competing.WheelDelta = 4.0f;
     competing.PointerDelta = {0.0f, 0.0f};
     controller.Update(competing, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraOrbit);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraOrbit);
     REQUIRE(controller.GetCamera().GetDistance() == Catch::Approx(distanceBefore).margin(1e-5f));
     REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardBefore) == Catch::Approx(0.0f));
 
     // Unmodified LMB is reserved and does not start any camera gesture.
     controller.CancelInteraction();
-    Artnae::Editor::ViewportController lmbController;
-    Artnae::Editor::ViewportInput lmb = MakeViewportInput();
+    Mofai::Editor::ViewportController lmbController;
+    Mofai::Editor::ViewportInput lmb = MakeViewportInput();
     lmb.Left.Pressed = true;
     lmb.Left.Down = true;
     lmb.PointerDelta = {10.0f, 0.0f};
     lmbController.Update(lmb, nullptr, nullptr);
-    REQUIRE(lmbController.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(lmbController.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
 }
 
 TEST_CASE("ViewportController cancellation clears capture and held input across blockers")
 {
     for (int blocker = 0; blocker < 5; ++blocker)
     {
-        Artnae::Editor::ViewportController controller;
-        Artnae::Editor::ViewportInput start = MakeViewportInput();
+        Mofai::Editor::ViewportController controller;
+        Mofai::Editor::ViewportInput start = MakeViewportInput();
         start.Right.Pressed = true;
         start.Right.Down = true;
         start.MoveForward.Down = true;
         start.Boost.Down = true;
         start.DeltaSeconds = 0.25f;
         controller.Update(start, nullptr, nullptr);
-        REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraFly);
+        REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraFly);
         REQUIRE(controller.IsHovered());
-        REQUIRE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Right));
-        REQUIRE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
-        REQUIRE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Boost));
+        REQUIRE(controller.IsButtonHeld(Mofai::Editor::ViewportMouseButton::Right));
+        REQUIRE(controller.IsKeyHeld(Mofai::Editor::ViewportNavigationKey::Forward));
+        REQUIRE(controller.IsKeyHeld(Mofai::Editor::ViewportNavigationKey::Boost));
 
-        Artnae::Editor::ViewportInput cancel = MakeViewportInput();
+        Mofai::Editor::ViewportInput cancel = MakeViewportInput();
         cancel.Right.Down = true;
         cancel.MoveForward.Down = true;
         cancel.Boost.Down = true;
@@ -1067,12 +1067,12 @@ TEST_CASE("ViewportController cancellation clears capture and held input across 
         const auto poseBefore = controller.GetCamera().GetPosition();
         const auto forwardBefore = controller.GetCamera().GetForward();
         controller.Update(cancel, nullptr, nullptr);
-        REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+        REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
         REQUIRE_FALSE(controller.IsInteracting());
         REQUIRE_FALSE(controller.IsHovered());
-        REQUIRE_FALSE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Right));
-        REQUIRE_FALSE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
-        REQUIRE_FALSE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Boost));
+        REQUIRE_FALSE(controller.IsButtonHeld(Mofai::Editor::ViewportMouseButton::Right));
+        REQUIRE_FALSE(controller.IsKeyHeld(Mofai::Editor::ViewportNavigationKey::Forward));
+        REQUIRE_FALSE(controller.IsKeyHeld(Mofai::Editor::ViewportNavigationKey::Boost));
         REQUIRE(glm::distance(controller.GetCamera().GetPosition(), poseBefore) ==
             Catch::Approx(0.0f).margin(1e-6f));
         REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardBefore) ==
@@ -1082,28 +1082,28 @@ TEST_CASE("ViewportController cancellation clears capture and held input across 
 
 TEST_CASE("ViewportController ignores stale delta and wheel on first reactivated frame")
 {
-    Artnae::Editor::ViewportController controller;
-    Artnae::Editor::ViewportInput start = MakeViewportInput();
+    Mofai::Editor::ViewportController controller;
+    Mofai::Editor::ViewportInput start = MakeViewportInput();
     start.Right.Pressed = true;
     start.Right.Down = true;
     start.MoveForward.Down = true;
     start.DeltaSeconds = 0.1f;
     controller.Update(start, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraFly);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraFly);
 
-    Artnae::Editor::ViewportInput interrupt = MakeViewportInput();
+    Mofai::Editor::ViewportInput interrupt = MakeViewportInput();
     interrupt.FocusLost = true;
     interrupt.Right.Down = true;
     interrupt.MoveForward.Down = true;
     controller.Update(interrupt, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
 
     const auto positionBefore = controller.GetCamera().GetPosition();
     const auto forwardBefore = controller.GetCamera().GetForward();
     const float distanceBefore = controller.GetCamera().GetDistance();
     const float yawBefore = controller.GetCamera().GetYawRadians();
 
-    Artnae::Editor::ViewportInput stale = MakeViewportInput();
+    Mofai::Editor::ViewportInput stale = MakeViewportInput();
     stale.Hovered = true;
     stale.PointerDelta = {500.0f, 250.0f};
     stale.WheelDelta = 8.0f;
@@ -1111,7 +1111,7 @@ TEST_CASE("ViewportController ignores stale delta and wheel on first reactivated
     stale.MoveForward.Down = true;
     stale.DeltaSeconds = 0.5f;
     controller.Update(stale, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE(glm::distance(controller.GetCamera().GetPosition(), positionBefore) ==
         Catch::Approx(0.0f).margin(1e-6f));
     REQUIRE(glm::distance(controller.GetCamera().GetForward(), forwardBefore) ==
@@ -1120,7 +1120,7 @@ TEST_CASE("ViewportController ignores stale delta and wheel on first reactivated
     REQUIRE(controller.GetCamera().GetYawRadians() == Catch::Approx(yawBefore).margin(1e-6f));
 
     // The following frame accepts fresh input normally.
-    Artnae::Editor::ViewportInput fresh = MakeViewportInput();
+    Mofai::Editor::ViewportInput fresh = MakeViewportInput();
     fresh.Hovered = true;
     fresh.WheelDelta = 1.0f;
     controller.Update(fresh, nullptr, nullptr);
@@ -1129,8 +1129,8 @@ TEST_CASE("ViewportController ignores stale delta and wheel on first reactivated
 
 TEST_CASE("ViewportController escape cancels active camera gestures and is consumed once")
 {
-    Artnae::Editor::ViewportController controller;
-    Artnae::Editor::ViewportInput start = MakeViewportInput();
+    Mofai::Editor::ViewportController controller;
+    Mofai::Editor::ViewportInput start = MakeViewportInput();
     start.Right.Pressed = true;
     start.Right.Down = true;
     start.DeltaSeconds = 0.1f;
@@ -1138,21 +1138,21 @@ TEST_CASE("ViewportController escape cancels active camera gestures and is consu
     REQUIRE(controller.IsInteracting());
     const auto pose = controller.GetCamera().GetPosition();
 
-    Artnae::Editor::ViewportInput escape = MakeViewportInput();
+    Mofai::Editor::ViewportInput escape = MakeViewportInput();
     escape.Right.Down = true;
     escape.PointerDelta = {80.0f, 20.0f};
     escape.Escape.Pressed = true;
     escape.Escape.Down = true;
     controller.Update(escape, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE(controller.WasEscapeConsumed());
     REQUIRE(glm::distance(controller.GetCamera().GetPosition(), pose) == Catch::Approx(0.0f).margin(1e-5f));
 
-    Artnae::Editor::ViewportInput next = MakeViewportInput();
+    Mofai::Editor::ViewportInput next = MakeViewportInput();
     controller.Update(next, nullptr, nullptr);
     REQUIRE_FALSE(controller.WasEscapeConsumed());
 
-    Artnae::Editor::ViewportInput idleEscape = MakeViewportInput();
+    Mofai::Editor::ViewportInput idleEscape = MakeViewportInput();
     idleEscape.Escape.Pressed = true;
     controller.Update(idleEscape, nullptr, nullptr);
     REQUIRE_FALSE(controller.WasEscapeConsumed());
@@ -1160,18 +1160,18 @@ TEST_CASE("ViewportController escape cancels active camera gestures and is consu
 
 TEST_CASE("ViewportController ignores invalid or zero-sized viewport input")
 {
-    Artnae::Editor::ViewportController controller;
-    Artnae::Editor::ViewportInput start = MakeViewportInput();
+    Mofai::Editor::ViewportController controller;
+    Mofai::Editor::ViewportInput start = MakeViewportInput();
     start.Right.Pressed = true;
     start.Right.Down = true;
     start.MoveForward.Down = true;
     controller.Update(start, nullptr, nullptr);
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::CameraFly);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::CameraFly);
     const auto positionBefore = controller.GetCamera().GetPosition();
 
     for (int blocker = 0; blocker < 4; ++blocker)
     {
-        Artnae::Editor::ViewportInput invalid = MakeViewportInput();
+        Mofai::Editor::ViewportInput invalid = MakeViewportInput();
         invalid.Right.Down = true;
         invalid.MoveForward.Down = true;
         invalid.PointerDelta = {50.0f, 20.0f};
@@ -1185,10 +1185,10 @@ TEST_CASE("ViewportController ignores invalid or zero-sized viewport input")
             default: invalid.ViewportWidth = std::numeric_limits<float>::quiet_NaN(); break;
         }
         controller.Update(invalid, nullptr, nullptr);
-        REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+        REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
         REQUIRE_FALSE(controller.IsHovered());
-        REQUIRE_FALSE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Right));
-        REQUIRE_FALSE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
+        REQUIRE_FALSE(controller.IsButtonHeld(Mofai::Editor::ViewportMouseButton::Right));
+        REQUIRE_FALSE(controller.IsKeyHeld(Mofai::Editor::ViewportNavigationKey::Forward));
         REQUIRE(glm::distance(controller.GetCamera().GetPosition(), positionBefore) ==
             Catch::Approx(0.0f).margin(1e-6f));
     }
@@ -1196,9 +1196,9 @@ TEST_CASE("ViewportController ignores invalid or zero-sized viewport input")
 
 TEST_CASE("EditorCamera Focus computes deterministic distance and orthographic scale")
 {
-    Artnae::Editor::EditorCamera camera;
+    Mofai::Editor::EditorCamera camera;
     camera.SetViewportSize(800.0f, 600.0f);
-    const Artnae::Math::Vector3 center{1.0f, 2.0f, 3.0f};
+    const Mofai::Math::Vector3 center{1.0f, 2.0f, 3.0f};
     const float halfFov = glm::radians(camera.GetVerticalFovDegrees()) * 0.5f;
     const float expectedPerspectiveDistance = 2.0f * 1.15f / std::sin(halfFov);
     camera.Focus(center, 2.0f);
@@ -1208,7 +1208,7 @@ TEST_CASE("EditorCamera Focus computes deterministic distance and orthographic s
     REQUIRE(camera.GetPosition().z ==
         Catch::Approx(center.z + expectedPerspectiveDistance).margin(1e-4f));
 
-    camera.SetProjectionMode(Artnae::ProjectionType::Orthographic);
+    camera.SetProjectionMode(Mofai::ProjectionType::Orthographic);
     camera.Focus(center, 2.0f);
     REQUIRE(camera.GetOrthographicHeight() == Catch::Approx(4.6f).margin(1e-4f));
     REQUIRE(glm::distance(camera.GetPivot(), center) == Catch::Approx(0.0f).margin(1e-5f));
@@ -1227,17 +1227,17 @@ TEST_CASE("EditorCamera Focus computes deterministic distance and orthographic s
 
 TEST_CASE("Editor camera reset restores defaults while preserving viewport aspect")
 {
-    Artnae::Editor::EditorCamera camera;
+    Mofai::Editor::EditorCamera camera;
     camera.SetViewportSize(800.0f, 400.0f);
     camera.Orbit(0.6f, -0.3f);
     camera.FlyMove(1.0f, 0.5f, 0.0f, 0.5f, true);
     camera.Zoom(2.0f);
-    camera.SetProjectionMode(Artnae::ProjectionType::Orthographic);
+    camera.SetProjectionMode(Mofai::ProjectionType::Orthographic);
     camera.Focus({2.0f, 3.0f, 4.0f}, 2.0f);
     REQUIRE(camera.GetAspectRatio() == Catch::Approx(2.0f));
 
     camera.Reset();
-    REQUIRE(camera.GetProjectionType() == Artnae::ProjectionType::Perspective);
+    REQUIRE(camera.GetProjectionType() == Mofai::ProjectionType::Perspective);
     REQUIRE(camera.GetAspectRatio() == Catch::Approx(2.0f));
     REQUIRE(camera.GetViewportWidth() == Catch::Approx(800.0f));
     REQUIRE(camera.GetViewportHeight() == Catch::Approx(400.0f));
@@ -1253,13 +1253,13 @@ TEST_CASE("Editor camera reset restores defaults while preserving viewport aspec
     REQUIRE(camera.GetPosition().x == Catch::Approx(0.0f).margin(1e-5f));
     REQUIRE(camera.GetPosition().y == Catch::Approx(0.0f).margin(1e-5f));
     REQUIRE(camera.GetPosition().z == Catch::Approx(3.5f));
-    REQUIRE(glm::distance(camera.GetForward(), Artnae::Math::Vector3{0.0f, 0.0f, -1.0f}) ==
+    REQUIRE(glm::distance(camera.GetForward(), Mofai::Math::Vector3{0.0f, 0.0f, -1.0f}) ==
         Catch::Approx(0.0f).margin(1e-5f));
 }
 
 TEST_CASE("Viewport environment settings validate ranges and compute fade helpers")
 {
-    Artnae::Editor::ViewportEnvironmentSettings settings;
+    Mofai::Editor::ViewportEnvironmentSettings settings;
     REQUIRE(settings.IsValid());
     REQUIRE(settings.GridFadeStart > 0.0f);
     REQUIRE(settings.GridFadeEnd > settings.GridFadeStart);
@@ -1303,7 +1303,7 @@ TEST_CASE("Viewport environment settings validate ranges and compute fade helper
     invalid.GroundColor.A = 1.5f;
     REQUIRE_FALSE(invalid.IsValid());
     invalid = settings;
-    invalid.SunDirection = Artnae::Math::Vector3{0.0f};
+    invalid.SunDirection = Mofai::Math::Vector3{0.0f};
     REQUIRE_FALSE(invalid.IsValid());
     invalid = settings;
     invalid.ShadowMapSize = 0;
@@ -1315,8 +1315,8 @@ TEST_CASE("Viewport environment settings validate ranges and compute fade helper
 
 TEST_CASE("Viewport renderer resource initialization failure is reported safely")
 {
-    Artnae::Renderer unreadyRenderer;
-    Artnae::Editor::ViewportRenderer viewportRenderer;
+    Mofai::Renderer unreadyRenderer;
+    Mofai::Editor::ViewportRenderer viewportRenderer;
     std::string error;
     REQUIRE_FALSE(viewportRenderer.Initialize(unreadyRenderer, &error));
     REQUIRE_FALSE(error.empty());
@@ -1325,24 +1325,24 @@ TEST_CASE("Viewport renderer resource initialization failure is reported safely"
     viewportRenderer.Shutdown(unreadyRenderer);
     viewportRenderer.Shutdown(unreadyRenderer);
 
-    Artnae::Editor::ViewportRenderer invalidSettingsRenderer;
+    Mofai::Editor::ViewportRenderer invalidSettingsRenderer;
     invalidSettingsRenderer.Shutdown(unreadyRenderer);
-    Artnae::Editor::ViewportEnvironmentSettings invalidSettings;
+    Mofai::Editor::ViewportEnvironmentSettings invalidSettings;
     invalidSettings.GridMinorSpacing = 0.0f;
     error.clear();
     REQUIRE_FALSE(invalidSettingsRenderer.Initialize(unreadyRenderer, invalidSettings, &error));
     REQUIRE_FALSE(error.empty());
     invalidSettingsRenderer.Shutdown(unreadyRenderer);
 
-    Artnae::Editor::Editor editor;
-    Artnae::Renderer unreadyForEditor;
+    Mofai::Editor::Editor editor;
+    Mofai::Renderer unreadyForEditor;
     error.clear();
     REQUIRE_FALSE(editor.InitializeViewportRenderer(unreadyForEditor, &error));
     REQUIRE_FALSE(error.empty());
     REQUIRE(ContainsMessageContaining(
         editor.GetConsoleMessages(), "Viewport renderer initialization failed"));
     editor.ShutdownViewportRenderer(unreadyForEditor);
-    Artnae::RenderTargetHandle target;
+    Mofai::RenderTargetHandle target;
     error.clear();
     REQUIRE_FALSE(editor.RenderViewport(unreadyForEditor, target, &error));
     REQUIRE_FALSE(error.empty());
@@ -1350,8 +1350,8 @@ TEST_CASE("Viewport renderer resource initialization failure is reported safely"
 
 TEST_CASE("ViewportController CancelInteraction is idempotent and SetActiveScene cancels interaction")
 {
-    Artnae::Editor::ViewportController controller;
-    Artnae::Editor::ViewportInput start = MakeViewportInput();
+    Mofai::Editor::ViewportController controller;
+    Mofai::Editor::ViewportInput start = MakeViewportInput();
     start.Right.Pressed = true;
     start.Right.Down = true;
     start.MoveForward.Down = true;
@@ -1359,73 +1359,73 @@ TEST_CASE("ViewportController CancelInteraction is idempotent and SetActiveScene
     REQUIRE(controller.IsInteracting());
     controller.CancelInteraction();
     controller.CancelInteraction();
-    REQUIRE(controller.GetInteractionState() == Artnae::Editor::ViewportInteractionState::Idle);
+    REQUIRE(controller.GetInteractionState() == Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE_FALSE(controller.IsHovered());
-    REQUIRE_FALSE(controller.IsButtonHeld(Artnae::Editor::ViewportMouseButton::Right));
-    REQUIRE_FALSE(controller.IsKeyHeld(Artnae::Editor::ViewportNavigationKey::Forward));
+    REQUIRE_FALSE(controller.IsButtonHeld(Mofai::Editor::ViewportMouseButton::Right));
+    REQUIRE_FALSE(controller.IsKeyHeld(Mofai::Editor::ViewportNavigationKey::Forward));
 
-    Artnae::Editor::Editor editor;
-    Artnae::Scene firstScene;
-    Artnae::Scene secondScene;
+    Mofai::Editor::Editor editor;
+    Mofai::Scene firstScene;
+    Mofai::Scene secondScene;
     editor.SetActiveScene(&firstScene);
-    Artnae::Editor::ViewportInput fly = MakeViewportInput();
+    Mofai::Editor::ViewportInput fly = MakeViewportInput();
     fly.Right.Pressed = true;
     fly.Right.Down = true;
     editor.GetViewportController().Update(fly, &firstScene, nullptr);
     REQUIRE(editor.IsViewportInteracting());
     editor.SetActiveScene(&secondScene);
     REQUIRE(editor.GetViewportController().GetInteractionState() ==
-        Artnae::Editor::ViewportInteractionState::Idle);
+        Mofai::Editor::ViewportInteractionState::Idle);
     REQUIRE_FALSE(editor.GetViewportController().IsHovered());
     REQUIRE_FALSE(editor.GetViewportController().IsButtonHeld(
-        Artnae::Editor::ViewportMouseButton::Right));
+        Mofai::Editor::ViewportMouseButton::Right));
 }
 
 TEST_CASE("Play Mode rejects missing scene and renderer without changing state")
 {
-    Artnae::Editor::Editor editor;
-    Artnae::Scene scene;
+    Mofai::Editor::Editor editor;
+    Mofai::Scene scene;
     editor.SetActiveScene(&scene);
     std::string error;
     REQUIRE_FALSE(editor.StartPlay(&error));
     REQUIRE_FALSE(error.empty());
-    REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+    REQUIRE(editor.GetPlayState() == Mofai::Editor::PlayState::Editing);
     REQUIRE(editor.GetActiveScene() == &scene);
     editor.PausePlay();
     editor.StopPlay();
-    REQUIRE(editor.GetPlayState() == Artnae::Editor::PlayState::Editing);
+    REQUIRE(editor.GetPlayState() == Mofai::Editor::PlayState::Editing);
 }
 
 TEST_CASE("Selection helpers prefer entity names and fall back to stable handles")
 {
-    Artnae::Scene scene;
+    Mofai::Scene scene;
     const auto root = scene.CreateEntity("Root");
     const auto unnamed = scene.CreateEntity();
     const auto emptyName = scene.CreateEntity(std::string{});
     const auto child = scene.CreateEntity("Child");
     REQUIRE(scene.SetParent(child, unnamed));
 
-    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, root) == "Root");
-    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, unnamed) ==
+    REQUIRE(Mofai::Editor::GetEntityDisplayName(scene, root) == "Root");
+    REQUIRE(Mofai::Editor::GetEntityDisplayName(scene, unnamed) ==
         "Entity " + std::to_string(unnamed.GetIndex()));
-    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, emptyName) ==
+    REQUIRE(Mofai::Editor::GetEntityDisplayName(scene, emptyName) ==
         "Entity " + std::to_string(emptyName.GetIndex()));
-    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, {}) == "None");
-    REQUIRE(Artnae::Editor::GetEntityHandleLabel(root) ==
+    REQUIRE(Mofai::Editor::GetEntityDisplayName(scene, {}) == "None");
+    REQUIRE(Mofai::Editor::GetEntityHandleLabel(root) ==
         std::to_string(root.GetIndex()) + ":" + std::to_string(root.GetGeneration()));
 
-    REQUIRE(Artnae::Editor::IsEntityOrAncestor(scene, unnamed, child));
-    REQUIRE(Artnae::Editor::IsEntityOrAncestor(scene, child, child));
-    REQUIRE_FALSE(Artnae::Editor::IsEntityOrAncestor(scene, child, unnamed));
-    REQUIRE_FALSE(Artnae::Editor::IsEntityOrAncestor(scene, root, child));
+    REQUIRE(Mofai::Editor::IsEntityOrAncestor(scene, unnamed, child));
+    REQUIRE(Mofai::Editor::IsEntityOrAncestor(scene, child, child));
+    REQUIRE_FALSE(Mofai::Editor::IsEntityOrAncestor(scene, child, unnamed));
+    REQUIRE_FALSE(Mofai::Editor::IsEntityOrAncestor(scene, root, child));
 
     scene.SetName(root, "Renamed");
-    REQUIRE(Artnae::Editor::GetEntityDisplayName(scene, root) == "Renamed");
+    REQUIRE(Mofai::Editor::GetEntityDisplayName(scene, root) == "Renamed");
 }
 
 TEST_CASE("Reset Layout restores default workspace panels without changing opt-in panels")
 {
-    Artnae::Editor::Editor editor;
+    Mofai::Editor::Editor editor;
     for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
     {
         REQUIRE(editor.IsPanelVisible(panel));
@@ -1463,21 +1463,21 @@ TEST_CASE("Hierarchy and Inspector panels render live, cleared, and invalid sele
     io.Fonts->GetTexDataAsRGBA32(&pixelData, &atlasWidth, &atlasHeight);
     io.Fonts->SetTexID(ImTextureID{1});
 
-    Artnae::RegisterRuntimeComponents();
-    Artnae::Scene scene;
+    Mofai::RegisterRuntimeComponents();
+    Mofai::Scene scene;
     const auto root = scene.CreateEntity("Root");
     const auto child = scene.CreateEntity("Child");
     REQUIRE(scene.SetParent(child, root));
-    scene.GetRegistry().Get<Artnae::Transform>(child).Position = {1.0f, 2.0f, 3.0f};
-    scene.GetRegistry().Emplace<Artnae::RenderableComponent>(child);
-    scene.GetRegistry().Emplace<Artnae::CameraComponent>(child);
+    scene.GetRegistry().Get<Mofai::Transform>(child).Position = {1.0f, 2.0f, 3.0f};
+    scene.GetRegistry().Emplace<Mofai::RenderableComponent>(child);
+    scene.GetRegistry().Emplace<Mofai::CameraComponent>(child);
 
-    Artnae::Entity selection = root;
-    Artnae::Editor::PanelContext context;
+    Mofai::Entity selection = root;
+    Mofai::Editor::PanelContext context;
     context.ActiveScene = &scene;
     context.Selection = &selection;
-    Artnae::Editor::InspectorPanel inspector;
-    Artnae::Editor::SceneHierarchyPanel hierarchy;
+    Mofai::Editor::InspectorPanel inspector;
+    Mofai::Editor::SceneHierarchyPanel hierarchy;
 
     const auto renderFrame = [&]() {
         ImGui::NewFrame();
@@ -1521,26 +1521,26 @@ TEST_CASE("Primitive assets generate valid geometry, material, and shaders idemp
     const auto root = EditorTestRoot("primitive_assets");
     ResetDirectory(root);
 
-    Artnae::AssetRegistry registry;
+    Mofai::AssetRegistry registry;
     std::string error;
-    REQUIRE(registry.Initialize(root, ".artnae/assets.artdb", &error));
+    REQUIRE(registry.Initialize(root, ".mofai/assets.artdb", &error));
     REQUIRE(registry.Scan(&error));
     REQUIRE(registry.GetRecords().empty());
     REQUIRE_FALSE(std::filesystem::exists(root / "assets"));
 
-    Artnae::Editor::PrimitiveAssetIds uninitializedAssets;
+    Mofai::Editor::PrimitiveAssetIds uninitializedAssets;
     {
-        Artnae::AssetRegistry uninitialized;
-        REQUIRE_FALSE(Artnae::Editor::EnsurePrimitiveAssets(
-            uninitialized, Artnae::Editor::PrimitiveType::Cube, uninitializedAssets, &error));
+        Mofai::AssetRegistry uninitialized;
+        REQUIRE_FALSE(Mofai::Editor::EnsurePrimitiveAssets(
+            uninitialized, Mofai::Editor::PrimitiveType::Cube, uninitializedAssets, &error));
         REQUIRE_FALSE(error.empty());
         REQUIRE_FALSE(uninitializedAssets.Model.IsValid());
         REQUIRE_FALSE(uninitializedAssets.Material.IsValid());
     }
 
-    Artnae::Editor::PrimitiveAssetIds firstAssets;
-    REQUIRE(Artnae::Editor::EnsurePrimitiveAssets(
-        registry, Artnae::Editor::PrimitiveType::Cube, firstAssets, &error));
+    Mofai::Editor::PrimitiveAssetIds firstAssets;
+    REQUIRE(Mofai::Editor::EnsurePrimitiveAssets(
+        registry, Mofai::Editor::PrimitiveType::Cube, firstAssets, &error));
     REQUIRE(error.empty());
     REQUIRE(firstAssets.Model.IsValid());
     REQUIRE(firstAssets.Material.IsValid());
@@ -1550,34 +1550,34 @@ TEST_CASE("Primitive assets generate valid geometry, material, and shaders idemp
     REQUIRE(std::filesystem::is_regular_file(root / "assets/shaders/DefaultLit.vert"));
     REQUIRE(std::filesystem::is_regular_file(root / "assets/shaders/DefaultLit.frag"));
     REQUIRE(std::filesystem::is_regular_file(root / "assets/materials/DefaultLit.artmat"));
-    REQUIRE(std::filesystem::is_regular_file(root / ".artnae/assets.artdb"));
+    REQUIRE(std::filesystem::is_regular_file(root / ".mofai/assets.artdb"));
 
-    const Artnae::AssetRecord* materialRecord = registry.Find(firstAssets.Material);
+    const Mofai::AssetRecord* materialRecord = registry.Find(firstAssets.Material);
     REQUIRE(materialRecord != nullptr);
-    REQUIRE(materialRecord->Type == Artnae::AssetType::Material);
+    REQUIRE(materialRecord->Type == Mofai::AssetType::Material);
     REQUIRE(materialRecord->RelativePath.generic_string() == "assets/materials/DefaultLit.artmat");
     REQUIRE(materialRecord->Dependencies.size() == 2);
-    const Artnae::AssetRecord* vertexRecord =
+    const Mofai::AssetRecord* vertexRecord =
         registry.FindByPath("assets/shaders/DefaultLit.vert");
-    const Artnae::AssetRecord* fragmentRecord =
+    const Mofai::AssetRecord* fragmentRecord =
         registry.FindByPath("assets/shaders/DefaultLit.frag");
     REQUIRE(vertexRecord != nullptr);
     REQUIRE(fragmentRecord != nullptr);
-    REQUIRE(vertexRecord->Type == Artnae::AssetType::Shader);
-    REQUIRE(fragmentRecord->Type == Artnae::AssetType::Shader);
+    REQUIRE(vertexRecord->Type == Mofai::AssetType::Shader);
+    REQUIRE(fragmentRecord->Type == Mofai::AssetType::Shader);
     REQUIRE(std::find(materialRecord->Dependencies.begin(), materialRecord->Dependencies.end(),
         vertexRecord->Id) != materialRecord->Dependencies.end());
     REQUIRE(std::find(materialRecord->Dependencies.begin(), materialRecord->Dependencies.end(),
         fragmentRecord->Id) != materialRecord->Dependencies.end());
     REQUIRE(registry.GetWarnings().empty());
 
-    std::array<Artnae::AssetId, Artnae::Editor::PrimitiveTypeCount> modelIds;
-    Artnae::ResourceManager resources;
+    std::array<Mofai::AssetId, Mofai::Editor::PrimitiveTypeCount> modelIds;
+    Mofai::ResourceManager resources;
     resources.Initialize(&registry, root);
-    const Artnae::ResourceHandle materialHandle =
-        resources.LoadAsset<Artnae::MaterialData>(firstAssets.Material, &error);
+    const Mofai::ResourceHandle materialHandle =
+        resources.LoadAsset<Mofai::MaterialData>(firstAssets.Material, &error);
     REQUIRE(materialHandle);
-    const auto* material = resources.Get<Artnae::MaterialData>(materialHandle);
+    const auto* material = resources.Get<Mofai::MaterialData>(materialHandle);
     REQUIRE(material != nullptr);
     REQUIRE(material->IsValid());
     REQUIRE(material->Texture == nullptr);
@@ -1585,21 +1585,21 @@ TEST_CASE("Primitive assets generate valid geometry, material, and shaders idemp
     REQUIRE(material->Shader.FragmentSource.find("u_DirectionalLightColor") != std::string::npos);
     REQUIRE(resources.Release(materialHandle));
 
-    for (std::size_t index = 0; index < Artnae::Editor::PrimitiveTypes.size(); ++index)
+    for (std::size_t index = 0; index < Mofai::Editor::PrimitiveTypes.size(); ++index)
     {
-        const Artnae::Editor::PrimitiveType type = Artnae::Editor::PrimitiveTypes[index];
-        Artnae::Editor::PrimitiveAssetIds assets = firstAssets;
+        const Mofai::Editor::PrimitiveType type = Mofai::Editor::PrimitiveTypes[index];
+        Mofai::Editor::PrimitiveAssetIds assets = firstAssets;
         if (index > 0)
-            REQUIRE(Artnae::Editor::EnsurePrimitiveAssets(registry, type, assets, &error));
+            REQUIRE(Mofai::Editor::EnsurePrimitiveAssets(registry, type, assets, &error));
         REQUIRE(error.empty());
         REQUIRE(assets.Material == firstAssets.Material);
         modelIds[index] = assets.Model;
-        const Artnae::AssetRecord* modelRecord = registry.Find(assets.Model);
+        const Mofai::AssetRecord* modelRecord = registry.Find(assets.Model);
         REQUIRE(modelRecord != nullptr);
-        REQUIRE(modelRecord->Type == Artnae::AssetType::Model);
+        REQUIRE(modelRecord->Type == Mofai::AssetType::Model);
         REQUIRE(modelRecord->RelativePath.generic_string() ==
             "assets/models/primitives/" +
-            std::string{Artnae::Editor::GetPrimitiveDefaultName(type)} + ".obj");
+            std::string{Mofai::Editor::GetPrimitiveDefaultName(type)} + ".obj");
         REQUIRE(modelRecord->Dependencies.empty());
 
         const std::string obj = ReadText(root / modelRecord->RelativePath);
@@ -1608,18 +1608,18 @@ TEST_CASE("Primitive assets generate valid geometry, material, and shaders idemp
         REQUIRE(obj.find("vn ") != std::string::npos);
         REQUIRE(obj.find("f ") != std::string::npos);
 
-        const Artnae::ResourceHandle modelHandle =
-            resources.LoadAsset<Artnae::ModelData>(assets.Model, &error);
+        const Mofai::ResourceHandle modelHandle =
+            resources.LoadAsset<Mofai::ModelData>(assets.Model, &error);
         REQUIRE(modelHandle);
-        const auto* model = resources.Get<Artnae::ModelData>(modelHandle);
+        const auto* model = resources.Get<Mofai::ModelData>(modelHandle);
         REQUIRE(model != nullptr);
         REQUIRE(model->IsValid());
         REQUIRE_FALSE(model->Meshes.empty());
-        for (const Artnae::MeshData& mesh : model->Meshes)
+        for (const Mofai::MeshData& mesh : model->Meshes)
         {
             REQUIRE(mesh.IsValid());
             REQUIRE(mesh.Indices.size() % 3u == 0u);
-            for (const Artnae::ResourceVertex& vertex : mesh.Vertices)
+            for (const Mofai::ResourceVertex& vertex : mesh.Vertices)
                 REQUIRE(IsFinite3(vertex.Position));
             for (const std::uint32_t vertexIndex : mesh.Indices)
                 REQUIRE(vertexIndex < mesh.Vertices.size());
@@ -1633,23 +1633,23 @@ TEST_CASE("Primitive assets generate valid geometry, material, and shaders idemp
     // Repeating the request preserves the generated files and asset identities.
     const std::string cubeBefore = ReadText(root / "assets/models/primitives/Cube.obj");
     const std::size_t recordCountBefore = registry.GetRecords().size();
-    Artnae::Editor::PrimitiveAssetIds repeated;
-    REQUIRE(Artnae::Editor::EnsurePrimitiveAssets(
-        registry, Artnae::Editor::PrimitiveType::Cube, repeated, &error));
+    Mofai::Editor::PrimitiveAssetIds repeated;
+    REQUIRE(Mofai::Editor::EnsurePrimitiveAssets(
+        registry, Mofai::Editor::PrimitiveType::Cube, repeated, &error));
     REQUIRE(repeated.Model == firstAssets.Model);
     REQUIRE(repeated.Material == firstAssets.Material);
     REQUIRE(ReadText(root / "assets/models/primitives/Cube.obj") == cubeBefore);
     REQUIRE(registry.GetRecords().size() == recordCountBefore);
 
     // The saved database reloads the same persistent asset GUIDs.
-    Artnae::AssetRegistry reloaded;
-    REQUIRE(reloaded.Load(root, ".artnae/assets.artdb", &error));
+    Mofai::AssetRegistry reloaded;
+    REQUIRE(reloaded.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(reloaded.GetRecords().size() == recordCountBefore);
-    for (const Artnae::AssetId& modelId : modelIds)
+    for (const Mofai::AssetId& modelId : modelIds)
     {
-        const Artnae::AssetRecord* record = reloaded.Find(modelId);
+        const Mofai::AssetRecord* record = reloaded.Find(modelId);
         REQUIRE(record != nullptr);
-        REQUIRE(record->Type == Artnae::AssetType::Model);
+        REQUIRE(record->Type == Mofai::AssetType::Model);
     }
     REQUIRE(reloaded.Find(firstAssets.Material) != nullptr);
     REQUIRE(reloaded.FindByPath("assets/shaders/DefaultLit.vert") != nullptr);
@@ -1663,8 +1663,8 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     const auto root = EditorTestRoot("primitive_entities");
     ResetDirectory(root);
 
-    Artnae::Scene scene;
-    Artnae::Editor::Editor editor;
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
     editor.SetActiveScene(&scene);
     std::string error;
     REQUIRE(editor.CreateProject(root, "Primitive Entities", &error));
@@ -1673,22 +1673,22 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     REQUIRE(editor.GetAssetRegistry()->GetRecords().empty());
     REQUIRE(scene.GetEntities().empty());
 
-    std::array<Artnae::Entity, Artnae::Editor::PrimitiveTypeCount> entities{};
-    std::array<Artnae::AssetId, Artnae::Editor::PrimitiveTypeCount> modelIds{};
-    Artnae::AssetId sharedMaterial;
-    for (std::size_t index = 0; index < Artnae::Editor::PrimitiveTypes.size(); ++index)
+    std::array<Mofai::Entity, Mofai::Editor::PrimitiveTypeCount> entities{};
+    std::array<Mofai::AssetId, Mofai::Editor::PrimitiveTypeCount> modelIds{};
+    Mofai::AssetId sharedMaterial;
+    for (std::size_t index = 0; index < Mofai::Editor::PrimitiveTypes.size(); ++index)
     {
-        const Artnae::Editor::PrimitiveType type = Artnae::Editor::PrimitiveTypes[index];
+        const Mofai::Editor::PrimitiveType type = Mofai::Editor::PrimitiveTypes[index];
         REQUIRE(editor.CreatePrimitive(type, &error));
         REQUIRE(error.empty());
 
-        const Artnae::Entity entity = editor.GetSelection();
+        const Mofai::Entity entity = editor.GetSelection();
         REQUIRE(entity);
         REQUIRE(scene.GetRegistry().IsAlive(entity));
-        REQUIRE(scene.GetName(entity) == Artnae::Editor::GetPrimitiveDefaultName(type));
-        const Artnae::Transform& transform = scene.GetRegistry().Get<Artnae::Transform>(entity);
-        const Artnae::Math::Vector3 expectedPosition =
-            Artnae::Editor::GetPrimitiveDefaultPosition(type);
+        REQUIRE(scene.GetName(entity) == Mofai::Editor::GetPrimitiveDefaultName(type));
+        const Mofai::Transform& transform = scene.GetRegistry().Get<Mofai::Transform>(entity);
+        const Mofai::Math::Vector3 expectedPosition =
+            Mofai::Editor::GetPrimitiveDefaultPosition(type);
         REQUIRE(transform.Position.x == Catch::Approx(expectedPosition.x));
         REQUIRE(transform.Position.y == Catch::Approx(expectedPosition.y));
         REQUIRE(transform.Position.z == Catch::Approx(expectedPosition.z));
@@ -1700,26 +1700,26 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
         REQUIRE(transform.Scale.y == Catch::Approx(1.0f));
         REQUIRE(transform.Scale.z == Catch::Approx(1.0f));
 
-        REQUIRE(scene.GetRegistry().Has<Artnae::RenderableComponent>(entity));
-        const Artnae::RenderableComponent& renderable =
-            scene.GetRegistry().Get<Artnae::RenderableComponent>(entity);
+        REQUIRE(scene.GetRegistry().Has<Mofai::RenderableComponent>(entity));
+        const Mofai::RenderableComponent& renderable =
+            scene.GetRegistry().Get<Mofai::RenderableComponent>(entity);
         REQUIRE(renderable.Model.IsValid());
         REQUIRE(renderable.Material.IsValid());
         REQUIRE(renderable.MeshIndex == 0u);
         REQUIRE_FALSE(renderable.Skinned);
         REQUIRE(renderable.Visible);
         REQUIRE(renderable.CastShadows);
-        const Artnae::AssetRecord* modelRecord =
+        const Mofai::AssetRecord* modelRecord =
             editor.GetAssetRegistry()->Find(renderable.Model);
         REQUIRE(modelRecord != nullptr);
-        REQUIRE(modelRecord->Type == Artnae::AssetType::Model);
+        REQUIRE(modelRecord->Type == Mofai::AssetType::Model);
         REQUIRE(modelRecord->RelativePath.generic_string() ==
             "assets/models/primitives/" +
-            std::string{Artnae::Editor::GetPrimitiveDefaultName(type)} + ".obj");
-        const Artnae::AssetRecord* materialRecord =
+            std::string{Mofai::Editor::GetPrimitiveDefaultName(type)} + ".obj");
+        const Mofai::AssetRecord* materialRecord =
             editor.GetAssetRegistry()->Find(renderable.Material);
         REQUIRE(materialRecord != nullptr);
-        REQUIRE(materialRecord->Type == Artnae::AssetType::Material);
+        REQUIRE(materialRecord->Type == Mofai::AssetType::Material);
         if (index == 0)
             sharedMaterial = renderable.Material;
         else
@@ -1731,34 +1731,34 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     REQUIRE(editor.GetAssetRegistry()->GetRecords().size() == 9);
 
     // Two entities of the same primitive share one model AssetId but remain independent entities.
-    REQUIRE(editor.CreatePrimitive(Artnae::Editor::PrimitiveType::Cube, &error));
-    const Artnae::Entity secondCube = editor.GetSelection();
+    REQUIRE(editor.CreatePrimitive(Mofai::Editor::PrimitiveType::Cube, &error));
+    const Mofai::Entity secondCube = editor.GetSelection();
     REQUIRE(secondCube);
     REQUIRE(secondCube != entities[0]);
-    REQUIRE(scene.GetRegistry().Get<Artnae::RenderableComponent>(secondCube).Model ==
+    REQUIRE(scene.GetRegistry().Get<Mofai::RenderableComponent>(secondCube).Model ==
         modelIds[0]);
     REQUIRE(editor.GetAssetRegistry()->GetRecords().size() == 9);
 
     // Empty entities remain available separately and carry no renderable asset references.
     REQUIRE(editor.CreateEmptyEntity(&error));
     REQUIRE(error.empty());
-    const Artnae::Entity emptyEntity = editor.GetSelection();
+    const Mofai::Entity emptyEntity = editor.GetSelection();
     REQUIRE(emptyEntity);
     REQUIRE(emptyEntity != secondCube);
-    REQUIRE(scene.GetRegistry().Has<Artnae::Transform>(emptyEntity));
-    REQUIRE_FALSE(scene.GetRegistry().Has<Artnae::RenderableComponent>(emptyEntity));
+    REQUIRE(scene.GetRegistry().Has<Mofai::Transform>(emptyEntity));
+    REQUIRE_FALSE(scene.GetRegistry().Has<Mofai::RenderableComponent>(emptyEntity));
     REQUIRE(scene.GetName(emptyEntity).empty());
-    REQUIRE(scene.GetEntities().size() == Artnae::Editor::PrimitiveTypeCount + 2);
+    REQUIRE(scene.GetEntities().size() == Mofai::Editor::PrimitiveTypeCount + 2);
 
     // Transform and rename one primitive; the asset identity and record stay unchanged.
-    const Artnae::Entity cube = entities[0];
-    auto& cubeTransform = scene.GetRegistry().Get<Artnae::Transform>(cube);
+    const Mofai::Entity cube = entities[0];
+    auto& cubeTransform = scene.GetRegistry().Get<Mofai::Transform>(cube);
     cubeTransform.Position = {1.25f, 2.5f, -3.75f};
-    cubeTransform.Rotation = Artnae::Math::Quaternion{0.9238795f, 0.0f, 0.3826834f, 0.0f};
+    cubeTransform.Rotation = Mofai::Math::Quaternion{0.9238795f, 0.0f, 0.3826834f, 0.0f};
     cubeTransform.Scale = {1.5f, 0.75f, 2.0f};
     scene.SetName(cube, "Hero Cube");
     REQUIRE(scene.GetName(cube) == "Hero Cube");
-    const Artnae::AssetRecord* cubeModelBefore =
+    const Mofai::AssetRecord* cubeModelBefore =
         editor.GetAssetRegistry()->Find(modelIds[0]);
     REQUIRE(cubeModelBefore != nullptr);
     REQUIRE(cubeModelBefore->RelativePath.generic_string() == "assets/models/primitives/Cube.obj");
@@ -1771,9 +1771,9 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     REQUIRE(std::filesystem::is_regular_file(root / "assets/models/primitives/Sphere.obj"));
     REQUIRE_FALSE(scene.FindEntityByName("Sphere").has_value());
 
-    const Artnae::Transform persistedTransform = scene.GetRegistry().Get<Artnae::Transform>(cube);
-    const Artnae::RenderableComponent persistedRenderable =
-        scene.GetRegistry().Get<Artnae::RenderableComponent>(cube);
+    const Mofai::Transform persistedTransform = scene.GetRegistry().Get<Mofai::Transform>(cube);
+    const Mofai::RenderableComponent persistedRenderable =
+        scene.GetRegistry().Get<Mofai::RenderableComponent>(cube);
     const std::size_t persistedEntityCount = scene.GetEntities().size();
     REQUIRE(editor.SaveScene(&error));
     REQUIRE(error.empty());
@@ -1784,8 +1784,8 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     const auto projectFile = editor.GetActiveProject()->GetProjectFilePath();
 
     // Reopen the project and scene in a fresh editor; entities, transforms, and asset IDs restore.
-    Artnae::Scene reopenedScene;
-    Artnae::Editor::Editor reopened;
+    Mofai::Scene reopenedScene;
+    Mofai::Editor::Editor reopened;
     reopened.SetActiveScene(&reopenedScene);
     REQUIRE(reopened.OpenProject(projectFile, &error));
     REQUIRE(error.empty());
@@ -1794,9 +1794,9 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     REQUIRE(reopenedScene.GetEntities().size() == persistedEntityCount);
     const auto reopenedCubeFound = reopenedScene.FindEntityByName("Hero Cube");
     REQUIRE(reopenedCubeFound.has_value());
-    const Artnae::Entity reopenedCube = *reopenedCubeFound;
-    const Artnae::Transform& reopenedTransform =
-        reopenedScene.GetRegistry().Get<Artnae::Transform>(reopenedCube);
+    const Mofai::Entity reopenedCube = *reopenedCubeFound;
+    const Mofai::Transform& reopenedTransform =
+        reopenedScene.GetRegistry().Get<Mofai::Transform>(reopenedCube);
     REQUIRE(reopenedTransform.Position.x == Catch::Approx(persistedTransform.Position.x));
     REQUIRE(reopenedTransform.Position.y == Catch::Approx(persistedTransform.Position.y));
     REQUIRE(reopenedTransform.Position.z == Catch::Approx(persistedTransform.Position.z));
@@ -1807,44 +1807,44 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     REQUIRE(reopenedTransform.Scale.x == Catch::Approx(persistedTransform.Scale.x));
     REQUIRE(reopenedTransform.Scale.y == Catch::Approx(persistedTransform.Scale.y));
     REQUIRE(reopenedTransform.Scale.z == Catch::Approx(persistedTransform.Scale.z));
-    REQUIRE(reopenedScene.GetRegistry().Has<Artnae::RenderableComponent>(reopenedCube));
-    REQUIRE(reopenedScene.GetRegistry().Get<Artnae::RenderableComponent>(reopenedCube) ==
+    REQUIRE(reopenedScene.GetRegistry().Has<Mofai::RenderableComponent>(reopenedCube));
+    REQUIRE(reopenedScene.GetRegistry().Get<Mofai::RenderableComponent>(reopenedCube) ==
         persistedRenderable);
     REQUIRE_FALSE(reopenedScene.FindEntityByName("Sphere").has_value());
     // The saved scene is also an indexed asset after the project is reopened.
     REQUIRE(reopened.GetAssetRegistry()->GetRecords().size() == 10);
-    const Artnae::AssetRecord* sceneRecord =
+    const Mofai::AssetRecord* sceneRecord =
         reopened.GetAssetRegistry()->FindByPath("scenes/Untitled.scene");
     REQUIRE(sceneRecord != nullptr);
-    REQUIRE(sceneRecord->Type == Artnae::AssetType::Scene);
+    REQUIRE(sceneRecord->Type == Mofai::AssetType::Scene);
     REQUIRE(reopened.GetAssetRegistry()->Find(persistedRenderable.Model) != nullptr);
     REQUIRE(reopened.GetAssetRegistry()->Find(persistedRenderable.Material) != nullptr);
 
-    Artnae::ResourceManager reopenedResources;
+    Mofai::ResourceManager reopenedResources;
     reopenedResources.Initialize(reopened.GetAssetRegistry(), reopened.GetProjectRoot());
-    const Artnae::ResourceHandle reopenedModel =
-        reopenedResources.LoadAsset<Artnae::ModelData>(persistedRenderable.Model, &error);
+    const Mofai::ResourceHandle reopenedModel =
+        reopenedResources.LoadAsset<Mofai::ModelData>(persistedRenderable.Model, &error);
     REQUIRE(reopenedModel);
-    REQUIRE(reopenedResources.Get<Artnae::ModelData>(reopenedModel) != nullptr);
+    REQUIRE(reopenedResources.Get<Mofai::ModelData>(reopenedModel) != nullptr);
     REQUIRE(reopenedResources.Release(reopenedModel));
-    const Artnae::ResourceHandle reopenedMaterial =
-        reopenedResources.LoadAsset<Artnae::MaterialData>(persistedRenderable.Material, &error);
+    const Mofai::ResourceHandle reopenedMaterial =
+        reopenedResources.LoadAsset<Mofai::MaterialData>(persistedRenderable.Material, &error);
     REQUIRE(reopenedMaterial);
-    REQUIRE(reopenedResources.Get<Artnae::MaterialData>(reopenedMaterial) != nullptr);
+    REQUIRE(reopenedResources.Get<Mofai::MaterialData>(reopenedMaterial) != nullptr);
     REQUIRE(reopenedResources.Release(reopenedMaterial));
 
     // A further primitive reuses the persisted model ID instead of generating a duplicate.
-    REQUIRE(reopened.CreatePrimitive(Artnae::Editor::PrimitiveType::Cube, &error));
+    REQUIRE(reopened.CreatePrimitive(Mofai::Editor::PrimitiveType::Cube, &error));
     REQUIRE(error.empty());
-    REQUIRE(reopenedScene.GetRegistry().Get<Artnae::RenderableComponent>(
+    REQUIRE(reopenedScene.GetRegistry().Get<Mofai::RenderableComponent>(
         reopened.GetSelection()).Model == persistedRenderable.Model);
     REQUIRE(reopened.GetAssetRegistry()->GetRecords().size() == 10);
 
     // Without a project, primitives fail cleanly while empty entities still work.
-    Artnae::Scene projectlessScene;
-    Artnae::Editor::Editor projectless;
+    Mofai::Scene projectlessScene;
+    Mofai::Editor::Editor projectless;
     projectless.SetActiveScene(&projectlessScene);
-    REQUIRE_FALSE(projectless.CreatePrimitive(Artnae::Editor::PrimitiveType::Cube, &error));
+    REQUIRE_FALSE(projectless.CreatePrimitive(Mofai::Editor::PrimitiveType::Cube, &error));
     REQUIRE_FALSE(error.empty());
     REQUIRE(projectlessScene.GetEntities().empty());
     error.clear();
@@ -1861,8 +1861,8 @@ TEST_CASE("Editor spawns every imported model mesh through persistent asset refe
     const auto root = EditorTestRoot("model_spawning");
     ResetDirectory(root);
 
-    Artnae::Scene scene;
-    Artnae::Editor::Editor editor;
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
     editor.SetActiveScene(&scene);
     std::string error;
     REQUIRE(editor.CreateProject(root, "Model Spawning", &error));
@@ -1887,53 +1887,53 @@ TEST_CASE("Editor spawns every imported model mesh through persistent asset refe
     }
     REQUIRE(editor.GetAssetRegistry()->Scan(&error));
     REQUIRE(editor.GetAssetRegistry()->Save(&error));
-    const Artnae::AssetRecord* modelRecord =
+    const Mofai::AssetRecord* modelRecord =
         editor.GetAssetRegistry()->FindByPath("assets/models/TwoMeshes.obj");
-    const Artnae::AssetRecord* invalidRecord =
+    const Mofai::AssetRecord* invalidRecord =
         editor.GetAssetRegistry()->FindByPath("assets/models/Invalid.obj");
     REQUIRE(modelRecord != nullptr);
-    REQUIRE(modelRecord->Type == Artnae::AssetType::Model);
+    REQUIRE(modelRecord->Type == Mofai::AssetType::Model);
     REQUIRE(invalidRecord != nullptr);
-    REQUIRE(invalidRecord->Type == Artnae::AssetType::Model);
-    const Artnae::AssetId modelId = modelRecord->Id;
-    const Artnae::AssetId invalidId = invalidRecord->Id;
+    REQUIRE(invalidRecord->Type == Mofai::AssetType::Model);
+    const Mofai::AssetId modelId = modelRecord->Id;
+    const Mofai::AssetId invalidId = invalidRecord->Id;
 
-    Artnae::ResourceManager importedResources;
+    Mofai::ResourceManager importedResources;
     importedResources.Initialize(editor.GetAssetRegistry(), root);
-    const Artnae::ResourceHandle imported =
-        importedResources.LoadAsset<Artnae::ModelData>(modelId, &error);
+    const Mofai::ResourceHandle imported =
+        importedResources.LoadAsset<Mofai::ModelData>(modelId, &error);
     REQUIRE(imported);
-    REQUIRE(importedResources.Get<Artnae::ModelData>(imported) != nullptr);
-    REQUIRE(importedResources.Get<Artnae::ModelData>(imported)->Meshes.size() == 2);
+    REQUIRE(importedResources.Get<Mofai::ModelData>(imported) != nullptr);
+    REQUIRE(importedResources.Get<Mofai::ModelData>(imported)->Meshes.size() == 2);
     REQUIRE(importedResources.Release(imported));
 
     REQUIRE(editor.SpawnModel(modelId, &error));
     REQUIRE(error.empty());
     REQUIRE(scene.GetEntities().size() == 2);
-    const Artnae::Entity rootEntity = editor.GetSelection();
+    const Mofai::Entity rootEntity = editor.GetSelection();
     REQUIRE(rootEntity);
     REQUIRE(scene.GetName(rootEntity) == "TwoMeshes");
-    REQUIRE(scene.GetParent(rootEntity) == Artnae::Entity{});
-    const Artnae::RenderableComponent& first =
-        scene.GetRegistry().Get<Artnae::RenderableComponent>(rootEntity);
+    REQUIRE(scene.GetParent(rootEntity) == Mofai::Entity{});
+    const Mofai::RenderableComponent& first =
+        scene.GetRegistry().Get<Mofai::RenderableComponent>(rootEntity);
     REQUIRE(first.Model == modelId);
     REQUIRE(first.MeshIndex == 0);
     REQUIRE_FALSE(first.Skinned);
-    REQUIRE((scene.GetRegistry().Get<Artnae::Transform>(rootEntity).Position ==
-        Artnae::Math::Vector3{0.0f, 0.0f, 0.0f}));
+    REQUIRE((scene.GetRegistry().Get<Mofai::Transform>(rootEntity).Position ==
+        Mofai::Math::Vector3{0.0f, 0.0f, 0.0f}));
 
-    Artnae::Entity secondMesh;
-    for (const Artnae::Entity entity : scene.GetEntities())
+    Mofai::Entity secondMesh;
+    for (const Mofai::Entity entity : scene.GetEntities())
         if (entity != rootEntity)
             secondMesh = entity;
     REQUIRE(secondMesh);
     REQUIRE(scene.GetParent(secondMesh) == rootEntity);
-    const Artnae::RenderableComponent& second =
-        scene.GetRegistry().Get<Artnae::RenderableComponent>(secondMesh);
+    const Mofai::RenderableComponent& second =
+        scene.GetRegistry().Get<Mofai::RenderableComponent>(secondMesh);
     REQUIRE(second.Model == modelId);
     REQUIRE(second.MeshIndex == 1);
-    REQUIRE((scene.GetRegistry().Get<Artnae::Transform>(secondMesh).Position ==
-        Artnae::Math::Vector3{0.0f, 0.0f, 0.0f}));
+    REQUIRE((scene.GetRegistry().Get<Mofai::Transform>(secondMesh).Position ==
+        Mofai::Math::Vector3{0.0f, 0.0f, 0.0f}));
 
     const std::size_t entitiesBeforeFailure = scene.GetEntities().size();
     REQUIRE_FALSE(editor.SpawnModel(invalidId, &error));
@@ -1941,17 +1941,17 @@ TEST_CASE("Editor spawns every imported model mesh through persistent asset refe
     REQUIRE(scene.GetEntities().size() == entitiesBeforeFailure);
 
     REQUIRE(editor.SaveScene(&error));
-    Artnae::Scene reopenedScene;
-    Artnae::Editor::Editor reopened;
+    Mofai::Scene reopenedScene;
+    Mofai::Editor::Editor reopened;
     reopened.SetActiveScene(&reopenedScene);
     REQUIRE(reopened.OpenProject(editor.GetActiveProject()->GetProjectFilePath(), &error));
     REQUIRE(reopened.OpenScene(root / "scenes/Untitled.scene", &error));
     const auto reopenedRoot = reopenedScene.FindEntityByName("TwoMeshes");
     REQUIRE(reopenedRoot.has_value());
-    REQUIRE(reopenedScene.GetRegistry().Get<Artnae::RenderableComponent>(*reopenedRoot).Model ==
+    REQUIRE(reopenedScene.GetRegistry().Get<Mofai::RenderableComponent>(*reopenedRoot).Model ==
         modelId);
     REQUIRE(reopenedScene.GetChildren(*reopenedRoot).size() == 1);
-    REQUIRE(reopenedScene.GetRegistry().Get<Artnae::RenderableComponent>(
+    REQUIRE(reopenedScene.GetRegistry().Get<Mofai::RenderableComponent>(
         reopenedScene.GetChildren(*reopenedRoot).front()).MeshIndex == 1);
 
     std::filesystem::remove_all(root);
@@ -1975,23 +1975,23 @@ TEST_CASE("Object Creation window switches categories and handles inline errors 
 
     const auto root = EditorTestRoot("primitive_window");
     ResetDirectory(root);
-    Artnae::Scene scene;
-    Artnae::Editor::Editor editor;
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
     editor.SetActiveScene(&scene);
     std::string error;
     REQUIRE(editor.CreateProject(root, "Window Primitives", &error));
     REQUIRE(error.empty());
 
-    Artnae::Entity selection;
-    Artnae::Editor::PanelContext context;
+    Mofai::Entity selection;
+    Mofai::Editor::PanelContext context;
     context.Owner = &editor;
     context.ActiveScene = &scene;
     context.ActiveProject = editor.GetActiveProject();
     context.Assets = editor.GetAssetRegistry();
     context.Selection = &selection;
 
-    Artnae::Editor::ObjectCreationWindow window;
-    Artnae::Editor::InspectorPanel inspector;
+    Mofai::Editor::ObjectCreationWindow window;
+    Mofai::Editor::InspectorPanel inspector;
     const auto renderFrame = [&]() {
         ImGui::NewFrame();
         window.Render(context);
@@ -1999,18 +1999,18 @@ TEST_CASE("Object Creation window switches categories and handles inline errors 
         ImGui::Render();
     };
 
-    REQUIRE(Artnae::Editor::GetObjectCategoryName(Artnae::Editor::ObjectCategory::Objects) ==
+    REQUIRE(Mofai::Editor::GetObjectCategoryName(Mofai::Editor::ObjectCategory::Objects) ==
         "Objects");
-    REQUIRE(Artnae::Editor::GetObjectCategoryName(Artnae::Editor::ObjectCategory::Lights) ==
+    REQUIRE(Mofai::Editor::GetObjectCategoryName(Mofai::Editor::ObjectCategory::Lights) ==
         "Lights");
-    REQUIRE(Artnae::Editor::GetObjectCategoryName(Artnae::Editor::ObjectCategory::Cameras) ==
+    REQUIRE(Mofai::Editor::GetObjectCategoryName(Mofai::Editor::ObjectCategory::Cameras) ==
         "Cameras");
-    REQUIRE(Artnae::Editor::GetObjectCategoryName(Artnae::Editor::ObjectCategory::UI) == "UI");
+    REQUIRE(Mofai::Editor::GetObjectCategoryName(Mofai::Editor::ObjectCategory::UI) == "UI");
 
     editor.ShowObjectCreationWindow();
     REQUIRE(editor.IsObjectCreationWindowOpen());
     window.Open();
-    REQUIRE(window.GetSelectedCategory() == Artnae::Editor::ObjectCategory::Objects);
+    REQUIRE(window.GetSelectedCategory() == Mofai::Editor::ObjectCategory::Objects);
     renderFrame();
     renderFrame();
     ImGuiWindow* creationWindow = ImGui::FindWindowByName("Object Creation");
@@ -2018,33 +2018,33 @@ TEST_CASE("Object Creation window switches categories and handles inline errors 
     REQUIRE_FALSE(creationWindow->Hidden);
     REQUIRE(creationWindow->ContentSize.y > 0.0f);
 
-    for (const auto category : Artnae::Editor::ObjectCategories)
+    for (const auto category : Mofai::Editor::ObjectCategories)
     {
         window.SetSelectedCategory(category);
         renderFrame();
         REQUIRE(window.GetSelectedCategory() == category);
         REQUIRE(ImGui::FindWindowByName("Object Creation")->ContentSize.y > 0.0f);
     }
-    window.SetSelectedCategory(Artnae::Editor::ObjectCategory::Lights);
+    window.SetSelectedCategory(Mofai::Editor::ObjectCategory::Lights);
 
     // Creating a primitive selects it and closes the window; Inspector renders its components.
-    REQUIRE(window.CreatePrimitive(context, Artnae::Editor::PrimitiveType::Sphere));
+    REQUIRE(window.CreatePrimitive(context, Mofai::Editor::PrimitiveType::Sphere));
     REQUIRE_FALSE(window.IsOpen());
     REQUIRE(window.GetLastError().empty());
     selection = editor.GetSelection();
     REQUIRE(selection);
-    REQUIRE(scene.GetRegistry().Has<Artnae::RenderableComponent>(selection));
+    REQUIRE(scene.GetRegistry().Has<Mofai::RenderableComponent>(selection));
     renderFrame();
     REQUIRE_FALSE(window.IsOpen());
     REQUIRE(ImGui::FindWindowByName("Inspector")->ContentSize.y > 0.0f);
 
     // Opening returns to the Objects category and reports creation errors inline without closing.
     window.Open();
-    REQUIRE(window.GetSelectedCategory() == Artnae::Editor::ObjectCategory::Objects);
+    REQUIRE(window.GetSelectedCategory() == Mofai::Editor::ObjectCategory::Objects);
     REQUIRE(window.IsOpen());
 
-    Artnae::Scene projectlessScene;
-    Artnae::Editor::Editor projectless;
+    Mofai::Scene projectlessScene;
+    Mofai::Editor::Editor projectless;
     projectless.SetActiveScene(&projectlessScene);
     context.Owner = &projectless;
     context.ActiveScene = &projectlessScene;
@@ -2052,13 +2052,13 @@ TEST_CASE("Object Creation window switches categories and handles inline errors 
     context.Assets = nullptr;
     context.Selection = &selection;
     renderFrame();
-    REQUIRE_FALSE(window.CreatePrimitive(context, Artnae::Editor::PrimitiveType::Cube));
+    REQUIRE_FALSE(window.CreatePrimitive(context, Mofai::Editor::PrimitiveType::Cube));
     REQUIRE(window.IsOpen());
     REQUIRE_FALSE(window.GetLastError().empty());
     renderFrame();
     REQUIRE(ImGui::FindWindowByName("Object Creation") != nullptr);
     selection = projectless.GetSelection();
-    REQUIRE(selection == Artnae::Entity{});
+    REQUIRE(selection == Mofai::Entity{});
     REQUIRE(window.CreateEmptyEntity(context));
     REQUIRE_FALSE(window.IsOpen());
     REQUIRE(window.GetLastError().empty());

@@ -17,7 +17,7 @@ namespace
 {
     std::filesystem::path ManagerTestRoot(const char* name)
     {
-        return std::filesystem::temp_directory_path() / (std::string{"artnae_project_manager_tests_"} + name);
+        return std::filesystem::temp_directory_path() / (std::string{"mofai_project_manager_tests_"} + name);
     }
 
     void ResetDirectory(const std::filesystem::path& path)
@@ -43,7 +43,7 @@ namespace
 
     std::uint64_t HashText(std::string_view text)
     {
-        return Artnae::HashBytes(std::as_bytes(std::span{text.data(), text.size()}));
+        return Mofai::HashBytes(std::as_bytes(std::span{text.data(), text.size()}));
     }
 
     bool Contains(const std::vector<std::string>& values, std::string_view needle)
@@ -85,7 +85,7 @@ namespace
         return names;
     }
 
-    std::size_t CountRootArtFiles(const std::filesystem::path& root)
+    std::size_t CountRootProjectFiles(const std::filesystem::path& root)
     {
         std::size_t count = 0;
         std::error_code error;
@@ -94,7 +94,7 @@ namespace
              iterator.increment(error))
         {
             if (iterator->is_regular_file(error) && !error &&
-                iterator->path().extension() == ".art")
+                iterator->path().extension() == ".mofai")
             {
                 ++count;
             }
@@ -108,7 +108,7 @@ TEST_CASE("ProjectManager creates a project structure, database, and active proj
     const auto root = ManagerTestRoot("create");
     ResetDirectory(root);
 
-    Artnae::ProjectManager manager;
+    Mofai::ProjectManager manager;
     std::string error;
     REQUIRE_FALSE(manager.HasActiveProject());
     REQUIRE(manager.GetActiveProject() == nullptr);
@@ -116,45 +116,45 @@ TEST_CASE("ProjectManager creates a project structure, database, and active proj
     REQUIRE(error.empty());
     REQUIRE(manager.HasActiveProject());
 
-    const Artnae::Project* project = manager.GetActiveProject();
+    const Mofai::Project* project = manager.GetActiveProject();
     REQUIRE(project != nullptr);
     REQUIRE(project->IsValid());
     REQUIRE(project->GetSettings().Id.IsValid());
     REQUIRE(project->GetSettings().Name == "Infernal Halo");
     REQUIRE(project->GetSettings().Version == "0.1.0");
-    REQUIRE(project->GetSettings().AssetDatabase.generic_string() == ".artnae/assets.artdb");
+    REQUIRE(project->GetSettings().AssetDatabase.generic_string() == ".mofai/assets.artdb");
     REQUIRE(project->GetRoot() == std::filesystem::canonical(root));
 
-    const auto expectedProjectFile = std::filesystem::canonical(root) / "Infernal-Halo.art";
+    const auto expectedProjectFile = std::filesystem::canonical(root) / "Infernal-Halo.mofai";
     REQUIRE(project->GetProjectFilePath() == expectedProjectFile);
-    REQUIRE(project->GetDatabasePath() == std::filesystem::canonical(root) / ".artnae/assets.artdb");
+    REQUIRE(project->GetDatabasePath() == std::filesystem::canonical(root) / ".mofai/assets.artdb");
 
-    for (const char* directory : {"assets", "scenes", "scripts", ".artnae"})
+    for (const char* directory : {"assets", "scenes", "scripts", ".mofai"})
         REQUIRE(std::filesystem::is_directory(root / directory));
     REQUIRE(std::filesystem::is_regular_file(expectedProjectFile));
     REQUIRE(std::filesystem::is_regular_file(project->GetDatabasePath()));
     REQUIRE(project->GetAssetRegistry().GetRecords().empty());
     REQUIRE(project->GetWarnings().empty());
-    REQUIRE(CountRootArtFiles(root) == 1);
+    REQUIRE(CountRootProjectFiles(root) == 1);
 
     const std::string contents = ReadText(expectedProjectFile);
-    REQUIRE(contents.starts_with("artnae_project 1\n"));
+    REQUIRE(contents.starts_with("mofai_project 1\n"));
     REQUIRE(contents.find("name = Infernal Halo\n") != std::string::npos);
     REQUIRE(contents.find("root = .\n") != std::string::npos);
-    REQUIRE(contents.find("asset_database = .artnae/assets.artdb\n") != std::string::npos);
+    REQUIRE(contents.find("asset_database = .mofai/assets.artdb\n") != std::string::npos);
 
-    Artnae::ProjectFileData loaded;
-    REQUIRE(Artnae::ProjectFile::Load(expectedProjectFile, loaded, &error));
+    Mofai::ProjectFileData loaded;
+    REQUIRE(Mofai::ProjectFile::Load(expectedProjectFile, loaded, &error));
     REQUIRE(loaded.Settings == project->GetSettings());
     REQUIRE(loaded.Root == std::filesystem::canonical(root));
 
-    // Re-creating in a non-empty location fails without replacing the active project or adding a .art file.
+    // Re-creating in a non-empty location fails without replacing the active project or adding a .mofai file.
     REQUIRE_FALSE(manager.CreateProject(root, "Second Project", &error));
     REQUIRE_FALSE(error.empty());
     REQUIRE(manager.GetActiveProject() != nullptr);
     REQUIRE(manager.GetActiveProject()->GetSettings().Name == "Infernal Halo");
-    REQUIRE(CountRootArtFiles(root) == 1);
-    REQUIRE_FALSE(std::filesystem::exists(root / "Second-Project.art"));
+    REQUIRE(CountRootProjectFiles(root) == 1);
+    REQUIRE_FALSE(std::filesystem::exists(root / "Second-Project.mofai"));
 
     REQUIRE_FALSE(manager.CreateProject(ManagerTestRoot("create_bad_name"), "Bad/Name", &error));
     REQUIRE_FALSE(error.empty());
@@ -168,30 +168,30 @@ TEST_CASE("ProjectManager opens projects, restores settings and assets, and supp
     const auto root = ManagerTestRoot("open");
     ResetDirectory(root);
 
-    Artnae::ProjectManager creator;
+    Mofai::ProjectManager creator;
     std::string error;
     REQUIRE(creator.CreateProject(root, "Infernal Halo", &error));
     WriteText(root / "assets/hero.png", "hero-bytes");
 
-    Artnae::ProjectManager opener;
-    REQUIRE(opener.OpenProject(root / "Infernal-Halo.art", &error));
+    Mofai::ProjectManager opener;
+    REQUIRE(opener.OpenProject(root / "Infernal-Halo.mofai", &error));
     REQUIRE(error.empty());
-    const Artnae::Project* opened = opener.GetActiveProject();
+    const Mofai::Project* opened = opener.GetActiveProject();
     REQUIRE(opened != nullptr);
     REQUIRE(opened->IsValid());
     REQUIRE(opened->GetSettings() == creator.GetActiveProject()->GetSettings());
     REQUIRE(opened->GetRoot() == std::filesystem::canonical(root));
     REQUIRE(opened->GetAssetRegistry().GetRecords().size() == 1);
 
-    const Artnae::AssetRecord* hero = opened->GetAssetRegistry().FindByPath("assets/hero.png");
+    const Mofai::AssetRecord* hero = opened->GetAssetRegistry().FindByPath("assets/hero.png");
     REQUIRE(hero != nullptr);
-    REQUIRE(hero->Type == Artnae::AssetType::Texture);
+    REQUIRE(hero->Type == Mofai::AssetType::Texture);
     REQUIRE(hero->ContentHash == HashText("hero-bytes"));
-    const Artnae::AssetId heroId = hero->Id;
+    const Mofai::AssetId heroId = hero->Id;
     REQUIRE(std::filesystem::is_regular_file(opened->GetDatabasePath()));
 
-    // The .art project file itself is not indexed as an asset.
-    REQUIRE(opened->GetAssetRegistry().FindByPath("Infernal-Halo.art") == nullptr);
+    // The .mofai project file itself is not indexed as an asset.
+    REQUIRE(opened->GetAssetRegistry().FindByPath("Infernal-Halo.mofai") == nullptr);
 
     // Moving the whole project folder keeps settings and GUIDs valid.
     const auto movedRoot = ManagerTestRoot("open_moved");
@@ -199,15 +199,15 @@ TEST_CASE("ProjectManager opens projects, restores settings and assets, and supp
     std::filesystem::remove_all(movedRoot, filesystemError);
     std::filesystem::rename(root, movedRoot);
 
-    Artnae::ProjectManager movedManager;
-    REQUIRE(movedManager.OpenProject(movedRoot / "Infernal-Halo.art", &error));
+    Mofai::ProjectManager movedManager;
+    REQUIRE(movedManager.OpenProject(movedRoot / "Infernal-Halo.mofai", &error));
     REQUIRE(error.empty());
-    const Artnae::Project* moved = movedManager.GetActiveProject();
+    const Mofai::Project* moved = movedManager.GetActiveProject();
     REQUIRE(moved != nullptr);
     REQUIRE(moved->GetSettings() == opened->GetSettings());
     REQUIRE(moved->GetRoot() == std::filesystem::canonical(movedRoot));
-    REQUIRE(moved->GetDatabasePath() == std::filesystem::canonical(movedRoot) / ".artnae/assets.artdb");
-    const Artnae::AssetRecord* movedHero =
+    REQUIRE(moved->GetDatabasePath() == std::filesystem::canonical(movedRoot) / ".mofai/assets.artdb");
+    const Mofai::AssetRecord* movedHero =
         moved->GetAssetRegistry().FindByPath("assets/hero.png");
     REQUIRE(movedHero != nullptr);
     REQUIRE(movedHero->Id == heroId);
@@ -231,26 +231,26 @@ TEST_CASE("ProjectManager imports existing folders without modifying user files"
     const auto snapshot = SnapshotFiles(root);
     REQUIRE(snapshot.size() == 5);
 
-    Artnae::ProjectManager manager;
+    Mofai::ProjectManager manager;
     std::string error;
     REQUIRE(manager.ImportFolder(root, "Imported Game", &error));
     REQUIRE(error.empty());
-    const Artnae::Project* project = manager.GetActiveProject();
+    const Mofai::Project* project = manager.GetActiveProject();
     REQUIRE(project != nullptr);
     REQUIRE(project->IsValid());
     REQUIRE(project->GetSettings().Name == "Imported Game");
     REQUIRE(project->GetRoot() == std::filesystem::canonical(root));
 
-    // Only the .art file and .artnae folder were added at the project root.
-    REQUIRE(std::filesystem::is_regular_file(root / "Imported-Game.art"));
-    REQUIRE(std::filesystem::is_directory(root / ".artnae"));
-    REQUIRE(std::filesystem::is_regular_file(root / ".artnae/assets.artdb"));
+    // Only the .mofai file and .mofai folder were added at the project root.
+    REQUIRE(std::filesystem::is_regular_file(root / "Imported-Game.mofai"));
+    REQUIRE(std::filesystem::is_directory(root / ".mofai"));
+    REQUIRE(std::filesystem::is_regular_file(root / ".mofai/assets.artdb"));
     REQUIRE_FALSE(std::filesystem::exists(root / "assets"));
     REQUIRE_FALSE(std::filesystem::exists(root / "scenes"));
     REQUIRE_FALSE(std::filesystem::exists(root / "scripts"));
 
     const std::vector<std::string> expectedEntries{
-        ".artnae", "Imported-Game.art", "README.md", "materials", "shaders", "textures"
+        ".mofai", "Imported-Game.mofai", "README.md", "materials", "shaders", "textures"
     };
     REQUIRE(RootEntryNames(root) == expectedEntries);
 
@@ -263,12 +263,12 @@ TEST_CASE("ProjectManager imports existing folders without modifying user files"
     const auto& registry = project->GetAssetRegistry();
     REQUIRE(registry.GetRecords().size() == 5);
     REQUIRE(registry.GetWarnings().empty());
-    REQUIRE(registry.FindByPath("Imported-Game.art") == nullptr);
+    REQUIRE(registry.FindByPath("Imported-Game.mofai") == nullptr);
 
-    const Artnae::AssetRecord* material = registry.FindByPath("materials/checker.artmat");
-    const Artnae::AssetRecord* vertex = registry.FindByPath("shaders/mesh.vert");
-    const Artnae::AssetRecord* fragment = registry.FindByPath("shaders/mesh.frag");
-    const Artnae::AssetRecord* texture = registry.FindByPath("textures/checker.ppm");
+    const Mofai::AssetRecord* material = registry.FindByPath("materials/checker.artmat");
+    const Mofai::AssetRecord* vertex = registry.FindByPath("shaders/mesh.vert");
+    const Mofai::AssetRecord* fragment = registry.FindByPath("shaders/mesh.frag");
+    const Mofai::AssetRecord* texture = registry.FindByPath("textures/checker.ppm");
     REQUIRE(material != nullptr);
     REQUIRE(vertex != nullptr);
     REQUIRE(fragment != nullptr);
@@ -281,25 +281,25 @@ TEST_CASE("ProjectManager imports existing folders without modifying user files"
     std::filesystem::remove_all(root);
 }
 
-TEST_CASE("ProjectManager import opens an existing .art instead of creating a new project")
+TEST_CASE("ProjectManager import opens an existing .mofai instead of creating a new project")
 {
-    const auto root = ManagerTestRoot("import_existing_art");
+    const auto root = ManagerTestRoot("import_existing_mofai");
     ResetDirectory(root);
 
-    Artnae::ProjectManager creator;
+    Mofai::ProjectManager creator;
     std::string error;
     REQUIRE(creator.CreateProject(root, "Original Project", &error));
     WriteText(root / "notes.txt", "notes");
 
-    Artnae::ProjectManager importer;
+    Mofai::ProjectManager importer;
     REQUIRE(importer.ImportFolder(root, "Different Name", &error));
     REQUIRE(error.empty());
     REQUIRE(importer.HasActiveProject());
-    const Artnae::Project* project = importer.GetActiveProject();
+    const Mofai::Project* project = importer.GetActiveProject();
     REQUIRE(project->GetSettings().Name == "Original Project");
-    REQUIRE(project->GetProjectFilePath() == std::filesystem::canonical(root) / "Original-Project.art");
-    REQUIRE_FALSE(std::filesystem::exists(root / "Different-Name.art"));
-    REQUIRE(CountRootArtFiles(root) == 1);
+    REQUIRE(project->GetProjectFilePath() == std::filesystem::canonical(root) / "Original-Project.mofai");
+    REQUIRE_FALSE(std::filesystem::exists(root / "Different-Name.mofai"));
+    REQUIRE(CountRootProjectFiles(root) == 1);
     REQUIRE(project->GetAssetRegistry().FindByPath("notes.txt") != nullptr);
 
     std::filesystem::remove_all(root);
@@ -313,15 +313,15 @@ TEST_CASE("ProjectManager derives a valid project name when importing with an em
     std::filesystem::create_directories(folder);
     WriteText(folder / "textures/tile.png", "tile");
 
-    Artnae::ProjectManager manager;
+    Mofai::ProjectManager manager;
     std::string error;
     REQUIRE(manager.ImportFolder(folder, &error));
     REQUIRE(error.empty());
-    const Artnae::Project* project = manager.GetActiveProject();
+    const Mofai::Project* project = manager.GetActiveProject();
     REQUIRE(project != nullptr);
     REQUIRE(project->GetSettings().Name == "My Cool Project");
-    REQUIRE(std::filesystem::is_regular_file(folder / "My-Cool-Project.art"));
-    REQUIRE(CountRootArtFiles(folder) == 1);
+    REQUIRE(std::filesystem::is_regular_file(folder / "My-Cool-Project.mofai"));
+    REQUIRE(CountRootProjectFiles(folder) == 1);
     REQUIRE_FALSE(std::filesystem::exists(folder / "assets"));
     REQUIRE(project->GetAssetRegistry().FindByPath("textures/tile.png") != nullptr);
 
@@ -333,59 +333,59 @@ TEST_CASE("ProjectManager recovers from corrupt asset databases and rejects unsu
     const auto root = ManagerTestRoot("corrupt_recovery");
     ResetDirectory(root);
 
-    Artnae::ProjectManager creator;
+    Mofai::ProjectManager creator;
     std::string error;
     REQUIRE(creator.CreateProject(root, "Recovery Project", &error));
     WriteText(root / "assets/hero.txt", "hero-data");
 
-    Artnae::ProjectManager firstOpen;
-    REQUIRE(firstOpen.OpenProject(root / "Recovery-Project.art", &error));
+    Mofai::ProjectManager firstOpen;
+    REQUIRE(firstOpen.OpenProject(root / "Recovery-Project.mofai", &error));
     REQUIRE(error.empty());
-    const Artnae::AssetRecord* originalHero =
+    const Mofai::AssetRecord* originalHero =
         firstOpen.GetActiveProject()->GetAssetRegistry().FindByPath("assets/hero.txt");
     REQUIRE(originalHero != nullptr);
-    const Artnae::AssetId originalHeroId = originalHero->Id;
+    const Mofai::AssetId originalHeroId = originalHero->Id;
     const auto databasePath = firstOpen.GetActiveProject()->GetDatabasePath();
     REQUIRE(std::filesystem::is_regular_file(databasePath));
 
     // Simulate a malformed database left on disk.
     WriteText(databasePath, "this is not an asset database\n");
 
-    Artnae::ProjectManager recovered;
-    REQUIRE(recovered.OpenProject(root / "Recovery-Project.art", &error));
+    Mofai::ProjectManager recovered;
+    REQUIRE(recovered.OpenProject(root / "Recovery-Project.mofai", &error));
     REQUIRE(error.empty());
-    const Artnae::Project* project = recovered.GetActiveProject();
+    const Mofai::Project* project = recovered.GetActiveProject();
     REQUIRE(project != nullptr);
     const auto warnings = project->GetWarnings();
     REQUIRE(Contains(warnings, "GUIDs may change"));
     REQUIRE(Contains(warnings, "corrupt"));
     REQUIRE(std::filesystem::is_regular_file(std::filesystem::path{databasePath.string() + ".corrupt"}));
 
-    const Artnae::AssetRecord* rebuiltHero =
+    const Mofai::AssetRecord* rebuiltHero =
         project->GetAssetRegistry().FindByPath("assets/hero.txt");
     REQUIRE(rebuiltHero != nullptr);
     REQUIRE(rebuiltHero->Id != originalHeroId);
     REQUIRE(rebuiltHero->ContentHash == originalHero->ContentHash);
-    const Artnae::AssetId rebuiltHeroId = rebuiltHero->Id;
+    const Mofai::AssetId rebuiltHeroId = rebuiltHero->Id;
 
     // The rebuilt database is valid and no longer triggers recovery warnings on the next open.
-    Artnae::ProjectManager reopened;
-    REQUIRE(reopened.OpenProject(root / "Recovery-Project.art", &error));
+    Mofai::ProjectManager reopened;
+    REQUIRE(reopened.OpenProject(root / "Recovery-Project.mofai", &error));
     REQUIRE(error.empty());
     REQUIRE_FALSE(Contains(reopened.GetActiveProject()->GetWarnings(), "GUIDs may change"));
-    const Artnae::AssetRecord* persistedHero =
+    const Mofai::AssetRecord* persistedHero =
         reopened.GetActiveProject()->GetAssetRegistry().FindByPath("assets/hero.txt");
     REQUIRE(persistedHero != nullptr);
     REQUIRE(persistedHero->Id == rebuiltHeroId);
 
     // Unsupported database versions fail to open without overwriting the file or active project.
-    WriteText(databasePath, "artnae_assets 999\n");
-    const Artnae::ProjectSettings sentinel = reopened.GetActiveProject()->GetSettings();
-    REQUIRE_FALSE(reopened.OpenProject(root / "Recovery-Project.art", &error));
+    WriteText(databasePath, "mofai_assets 999\n");
+    const Mofai::ProjectSettings sentinel = reopened.GetActiveProject()->GetSettings();
+    REQUIRE_FALSE(reopened.OpenProject(root / "Recovery-Project.mofai", &error));
     REQUIRE(error.find("Unsupported") != std::string::npos);
     REQUIRE(reopened.HasActiveProject());
     REQUIRE(reopened.GetActiveProject()->GetSettings() == sentinel);
-    REQUIRE(ReadText(databasePath) == "artnae_assets 999\n");
+    REQUIRE(ReadText(databasePath) == "mofai_assets 999\n");
 
     std::filesystem::remove_all(root);
 }
@@ -395,13 +395,13 @@ TEST_CASE("ProjectManager rejects invalid project files and keeps the active pro
     const auto root = ManagerTestRoot("invalid_inputs");
     ResetDirectory(root);
 
-    Artnae::ProjectManager manager;
+    Mofai::ProjectManager manager;
     std::string error;
     REQUIRE(manager.CreateProject(root, "Valid Project", &error));
-    const Artnae::ProjectSettings activeSettings = manager.GetActiveProject()->GetSettings();
+    const Mofai::ProjectSettings activeSettings = manager.GetActiveProject()->GetSettings();
     const auto activeFile = manager.GetActiveProject()->GetProjectFilePath();
 
-    const auto badFile = ManagerTestRoot("invalid_inputs_bad.art");
+    const auto badFile = ManagerTestRoot("invalid_inputs_bad.mofai");
     WriteText(badFile, "not_a_project 1\n");
     REQUIRE_FALSE(manager.OpenProject(badFile, &error));
     REQUIRE_FALSE(error.empty());
@@ -409,7 +409,7 @@ TEST_CASE("ProjectManager rejects invalid project files and keeps the active pro
     REQUIRE(manager.GetActiveProject()->GetSettings() == activeSettings);
     REQUIRE(manager.GetActiveProject()->GetProjectFilePath() == activeFile);
 
-    REQUIRE_FALSE(manager.OpenProject(root / "missing.art", &error));
+    REQUIRE_FALSE(manager.OpenProject(root / "missing.mofai", &error));
     REQUIRE_FALSE(error.empty());
     REQUIRE(manager.GetActiveProject()->GetSettings() == activeSettings);
 
@@ -420,7 +420,7 @@ TEST_CASE("ProjectManager rejects invalid project files and keeps the active pro
     REQUIRE_FALSE(error.empty());
     REQUIRE(manager.GetActiveProject()->GetSettings() == activeSettings);
     REQUIRE(ReadText(nonEmpty / "existing.txt") == "keep");
-    REQUIRE(CountRootArtFiles(nonEmpty) == 0);
+    REQUIRE(CountRootProjectFiles(nonEmpty) == 0);
 
     REQUIRE_FALSE(manager.ImportFolder(ManagerTestRoot("missing_folder"), "Name", &error));
     REQUIRE_FALSE(error.empty());
@@ -429,4 +429,83 @@ TEST_CASE("ProjectManager rejects invalid project files and keeps the active pro
     std::filesystem::remove_all(root);
     std::filesystem::remove(badFile);
     std::filesystem::remove_all(nonEmpty);
+}
+
+TEST_CASE("ProjectManager opens legacy .art projects with .artnae metadata without overwriting data")
+{
+    const auto root = ManagerTestRoot("legacy_project");
+    ResetDirectory(root);
+
+    Mofai::ProjectManager creator;
+    std::string error;
+    REQUIRE(creator.CreateProject(root, "Legacy Game", &error));
+    WriteText(root / "assets/hero.txt", "legacy-hero-data");
+
+    Mofai::ProjectManager firstOpen;
+    REQUIRE(firstOpen.OpenProject(root / "Legacy-Game.mofai", &error));
+    REQUIRE(error.empty());
+    const Mofai::AssetId originalHeroId =
+        firstOpen.GetActiveProject()->GetAssetRegistry().FindByPath("assets/hero.txt")->Id;
+
+    // Convert the generated project into the old Artnae layout and formats.
+    const auto newProjectFile = root / "Legacy-Game.mofai";
+    const auto legacyProjectFile = root / "Legacy-Game.art";
+    std::error_code filesystemError;
+    std::filesystem::rename(root / ".mofai", root / ".artnae", filesystemError);
+    REQUIRE_FALSE(filesystemError);
+    {
+        std::string projectText = ReadText(newProjectFile);
+        const std::string oldHeader = "mofai_project 1\n";
+        const std::string legacyHeader = "artnae_project 1\n";
+        REQUIRE(projectText.starts_with(oldHeader));
+        projectText.replace(0, oldHeader.size(), legacyHeader);
+        const std::string oldDatabase = ".mofai/assets.artdb";
+        const std::string legacyDatabase = ".artnae/assets.artdb";
+        const auto databasePosition = projectText.find(oldDatabase);
+        REQUIRE(databasePosition != std::string::npos);
+        projectText.replace(databasePosition, oldDatabase.size(), legacyDatabase);
+        WriteText(legacyProjectFile, projectText);
+        std::filesystem::remove(newProjectFile, filesystemError);
+    }
+    const auto legacyDatabasePath = root / ".artnae/assets.artdb";
+    {
+        std::string databaseText = ReadText(legacyDatabasePath);
+        const std::string oldHeader = "mofai_assets 1\n";
+        const std::string legacyHeader = "artnae_assets 1\n";
+        REQUIRE(databaseText.starts_with(oldHeader));
+        databaseText.replace(0, oldHeader.size(), legacyHeader);
+        WriteText(legacyDatabasePath, databaseText);
+    }
+    const std::string legacyProjectSnapshot = ReadText(legacyProjectFile);
+    const std::string legacyDatabaseSnapshot = ReadText(legacyDatabasePath);
+    const std::string legacyAssetSnapshot = ReadText(root / "assets/hero.txt");
+
+    Mofai::ProjectManager opener;
+    REQUIRE(opener.OpenProject(legacyProjectFile, &error));
+    REQUIRE(error.empty());
+    const Mofai::Project* project = opener.GetActiveProject();
+    REQUIRE(project != nullptr);
+    REQUIRE(project->IsValid());
+    REQUIRE(project->GetSettings().Name == "Legacy Game");
+    REQUIRE(project->GetSettings().AssetDatabase.generic_string() == ".artnae/assets.artdb");
+    REQUIRE(project->GetProjectFilePath() == std::filesystem::canonical(legacyProjectFile));
+    REQUIRE(project->GetDatabasePath() == std::filesystem::canonical(legacyDatabasePath));
+    REQUIRE_FALSE(std::filesystem::exists(root / ".mofai"));
+    REQUIRE(ReadText(legacyProjectFile) == legacyProjectSnapshot);
+    REQUIRE(ReadText(legacyDatabasePath) == legacyDatabaseSnapshot);
+    REQUIRE(ReadText(root / "assets/hero.txt") == legacyAssetSnapshot);
+    const Mofai::AssetRecord* hero = project->GetAssetRegistry().FindByPath("assets/hero.txt");
+    REQUIRE(hero != nullptr);
+    REQUIRE(hero->Id == originalHeroId);
+
+    // Importing the same folder opens the existing legacy project rather than creating new metadata.
+    Mofai::ProjectManager importer;
+    REQUIRE(importer.ImportFolder(root, "Different Name", &error));
+    REQUIRE(error.empty());
+    REQUIRE(importer.GetActiveProject()->GetProjectFilePath() ==
+        std::filesystem::canonical(legacyProjectFile));
+    REQUIRE_FALSE(std::filesystem::exists(root / ".mofai"));
+    REQUIRE(ReadText(legacyProjectFile) == legacyProjectSnapshot);
+
+    std::filesystem::remove_all(root);
 }

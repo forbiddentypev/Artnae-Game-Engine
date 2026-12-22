@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace Artnae::Tests
+namespace Mofai::Tests
 {
     NENUM(ScriptVisible)
     enum class FixtureMode
@@ -31,7 +31,7 @@ namespace Artnae::Tests
         void Step(float) {}
     };
 
-    class FixtureBase : public Artnae::Reflection::NObject
+    class FixtureBase : public Mofai::Reflection::NObject
     {
         NCLASS(Abstract)
 

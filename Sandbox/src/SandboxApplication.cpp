@@ -1,16 +1,16 @@
-#include <Artnae/Engine.h>
+#include <Mofai/Mofai.h>
 #include <Runtime/Runtime.h>
 
 #include <utility>
 
 namespace
 {
-    class SandboxApplication final : public Artnae::Application
+    class SandboxApplication final : public Mofai::Application
     {
     public:
         explicit SandboxApplication(std::filesystem::path startupProjectFile = {})
-            : Application(Artnae::WindowProperties{
-                .Title = "Artnae Sandbox",
+            : Application(Mofai::WindowProperties{
+                .Title = "Mofai Sandbox",
                 .Width = 1280,
                 .Height = 720,
                 .Resizable = true,
@@ -18,13 +18,13 @@ namespace
             }),
               m_StartupProjectFile(std::move(startupProjectFile))
         {
-            GetInputMapping().BindKey("Exit", Artnae::KeyCode::Escape);
+            GetInputMapping().BindKey("Exit", Mofai::KeyCode::Escape);
             m_CameraTransform.Position = {0.0f, 0.0f, 3.5f};
             m_Camera.SetPerspective(45.0f, 16.0f / 9.0f, 0.1f, 100.0f);
         }
 
     protected:
-        bool OnNativeEvent(const Artnae::NativeWindowEvent& event) override
+        bool OnNativeEvent(const Mofai::NativeWindowEvent& event) override
         {
             return m_UI.ProcessEvent(event);
         }
@@ -38,14 +38,14 @@ namespace
             m_Renderer.Destroy();
         }
 
-        void OnUpdate(Artnae::TimeStep deltaTime) override
+        void OnUpdate(Mofai::TimeStep deltaTime) override
         {
             if (!m_Renderer.IsReady())
             {
                 std::string error;
                 if (!m_Renderer.Create(GetWindow(), &error))
                 {
-                    ARTNAE_CORE_ERROR("Failed to initialize renderer: {}", error);
+                    MF_CORE_ERROR("Failed to initialize renderer: {}", error);
                     Close();
                     return;
                 }
@@ -53,22 +53,22 @@ namespace
                 m_Editor.SetNativeWindowHandle(GetWindow().GetNativeHandle());
                 if (!m_UI.Initialize(GetWindow(), {}, &error))
                 {
-                    ARTNAE_CORE_ERROR("Failed to initialize UI: {}", error);
+                    MF_CORE_ERROR("Failed to initialize UI: {}", error);
                     Close();
                     return;
                 }
                 if (!m_Editor.InitializeViewportRenderer(m_Renderer, &error))
                 {
-                    ARTNAE_CORE_ERROR("Failed to initialize viewport renderer: {}", error);
+                    MF_CORE_ERROR("Failed to initialize viewport renderer: {}", error);
                     if (!m_Editor.IsViewportRendererInitialized())
                     {
                         Close();
                         return;
                     }
                 }
-                if (!m_Editor.SetLayoutFile(Artnae::Editor::Editor::GetDefaultLayoutFilePath(), &error))
+                if (!m_Editor.SetLayoutFile(Mofai::Editor::Editor::GetDefaultLayoutFilePath(), &error))
                 {
-                    ARTNAE_CORE_ERROR("Failed to configure editor layout persistence: {}", error);
+                    MF_CORE_ERROR("Failed to configure editor layout persistence: {}", error);
                     Close();
                     return;
                 }
@@ -77,7 +77,7 @@ namespace
                     std::string projectError;
                     if (!m_Editor.OpenProject(m_StartupProjectFile, &projectError))
                     {
-                        ARTNAE_CORE_ERROR("Failed to open project '{}': {}",
+                        MF_CORE_ERROR("Failed to open project '{}': {}",
                             m_StartupProjectFile.string(), projectError);
                         m_Editor.AddConsoleMessage("Failed to open project: " + projectError);
                         m_Editor.GetOrCreateProjectHub().SetOpenProjectPath(m_StartupProjectFile);
@@ -109,8 +109,8 @@ namespace
             m_Editor.TickPlay(deltaTime.GetSeconds());
             m_Editor.PrepareFrame(m_UI);
 
-            Artnae::RenderTargetView gameImage;
-            Artnae::RenderTargetView viewportImage;
+            Mofai::RenderTargetView gameImage;
+            Mofai::RenderTargetView viewportImage;
             const std::pair<int, int> gameSize = m_Editor.GetGameRenderSize();
             const std::pair<int, int> viewportSize = m_Editor.GetViewportRenderSize();
             if (!EnsureRenderTarget(m_GameTarget, gameSize, gameImage) ||
@@ -142,9 +142,9 @@ namespace
 
     private:
         bool EnsureRenderTarget(
-            Artnae::RenderTargetHandle& target,
+            Mofai::RenderTargetHandle& target,
             std::pair<int, int> dimensions,
-            Artnae::RenderTargetView& image)
+            Mofai::RenderTargetView& image)
         {
             image = {};
             if (dimensions.first <= 0 || dimensions.second <= 0)
@@ -163,19 +163,19 @@ namespace
             {
                 if (!m_Renderer.CreateRenderTarget(dimensions.first, dimensions.second, target, &error))
                 {
-                    ARTNAE_CORE_ERROR("Failed to create editor render target: {}", error);
+                    MF_CORE_ERROR("Failed to create editor render target: {}", error);
                     return false;
                 }
             }
             else
             {
-                Artnae::RenderTargetView current;
+                Mofai::RenderTargetView current;
                 if (!m_Renderer.GetRenderTargetView(target, current) ||
                     current.Width != dimensions.first || current.Height != dimensions.second)
                 {
                     if (!m_Renderer.ResizeRenderTarget(target, dimensions.first, dimensions.second, &error))
                     {
-                        ARTNAE_CORE_ERROR("Failed to resize editor render target: {}", error);
+                        MF_CORE_ERROR("Failed to resize editor render target: {}", error);
                         return false;
                     }
                 }
@@ -183,7 +183,7 @@ namespace
 
             if (!m_Renderer.GetRenderTargetView(target, image))
             {
-                ARTNAE_CORE_ERROR("Failed to obtain editor render target view.");
+                MF_CORE_ERROR("Failed to obtain editor render target view.");
                 return false;
             }
             return true;
@@ -197,7 +197,7 @@ namespace
             std::string error;
             if (!m_Editor.RenderViewport(m_Renderer, m_ViewportTarget, &error))
             {
-                ARTNAE_CORE_ERROR("Failed to render editor viewport: {}", error);
+                MF_CORE_ERROR("Failed to render editor viewport: {}", error);
                 return false;
             }
             return true;
@@ -210,17 +210,17 @@ namespace
 
             if (!m_Renderer.BeginRenderTarget(m_GameTarget, {0.035f, 0.055f, 0.09f, 1.0f}))
                 return false;
-            if (m_Editor.GetPlayState() != Artnae::Editor::PlayState::Editing)
+            if (m_Editor.GetPlayState() != Mofai::Editor::PlayState::Editing)
                 m_Editor.DrawPlayScene(dimensions.first, dimensions.second);
             else if (auto* scene = m_Editor.GetActiveScene())
             {
                 bool cameraFound = false;
-                scene->GetRegistry().Each<Artnae::CameraComponent, Artnae::Transform>(
-                    [&](Artnae::Entity entity, const auto& camera, const auto&) {
+                scene->GetRegistry().Each<Mofai::CameraComponent, Mofai::Transform>(
+                    [&](Mofai::Entity entity, const auto& camera, const auto&) {
                         if (!camera.Primary || cameraFound) return;
                         cameraFound = true;
                         const float aspect = float(dimensions.first) / float(dimensions.second);
-                        Artnae::Camera projection;
+                        Mofai::Camera projection;
                         if (camera.Orthographic)
                             projection.SetOrthographic(camera.OrthographicHeight, aspect, camera.NearPlane, camera.FarPlane);
                         else projection.SetPerspective(camera.VerticalFovDegrees, aspect, camera.NearPlane, camera.FarPlane);
@@ -236,14 +236,14 @@ namespace
             return endSucceeded;
         }
 
-        Artnae::Renderer m_Renderer;
-        Artnae::UI::ImGuiLayer m_UI;
-        Artnae::Editor::Editor m_Editor;
+        Mofai::Renderer m_Renderer;
+        Mofai::UI::ImGuiLayer m_UI;
+        Mofai::Editor::Editor m_Editor;
         std::filesystem::path m_StartupProjectFile;
-        Artnae::Camera m_Camera;
-        Artnae::Transform m_CameraTransform;
-        Artnae::RenderTargetHandle m_GameTarget;
-        Artnae::RenderTargetHandle m_ViewportTarget;
-        Artnae::Scene m_Scene;
+        Mofai::Camera m_Camera;
+        Mofai::Transform m_CameraTransform;
+        Mofai::RenderTargetHandle m_GameTarget;
+        Mofai::RenderTargetHandle m_ViewportTarget;
+        Mofai::Scene m_Scene;
     };
 }

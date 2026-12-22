@@ -12,7 +12,7 @@
 
 namespace
 {
-    std::array<unsigned char, 4> ReadPixel(const Artnae::RenderTargetView& view, const Artnae::Math::Vector2& point)
+    std::array<unsigned char, 4> ReadPixel(const Mofai::RenderTargetView& view, const Mofai::Math::Vector2& point)
     {
         std::array<unsigned char, 4> pixel{};
         GLint previous = 0;
@@ -33,9 +33,9 @@ namespace
 
 TEST_CASE("Gizmo handles respect depth and highlight on top of occluders")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
-    if (!std::getenv("ARTNAE_REQUIRE_GRAPHICS_TEST") && !std::getenv("DISPLAY") &&
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
+    if (!std::getenv("MF_REQUIRE_GRAPHICS_TEST") && !std::getenv("DISPLAY") &&
         !std::getenv("WAYLAND_DISPLAY"))
         SKIP("No display available for gizmo graphics test.");
 

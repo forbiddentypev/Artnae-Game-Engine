@@ -7,8 +7,8 @@
 
 namespace
 {
-    using namespace Artnae;
-    namespace TM = Artnae::Editor::TransformMath;
+    using namespace Mofai;
+    namespace TM = Mofai::Editor::TransformMath;
     constexpr float Tolerance = 0.0002f;
 
     bool Near(const Math::Vector3& a, const Math::Vector3& b)
@@ -33,8 +33,8 @@ namespace
 
 TEST_CASE("TransformMath composes and decomposes hierarchical TRS")
 {
-    using namespace Artnae;
-    namespace TM = Artnae::Editor::TransformMath;
+    using namespace Mofai;
+    namespace TM = Mofai::Editor::TransformMath;
     Scene scene;
     const Entity root = scene.CreateEntity();
     const Entity child = scene.CreateEntity();
@@ -61,8 +61,8 @@ TEST_CASE("TransformMath composes and decomposes hierarchical TRS")
 
 TEST_CASE("TransformMath world position is exact with rotated nonuniform parents")
 {
-    using namespace Artnae;
-    namespace TM = Artnae::Editor::TransformMath;
+    using namespace Mofai;
+    namespace TM = Mofai::Editor::TransformMath;
     Scene scene;
     const Entity root = scene.CreateEntity();
     const Entity child = scene.CreateEntity();
@@ -88,8 +88,8 @@ TEST_CASE("TransformMath world position is exact with rotated nonuniform parents
 
 TEST_CASE("TransformMath world rotation and scale use the captured pose")
 {
-    using namespace Artnae;
-    namespace TM = Artnae::Editor::TransformMath;
+    using namespace Mofai;
+    namespace TM = Mofai::Editor::TransformMath;
     Scene scene;
     const Entity parent = scene.CreateEntity();
     const Entity child = scene.CreateEntity();
@@ -137,8 +137,8 @@ TEST_CASE("TransformMath world rotation and scale use the captured pose")
 
 TEST_CASE("TransformMath local operations validate results and restore exact snapshots")
 {
-    using namespace Artnae;
-    namespace TM = Artnae::Editor::TransformMath;
+    using namespace Mofai;
+    namespace TM = Mofai::Editor::TransformMath;
     Scene scene;
     const Entity parent = scene.CreateEntity();
     const Entity child = scene.CreateEntity();

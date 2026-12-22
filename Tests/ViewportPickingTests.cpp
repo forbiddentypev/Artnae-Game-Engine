@@ -9,8 +9,8 @@
 
 namespace
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
 
     Ed::ViewportInput ClickInput()
     {
@@ -25,8 +25,8 @@ namespace
 
 TEST_CASE("Viewport picking intersects transformed bounds in world distance order")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
     Scene scene;
     const Entity parent = scene.CreateEntity();
     const Entity child = scene.CreateEntity();
@@ -62,8 +62,8 @@ TEST_CASE("Viewport picking intersects transformed bounds in world distance orde
 
 TEST_CASE("Viewport click ownership cancels drags and navigation and scene changes")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
     Scene scene;
     Scene other;
     const Entity entity = scene.CreateEntity();
@@ -116,8 +116,8 @@ TEST_CASE("Viewport click ownership cancels drags and navigation and scene chang
 
 TEST_CASE("Viewport center ray remains accurate after aspect changes")
 {
-    using namespace Artnae;
-    namespace Ed = Artnae::Editor;
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
     Scene scene;
     const Entity entity = scene.CreateEntity();
     const std::array candidates{Ed::ViewportPickCandidate{entity, Math::Matrix4{1},

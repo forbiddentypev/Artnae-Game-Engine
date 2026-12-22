@@ -11,8 +11,8 @@
 
 TEST_CASE("Math vectors support expected arithmetic")
 {
-    const Artnae::Math::Vector3 a{1.0f, 2.0f, 3.0f};
-    const Artnae::Math::Vector3 b{2.0f, 1.0f, 0.0f};
+    const Mofai::Math::Vector3 a{1.0f, 2.0f, 3.0f};
+    const Mofai::Math::Vector3 b{2.0f, 1.0f, 0.0f};
     const auto result = a + b;
     REQUIRE(result.x == Catch::Approx(3.0f));
     REQUIRE(result.y == Catch::Approx(3.0f));
@@ -21,9 +21,9 @@ TEST_CASE("Math vectors support expected arithmetic")
 
 TEST_CASE("Transform matrix applies translation")
 {
-    Artnae::Transform transform;
+    Mofai::Transform transform;
     transform.Position = {2.0f, -1.0f, 4.0f};
-    const auto transformedOrigin = transform.GetMatrix() * Artnae::Math::Vector4{0.0f, 0.0f, 0.0f, 1.0f};
+    const auto transformedOrigin = transform.GetMatrix() * Mofai::Math::Vector4{0.0f, 0.0f, 0.0f, 1.0f};
     REQUIRE(transformedOrigin.x == Catch::Approx(2.0f));
     REQUIRE(transformedOrigin.y == Catch::Approx(-1.0f));
     REQUIRE(transformedOrigin.z == Catch::Approx(4.0f));
@@ -31,12 +31,12 @@ TEST_CASE("Transform matrix applies translation")
 
 TEST_CASE("Camera produces perspective projection and view matrices")
 {
-    Artnae::Camera camera;
+    Mofai::Camera camera;
     camera.SetPerspective(60.0f, 16.0f / 9.0f, 0.1f, 100.0f);
-    Artnae::Transform cameraTransform;
+    Mofai::Transform cameraTransform;
     cameraTransform.Position.z = 3.0f;
     const auto clip = camera.GetProjectionMatrix() * camera.GetViewMatrix(cameraTransform) *
-        Artnae::Math::Vector4{0.0f, 0.0f, 0.0f, 1.0f};
+        Mofai::Math::Vector4{0.0f, 0.0f, 0.0f, 1.0f};
     REQUIRE(clip.w > 0.0f);
     REQUIRE(std::isfinite(clip.x));
     REQUIRE(std::isfinite(clip.y));

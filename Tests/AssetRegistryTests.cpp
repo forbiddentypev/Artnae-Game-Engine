@@ -15,7 +15,7 @@ namespace
 {
     std::filesystem::path RegistryTestRoot(const char* name)
     {
-        return std::filesystem::temp_directory_path() / (std::string{"artnae_asset_registry_tests_"} + name);
+        return std::filesystem::temp_directory_path() / (std::string{"mofai_asset_registry_tests_"} + name);
     }
 
     void ResetRoot(const std::filesystem::path& root)
@@ -41,7 +41,7 @@ namespace
 
     std::uint64_t HashText(std::string_view text)
     {
-        return Artnae::HashBytes(std::as_bytes(std::span{text.data(), text.size()}));
+        return Mofai::HashBytes(std::as_bytes(std::span{text.data(), text.size()}));
     }
 
     bool Contains(const std::vector<std::string>& values, std::string_view needle)
@@ -51,7 +51,7 @@ namespace
         });
     }
 
-    bool ContainsId(const std::vector<Artnae::AssetId>& ids, const Artnae::AssetId& id)
+    bool ContainsId(const std::vector<Mofai::AssetId>& ids, const Mofai::AssetId& id)
     {
         return std::find(ids.begin(), ids.end(), id) != ids.end();
     }
@@ -70,9 +70,9 @@ TEST_CASE("Asset registry scans an empty project root and records files determin
     WriteText(root / "z.txt", "z");
     WriteText(root / "a/first.png", "a");
 
-    Artnae::AssetRegistry registry;
+    Mofai::AssetRegistry registry;
     std::string error;
-    REQUIRE(registry.Load(root, ".artnae/assets.artdb", &error));
+    REQUIRE(registry.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(registry.Scan(&error));
     REQUIRE(error.empty());
     REQUIRE(registry.GetRecords().size() == 2);
@@ -83,8 +83,8 @@ TEST_CASE("Asset registry scans an empty project root and records files determin
     REQUIRE(error.empty());
 
     ResetRoot(root);
-    Artnae::AssetRegistry emptyRegistry;
-    REQUIRE(emptyRegistry.Load(root, ".artnae/assets.artdb", &error));
+    Mofai::AssetRegistry emptyRegistry;
+    REQUIRE(emptyRegistry.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(emptyRegistry.GetRecords().empty());
     REQUIRE(emptyRegistry.Scan(&error));
     REQUIRE(error.empty());
@@ -102,7 +102,7 @@ TEST_CASE("Asset catalog honors default ignore rules and custom rules")
     WriteText(root / "assets/visible.png", "visible");
     WriteText(root / "assets/.hidden.png", "hidden");
     WriteText(root / ".roothidden", "hidden");
-    WriteText(root / ".artnae/assets.artdb", "db");
+    WriteText(root / ".mofai/assets.artdb", "db");
     WriteText(root / ".git/config", "git");
     WriteText(root / "build/out.cpp", "build");
     WriteText(root / "bin/tool", "bin");
@@ -110,19 +110,19 @@ TEST_CASE("Asset catalog honors default ignore rules and custom rules")
     WriteText(root / "sub/build/nested.cpp", "nested-build");
     WriteText(root / "sub/.secret/file.txt", "secret");
     WriteText(root / "sub/keep.txt", "keep");
-    WriteText(root / "Project.art", "project");
+    WriteText(root / "Project.mofai", "project");
 
-    Artnae::AssetCatalog catalog;
+    Mofai::AssetCatalog catalog;
     std::string error;
     REQUIRE(catalog.Scan(root, &error));
     REQUIRE(error.empty());
     REQUIRE(catalog.GetAssets().size() == 2);
     REQUIRE(catalog.GetAssets()[0].RelativePath.generic_string() == "assets/visible.png");
-    REQUIRE(catalog.GetAssets()[0].Type == Artnae::AssetType::Texture);
+    REQUIRE(catalog.GetAssets()[0].Type == Mofai::AssetType::Texture);
     REQUIRE(catalog.GetAssets()[1].RelativePath.generic_string() == "sub/keep.txt");
-    REQUIRE(catalog.GetAssets()[1].Type == Artnae::AssetType::Unknown);
+    REQUIRE(catalog.GetAssets()[1].Type == Mofai::AssetType::Unknown);
 
-    Artnae::AssetIgnoreRules customRules;
+    Mofai::AssetIgnoreRules customRules;
     customRules.IgnoredDirectoryNames.clear();
     customRules.IgnoreHiddenEntries = false;
     REQUIRE(catalog.Scan(root, customRules, &error));
@@ -130,14 +130,14 @@ TEST_CASE("Asset catalog honors default ignore rules and custom rules")
     REQUIRE(catalog.GetAssets().size() == 11);
     REQUIRE(catalog.Find("build/out.cpp") != nullptr);
     REQUIRE(catalog.Find(".roothidden") != nullptr);
-    REQUIRE(catalog.Find("Project.art") == nullptr);
+    REQUIRE(catalog.Find("Project.mofai") == nullptr);
     REQUIRE(catalog.GetIgnoreRules().IgnoreHiddenEntries == false);
 
-    // Clearing the extension ignore list lets .art files appear; defaults exclude them as project metadata.
+    // Clearing the extension ignore list lets .mofai files appear; defaults exclude them as project metadata.
     customRules.IgnoredFileExtensions.clear();
     REQUIRE(catalog.Scan(root, customRules, &error));
     REQUIRE(catalog.GetAssets().size() == 12);
-    REQUIRE(catalog.Find("Project.art") != nullptr);
+    REQUIRE(catalog.Find("Project.mofai") != nullptr);
 
     std::filesystem::remove_all(root);
 }
@@ -149,13 +149,13 @@ TEST_CASE("Asset registry scan assigns stable GUIDs and reuses hashes until file
     WriteText(root / "textures/a.png", "alpha-content");
     WriteText(root / "scripts/main.cpp", "int main() { return 0; }");
 
-    Artnae::AssetRegistry registry;
+    Mofai::AssetRegistry registry;
     std::string error;
-    REQUIRE(registry.Load(root, ".artnae/assets.artdb", &error));
+    REQUIRE(registry.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(error.empty());
     REQUIRE(registry.IsInitialized());
     REQUIRE_FALSE(registry.IsDirty());
-    REQUIRE(registry.GetDatabasePath() == std::filesystem::canonical(root) / ".artnae/assets.artdb");
+    REQUIRE(registry.GetDatabasePath() == std::filesystem::canonical(root) / ".mofai/assets.artdb");
     REQUIRE(registry.GetRecords().empty());
 
     REQUIRE(registry.Scan(&error));
@@ -164,21 +164,21 @@ TEST_CASE("Asset registry scan assigns stable GUIDs and reuses hashes until file
     REQUIRE(registry.GetRecords().size() == 2);
     REQUIRE(registry.GetWarnings().empty());
 
-    const Artnae::AssetRecord* texture = registry.FindByPath("textures/a.png");
-    const Artnae::AssetRecord* script = registry.FindByPath("scripts/main.cpp");
+    const Mofai::AssetRecord* texture = registry.FindByPath("textures/a.png");
+    const Mofai::AssetRecord* script = registry.FindByPath("scripts/main.cpp");
     REQUIRE(texture != nullptr);
     REQUIRE(script != nullptr);
     REQUIRE(texture->Id.IsValid());
     REQUIRE(script->Id.IsValid());
     REQUIRE(texture->Id != script->Id);
-    REQUIRE(texture->Type == Artnae::AssetType::Texture);
-    REQUIRE(script->Type == Artnae::AssetType::Script);
+    REQUIRE(texture->Type == Mofai::AssetType::Texture);
+    REQUIRE(script->Type == Mofai::AssetType::Script);
     REQUIRE(texture->Size == std::string_view{"alpha-content"}.size());
     REQUIRE(texture->ContentHash == HashText("alpha-content"));
     REQUIRE(script->ContentHash == HashText("int main() { return 0; }"));
 
-    const Artnae::AssetId textureId = texture->Id;
-    const Artnae::AssetId scriptId = script->Id;
+    const Mofai::AssetId textureId = texture->Id;
+    const Mofai::AssetId scriptId = script->Id;
     const auto databasePath = registry.GetDatabasePath();
 
     REQUIRE(registry.Save(&error));
@@ -187,8 +187,8 @@ TEST_CASE("Asset registry scan assigns stable GUIDs and reuses hashes until file
     REQUIRE(std::filesystem::is_regular_file(databasePath));
     REQUIRE_FALSE(std::filesystem::exists(databasePath.string() + ".tmp"));
 
-    Artnae::AssetRegistry loaded;
-    REQUIRE(loaded.Load(root, ".artnae/assets.artdb", &error));
+    Mofai::AssetRegistry loaded;
+    REQUIRE(loaded.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(error.empty());
     REQUIRE_FALSE(loaded.IsDirty());
     REQUIRE(loaded.GetRecords().size() == 2);
@@ -205,7 +205,7 @@ TEST_CASE("Asset registry scan assigns stable GUIDs and reuses hashes until file
     REQUIRE(error.empty());
     REQUIRE(loaded.IsDirty());
     REQUIRE(loaded.GetRecords().size() == 2);
-    const Artnae::AssetRecord* updated = loaded.Find(textureId);
+    const Mofai::AssetRecord* updated = loaded.Find(textureId);
     REQUIRE(updated != nullptr);
     REQUIRE(updated->RelativePath.generic_string() == "textures/a.png");
     REQUIRE(updated->Size == std::string_view{"alpha-content-updated"}.size());
@@ -233,16 +233,16 @@ TEST_CASE("Asset registry recovers GUIDs for unique external moves and rejects a
     WriteText(root / "d.bin", "duplicate");
     WriteText(root / "e.bin", "one-to-many");
 
-    Artnae::AssetRegistry registry;
+    Mofai::AssetRegistry registry;
     std::string error;
-    REQUIRE(registry.Load(root, ".artnae/assets.artdb", &error));
+    REQUIRE(registry.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(registry.Scan(&error));
     REQUIRE(registry.GetRecords().size() == 5);
-    const Artnae::AssetId aId = registry.FindByPath("a.bin")->Id;
-    const Artnae::AssetId bId = registry.FindByPath("b.bin")->Id;
-    const Artnae::AssetId cId = registry.FindByPath("c.bin")->Id;
-    const Artnae::AssetId dId = registry.FindByPath("d.bin")->Id;
-    const Artnae::AssetId eId = registry.FindByPath("e.bin")->Id;
+    const Mofai::AssetId aId = registry.FindByPath("a.bin")->Id;
+    const Mofai::AssetId bId = registry.FindByPath("b.bin")->Id;
+    const Mofai::AssetId cId = registry.FindByPath("c.bin")->Id;
+    const Mofai::AssetId dId = registry.FindByPath("d.bin")->Id;
+    const Mofai::AssetId eId = registry.FindByPath("e.bin")->Id;
     REQUIRE(registry.Save(&error));
 
     // Unique external move with unchanged content keeps the GUID.
@@ -265,27 +265,27 @@ TEST_CASE("Asset registry recovers GUIDs for unique external moves and rejects a
     REQUIRE(registry.Scan(&error));
     REQUIRE(error.empty());
 
-    const Artnae::AssetRecord* movedA = registry.FindByPath("moved/a-renamed.bin");
+    const Mofai::AssetRecord* movedA = registry.FindByPath("moved/a-renamed.bin");
     REQUIRE(movedA != nullptr);
     REQUIRE(movedA->Id == aId);
     REQUIRE(registry.FindByPath("a.bin") == nullptr);
 
-    const Artnae::AssetRecord* movedB = registry.FindByPath("moved/b-renamed.bin");
+    const Mofai::AssetRecord* movedB = registry.FindByPath("moved/b-renamed.bin");
     REQUIRE(movedB != nullptr);
     REQUIRE(movedB->Id != bId);
     REQUIRE(movedB->ContentHash == HashText("unique-two-but-longer-and-changed"));
     REQUIRE(registry.Find(bId) == nullptr);
     REQUIRE(registry.Find(aId) != nullptr);
 
-    const Artnae::AssetRecord* renamedC = registry.FindByPath("c-renamed.bin");
+    const Mofai::AssetRecord* renamedC = registry.FindByPath("c-renamed.bin");
     REQUIRE(renamedC != nullptr);
     REQUIRE(renamedC->Id != cId);
     REQUIRE(renamedC->Id != dId);
     REQUIRE(registry.Find(cId) == nullptr);
     REQUIRE(registry.Find(dId) == nullptr);
 
-    const Artnae::AssetRecord* copy1 = registry.FindByPath("e-copy-1.bin");
-    const Artnae::AssetRecord* copy2 = registry.FindByPath("e-copy-2.bin");
+    const Mofai::AssetRecord* copy1 = registry.FindByPath("e-copy-1.bin");
+    const Mofai::AssetRecord* copy2 = registry.FindByPath("e-copy-2.bin");
     REQUIRE(copy1 != nullptr);
     REQUIRE(copy2 != nullptr);
     REQUIRE(copy1->Id != eId);
@@ -310,10 +310,10 @@ TEST_CASE("AssetImporter extracts material dependencies and rejects malformed fi
         "texture = ../textures/tile.ppm\n"
         "tint = 1.0, 1, 1, 1\n");
 
-    Artnae::AssetImporter importer;
-    Artnae::AssetImportResult result;
+    Mofai::AssetImporter importer;
+    Mofai::AssetImportResult result;
     std::string error;
-    REQUIRE(importer.Import(root, "materials/good.artmat", Artnae::AssetType::Material, result, &error));
+    REQUIRE(importer.Import(root, "materials/good.artmat", Mofai::AssetType::Material, result, &error));
     REQUIRE(error.empty());
     REQUIRE(result.Dependencies.size() == 3);
     REQUIRE(result.Dependencies[0].generic_string() == "shaders/mesh.vert");
@@ -324,12 +324,12 @@ TEST_CASE("AssetImporter extracts material dependencies and rejects malformed fi
     WriteText(root / "materials/shared.artmat",
         "vertex = ../shaders/mesh.vert\n"
         "fragment = ../shaders/mesh.vert\n");
-    REQUIRE(importer.Import(root, "materials/shared.artmat", Artnae::AssetType::Material, result, &error));
+    REQUIRE(importer.Import(root, "materials/shared.artmat", Mofai::AssetType::Material, result, &error));
     REQUIRE(result.Dependencies.size() == 1);
     REQUIRE(result.Dependencies[0].generic_string() == "shaders/mesh.vert");
 
     // Non-material assets have no extracted dependencies.
-    REQUIRE(importer.Import(root, "textures/tile.ppm", Artnae::AssetType::Texture, result, &error));
+    REQUIRE(importer.Import(root, "textures/tile.ppm", Mofai::AssetType::Texture, result, &error));
     REQUIRE(result.Dependencies.empty());
 
     const std::vector<std::pair<std::string, std::string>> invalidMaterials{
@@ -345,12 +345,12 @@ TEST_CASE("AssetImporter extracts material dependencies and rejects malformed fi
     {
         const std::string relativePath = "materials/" + name + ".artmat";
         WriteText(root / relativePath, contents);
-        REQUIRE_FALSE(importer.Import(root, relativePath, Artnae::AssetType::Material, result, &error));
+        REQUIRE_FALSE(importer.Import(root, relativePath, Mofai::AssetType::Material, result, &error));
         REQUIRE_FALSE(error.empty());
     }
 
-    REQUIRE_FALSE(importer.Import(root, "materials/missing.artmat", Artnae::AssetType::Material, result, &error));
-    REQUIRE_FALSE(importer.Import(root, "../escape.artmat", Artnae::AssetType::Material, result, &error));
+    REQUIRE_FALSE(importer.Import(root, "materials/missing.artmat", Mofai::AssetType::Material, result, &error));
+    REQUIRE_FALSE(importer.Import(root, "../escape.artmat", Mofai::AssetType::Material, result, &error));
 
     std::filesystem::remove_all(root);
 }
@@ -370,27 +370,27 @@ TEST_CASE("Asset registry tracks material GUID dependencies, reverse lookups, an
         "fragment = ../shaders/mesh.frag\n"
         "texture = ../textures/missing.png\n");
 
-    Artnae::AssetRegistry registry;
+    Mofai::AssetRegistry registry;
     std::string error;
-    REQUIRE(registry.Load(root, ".artnae/assets/assetdb.art", &error));
+    REQUIRE(registry.Load(root, ".mofai/assets/assetdb.mofai", &error));
     REQUIRE(registry.Scan(&error));
     REQUIRE(error.empty());
     REQUIRE(registry.GetRecords().size() == 5);
 
-    const Artnae::AssetId vertId = registry.FindByPath("shaders/mesh.vert")->Id;
-    const Artnae::AssetId fragId = registry.FindByPath("shaders/mesh.frag")->Id;
-    const Artnae::AssetId tileId = registry.FindByPath("textures/tile.ppm")->Id;
-    const Artnae::AssetId paintId = registry.FindByPath("materials/paint.artmat")->Id;
-    const Artnae::AssetId brokenId = registry.FindByPath("materials/broken.artmat")->Id;
+    const Mofai::AssetId vertId = registry.FindByPath("shaders/mesh.vert")->Id;
+    const Mofai::AssetId fragId = registry.FindByPath("shaders/mesh.frag")->Id;
+    const Mofai::AssetId tileId = registry.FindByPath("textures/tile.ppm")->Id;
+    const Mofai::AssetId paintId = registry.FindByPath("materials/paint.artmat")->Id;
+    const Mofai::AssetId brokenId = registry.FindByPath("materials/broken.artmat")->Id;
 
-    const Artnae::AssetRecord* paint = registry.Find(paintId);
+    const Mofai::AssetRecord* paint = registry.Find(paintId);
     REQUIRE(paint != nullptr);
     REQUIRE(paint->Dependencies.size() == 3);
     REQUIRE(paint->Dependencies[0] == vertId);
     REQUIRE(paint->Dependencies[1] == fragId);
     REQUIRE(paint->Dependencies[2] == tileId);
 
-    const Artnae::AssetRecord* broken = registry.Find(brokenId);
+    const Mofai::AssetRecord* broken = registry.Find(brokenId);
     REQUIRE(broken != nullptr);
     REQUIRE(broken->Dependencies.size() == 2);
     REQUIRE(broken->Dependencies[0] == vertId);
@@ -410,15 +410,15 @@ TEST_CASE("Asset registry tracks material GUID dependencies, reverse lookups, an
     REQUIRE(registry.Save(&error));
     REQUIRE(error.empty());
 
-    Artnae::AssetRegistry loaded;
-    REQUIRE(loaded.Load(root, ".artnae/assets/assetdb.art", &error));
+    Mofai::AssetRegistry loaded;
+    REQUIRE(loaded.Load(root, ".mofai/assets/assetdb.mofai", &error));
     REQUIRE(loaded.Scan(&error));
     REQUIRE(error.empty());
     REQUIRE_FALSE(loaded.IsDirty());
     REQUIRE(loaded.Find(paintId)->Dependencies == paint->Dependencies);
     REQUIRE(Contains(loaded.GetWarnings(), "textures/missing.png"));
 
-    // Renaming a dependency inside Artnae keeps the GUID edge and reports the affected dependent.
+    // Renaming a dependency inside Mofai keeps the GUID edge and reports the affected dependent.
     REQUIRE(registry.RenameAsset(tileId, "tile-renamed.ppm", &error));
     REQUIRE(error.empty());
     REQUIRE(registry.Find(tileId) != nullptr);
@@ -428,8 +428,8 @@ TEST_CASE("Asset registry tracks material GUID dependencies, reverse lookups, an
     REQUIRE(registry.GetDependents(tileId).size() == 1);
 
     // The rename was saved to the database with edges intact.
-    Artnae::AssetRegistry persisted;
-    REQUIRE(persisted.Load(root, ".artnae/assets/assetdb.art", &error));
+    Mofai::AssetRegistry persisted;
+    REQUIRE(persisted.Load(root, ".mofai/assets/assetdb.mofai", &error));
     REQUIRE(persisted.Find(tileId) != nullptr);
     REQUIRE(persisted.Find(tileId)->RelativePath.generic_string() == "textures/tile-renamed.ppm");
     REQUIRE(ContainsId(persisted.Find(paintId)->Dependencies, tileId));
@@ -437,7 +437,7 @@ TEST_CASE("Asset registry tracks material GUID dependencies, reverse lookups, an
     // Renaming the dependent material itself preserves its dependency edges.
     REQUIRE(registry.RenameAsset(paintId, "paint-renamed.artmat", &error));
     REQUIRE(error.empty());
-    const Artnae::AssetRecord* renamedPaint = registry.Find(paintId);
+    const Mofai::AssetRecord* renamedPaint = registry.Find(paintId);
     REQUIRE(renamedPaint != nullptr);
     REQUIRE(renamedPaint->RelativePath.generic_string() == "materials/paint-renamed.artmat");
     REQUIRE(renamedPaint->Dependencies[0] == vertId);
@@ -458,15 +458,15 @@ TEST_CASE("Asset registry safe rename and move rejects traversal, overwrites, an
         "fragment = ../shaders/mesh.frag\n");
     WriteValidShaderPair(root);
 
-    Artnae::AssetRegistry registry;
+    Mofai::AssetRegistry registry;
     std::string error;
-    REQUIRE(registry.Load(root, ".artnae/assets.artdb", &error));
+    REQUIRE(registry.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(registry.Scan(&error));
     REQUIRE(registry.Save(&error));
 
-    const Artnae::AssetId aId = registry.FindByPath("textures/a.png")->Id;
-    const Artnae::AssetId bId = registry.FindByPath("textures/b.png")->Id;
-    const Artnae::AssetId materialId = registry.FindByPath("materials/m.artmat")->Id;
+    const Mofai::AssetId aId = registry.FindByPath("textures/a.png")->Id;
+    const Mofai::AssetId bId = registry.FindByPath("textures/b.png")->Id;
+    const Mofai::AssetId materialId = registry.FindByPath("materials/m.artmat")->Id;
 
     REQUIRE_FALSE(registry.MoveAsset(aId, "../escape.png", &error));
     REQUIRE_FALSE(error.empty());
@@ -488,7 +488,7 @@ TEST_CASE("Asset registry safe rename and move rejects traversal, overwrites, an
     REQUIRE_FALSE(registry.RenameAsset(aId, "../a.png", &error));
     REQUIRE_FALSE(registry.RenameAsset(aId, "nested/a.png", &error));
     REQUIRE_FALSE(registry.RenameAsset(aId, "", &error));
-    REQUIRE_FALSE(registry.RenameAsset(Artnae::AssetId::Generate(), "x.png", &error));
+    REQUIRE_FALSE(registry.RenameAsset(Mofai::AssetId::Generate(), "x.png", &error));
 
     // Same path is a successful no-op.
     REQUIRE(registry.MoveAsset(aId, "textures/a.png", &error));
@@ -509,18 +509,18 @@ TEST_CASE("Asset registry safe rename and move rejects traversal, overwrites, an
     REQUIRE(error.empty());
     REQUIRE_FALSE(std::filesystem::exists(root / "textures/b.png"));
     REQUIRE(std::filesystem::is_regular_file(root / "misc/b.txt"));
-    REQUIRE(registry.Find(bId)->Type == Artnae::AssetType::Unknown);
+    REQUIRE(registry.Find(bId)->Type == Mofai::AssetType::Unknown);
 
     // Rename of a material that stays in its directory keeps its dependencies.
-    const Artnae::AssetId vertId = registry.FindByPath("shaders/mesh.vert")->Id;
+    const Mofai::AssetId vertId = registry.FindByPath("shaders/mesh.vert")->Id;
     REQUIRE(registry.RenameAsset(materialId, "renamed.artmat", &error));
     REQUIRE(error.empty());
     REQUIRE(registry.Find(materialId) != nullptr);
     REQUIRE(ContainsId(registry.Find(materialId)->Dependencies, vertId));
     REQUIRE(std::filesystem::is_regular_file(root / "materials/renamed.artmat"));
 
-    Artnae::AssetRegistry persisted;
-    REQUIRE(persisted.Load(root, ".artnae/assets.artdb", &error));
+    Mofai::AssetRegistry persisted;
+    REQUIRE(persisted.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(persisted.Find(aId) != nullptr);
     REQUIRE(persisted.Find(aId)->RelativePath.generic_string() == "assets/new/sub/a-renamed.png");
     REQUIRE(persisted.Find(bId)->RelativePath.generic_string() == "misc/b.txt");
@@ -531,10 +531,10 @@ TEST_CASE("Asset registry safe rename and move rejects traversal, overwrites, an
     ResetRoot(blockedRoot);
     WriteText(blockedRoot / "a.png", "content");
     WriteText(blockedRoot / "blocked", "not a directory");
-    Artnae::AssetRegistry blockedRegistry;
+    Mofai::AssetRegistry blockedRegistry;
     REQUIRE(blockedRegistry.Initialize(blockedRoot, "blocked/assets.artdb", &error));
     REQUIRE(blockedRegistry.Scan(&error));
-    const Artnae::AssetId blockedId = blockedRegistry.FindByPath("a.png")->Id;
+    const Mofai::AssetId blockedId = blockedRegistry.FindByPath("a.png")->Id;
     REQUIRE_FALSE(blockedRegistry.MoveAsset(blockedId, "moved/a.png", &error));
     REQUIRE_FALSE(error.empty());
     REQUIRE(std::filesystem::is_regular_file(blockedRoot / "a.png"));
@@ -554,15 +554,15 @@ TEST_CASE("Asset registry failed rescans preserve previous index, warnings, and 
         "vertex = ../shaders/mesh.vert\n"
         "fragment = ../shaders/mesh.frag\n");
 
-    Artnae::AssetRegistry registry;
+    Mofai::AssetRegistry registry;
     std::string error;
-    REQUIRE(registry.Load(root, ".artnae/assets.artdb", &error));
+    REQUIRE(registry.Load(root, ".mofai/assets.artdb", &error));
     REQUIRE(registry.Scan(&error));
     REQUIRE(registry.GetRecords().size() == 3);
     REQUIRE(registry.GetWarnings().empty());
     REQUIRE(registry.Save(&error));
 
-    const Artnae::AssetId vertId = registry.FindByPath("shaders/mesh.vert")->Id;
+    const Mofai::AssetId vertId = registry.FindByPath("shaders/mesh.vert")->Id;
     const std::uint64_t originalVertHash = registry.Find(vertId)->ContentHash;
     const std::string originalDatabase = ReadText(registry.GetDatabasePath());
 

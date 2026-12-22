@@ -8,18 +8,18 @@
 
 TEST_CASE("ParticleSystem emits deterministically, applies motion, and honors limits")
 {
-    Artnae::Scene scene;
-    const Artnae::Entity entity = scene.CreateEntity("Emitter");
-    scene.GetRegistry().Get<Artnae::Transform>(entity).Position = {2.0f, 3.0f, 0.0f};
-    Artnae::ParticleEmitterComponent emitter;
+    Mofai::Scene scene;
+    const Mofai::Entity entity = scene.CreateEntity("Emitter");
+    scene.GetRegistry().Get<Mofai::Transform>(entity).Position = {2.0f, 3.0f, 0.0f};
+    Mofai::ParticleEmitterComponent emitter;
     emitter.EmissionRate = 8.0f;
     emitter.Lifetime = 0.5f;
     emitter.MaxParticles = 3;
     emitter.Velocity = {2.0f, 0.0f, 0.0f};
     emitter.Acceleration = {0.0f, 2.0f, 0.0f};
-    scene.GetRegistry().Emplace<Artnae::ParticleEmitterComponent>(entity, emitter);
+    scene.GetRegistry().Emplace<Mofai::ParticleEmitterComponent>(entity, emitter);
 
-    Artnae::ParticleSystem particles;
+    Mofai::ParticleSystem particles;
     particles.Update(scene, 0.25f);
     REQUIRE(particles.GetParticles(entity).size() == 2);
     REQUIRE(particles.GetParticles(entity).front().Position.x == Catch::Approx(2.0f));
@@ -29,7 +29,7 @@ TEST_CASE("ParticleSystem emits deterministically, applies motion, and honors li
     REQUIRE(particles.GetParticles(entity).front().Position.x == Catch::Approx(2.5f));
     REQUIRE(particles.GetParticles(entity).front().Velocity.y == Catch::Approx(0.5f));
 
-    scene.GetRegistry().Get<Artnae::ParticleEmitterComponent>(entity).Playing = false;
+    scene.GetRegistry().Get<Mofai::ParticleEmitterComponent>(entity).Playing = false;
     particles.Update(scene, 0.25f);
     REQUIRE(particles.GetParticles(entity).size() == 1);
     particles.Update(scene, 0.25f);
@@ -38,33 +38,33 @@ TEST_CASE("ParticleSystem emits deterministically, applies motion, and honors li
 
 TEST_CASE("ParticleEmitter component serializes with scene state and resets runtime particles")
 {
-    const auto file = std::filesystem::temp_directory_path() / "artnae_particles.scene";
-    Artnae::Scene source;
-    const Artnae::Entity entity = source.CreateEntity("Spark");
-    Artnae::ParticleEmitterComponent emitter;
+    const auto file = std::filesystem::temp_directory_path() / "mofai_particles.scene";
+    Mofai::Scene source;
+    const Mofai::Entity entity = source.CreateEntity("Spark");
+    Mofai::ParticleEmitterComponent emitter;
     emitter.EmissionRate = 18.0f;
     emitter.Lifetime = 4.0f;
     emitter.Size = 0.3f;
     emitter.MaxParticles = 240;
     emitter.Velocity = {1.0f, 2.0f, 3.0f};
     emitter.StartColor = {0.1f, 0.2f, 0.3f, 1.0f};
-    source.GetRegistry().Emplace<Artnae::ParticleEmitterComponent>(entity, emitter);
-    Artnae::ParticleSystem::RegisterSerializers();
+    source.GetRegistry().Emplace<Mofai::ParticleEmitterComponent>(entity, emitter);
+    Mofai::ParticleSystem::RegisterSerializers();
 
     std::string error;
     REQUIRE(source.SaveToFile(file, &error));
-    Artnae::Scene restored;
+    Mofai::Scene restored;
     REQUIRE(restored.LoadFromFile(file, &error));
     const auto restoredEntity = restored.FindEntityByName("Spark");
     REQUIRE(restoredEntity.has_value());
-    const auto& value = restored.GetRegistry().Get<Artnae::ParticleEmitterComponent>(*restoredEntity);
+    const auto& value = restored.GetRegistry().Get<Mofai::ParticleEmitterComponent>(*restoredEntity);
     REQUIRE(value.EmissionRate == Catch::Approx(emitter.EmissionRate));
     REQUIRE(value.Lifetime == Catch::Approx(emitter.Lifetime));
     REQUIRE(value.MaxParticles == emitter.MaxParticles);
     REQUIRE(value.Velocity.y == Catch::Approx(emitter.Velocity.y));
     REQUIRE(value.StartColor.b == Catch::Approx(emitter.StartColor.b));
 
-    Artnae::ParticleSystem particles;
+    Mofai::ParticleSystem particles;
     particles.Update(restored, 0.25f);
     REQUIRE_FALSE(particles.GetParticles(*restoredEntity).empty());
     REQUIRE(restored.DestroyEntity(*restoredEntity));

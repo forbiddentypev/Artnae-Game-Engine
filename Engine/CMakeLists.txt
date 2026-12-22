@@ -1,32 +1,32 @@
-project(Artnae)
+project(Mofai)
 
-set(ARTNAE_ENGINE_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Artnae)
-set(ARTNAE_EXTERNAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/External)
+set(MF_ENGINE_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Mofai)
+set(MF_EXTERNAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/External)
 
-# Common target configuration for Artnae engine libraries. Dependencies are
+# Common target configuration for Mofai engine libraries. Dependencies are
 # attached to the subsystem target that actually compiles against them instead
 # of being exposed by one monolithic engine target.
-function(artnae_configure_target target)
+function(mofai_configure_target target)
     target_compile_features(${target} PUBLIC cxx_std_20)
-    target_include_directories(${target} PUBLIC ${ARTNAE_ENGINE_INCLUDE_DIR})
+    target_include_directories(${target} PUBLIC ${MF_ENGINE_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
 
     if (WIN32)
         target_compile_definitions(${target} PRIVATE
-            AN_PLATFORM_WINDOWS
-            AN_BUILD_DLL
+            MF_PLATFORM_WINDOWS
+            MF_BUILD_DLL
             _WINDLL
             _CRT_SECURE_NO_WARNINGS
         )
     elseif(UNIX)
         target_compile_definitions(${target} PRIVATE
-            AN_PLATFORM_LINUX
+            MF_PLATFORM_LINUX
         )
     endif()
 
     target_compile_definitions(${target} PRIVATE
-        $<$<CONFIG:Debug>:AN_DEBUG>
-        $<$<CONFIG:Release>:AN_RELEASE>
-        $<$<CONFIG:RelWithDebInfo>:AN_RELEASE>
+        $<$<CONFIG:Debug>:MF_DEBUG>
+        $<$<CONFIG:Release>:MF_RELEASE>
+        $<$<CONFIG:RelWithDebInfo>:MF_RELEASE>
     )
 
     if (MSVC)
@@ -34,15 +34,15 @@ function(artnae_configure_target target)
     endif()
 endfunction()
 
-function(artnae_enable_pch target)
-    target_precompile_headers(${target} PRIVATE ${ARTNAE_ENGINE_INCLUDE_DIR}/PCH/pch.h)
+function(mofai_enable_pch target)
+    target_precompile_headers(${target} PRIVATE ${MF_ENGINE_INCLUDE_DIR}/PCH/pch.h)
 endfunction()
 
 ### Third-party dependencies ###
-# Only dependency targets that are actually required by a selected Artnae
+# Only dependency targets that are actually required by a selected Mofai
 # target are linked below; each subsystem owns the dependencies it uses.
 
-# Logging is the only compiled spdlog implementation used by ArtnaeCore.
+# Logging is the only compiled spdlog implementation used by MofaiCore.
 add_subdirectory(External/spdlog)
 
 # SDL3 provides the native window, input, events, OpenGL context and dialogs.
@@ -76,7 +76,7 @@ glad_add_library(glad_gl_core_33 STATIC REPRODUCIBLE API gl:core=3.3 EXTENSIONS 
 
 # Build only the vendor libraries used by the runtime. Keep their options local
 # so their defaults do not change the rest of the workspace.
-function(artnae_runtime_dependencies)
+function(mofai_runtime_dependencies)
     set(BUILD_SHARED_LIBS OFF)
     set(ASSIMP_BUILD_TESTS OFF)
     set(ASSIMP_BUILD_SAMPLES OFF)
@@ -105,328 +105,329 @@ function(artnae_runtime_dependencies)
     set(ALSOFT_TESTS OFF)
     add_subdirectory(External/OpenALSoft EXCLUDE_FROM_ALL)
 endfunction()
-artnae_runtime_dependencies()
+mofai_runtime_dependencies()
 
 ### Engine subsystems ###
 
 # Header-only math and ECS utilities are exposed as usage requirements without
 # turning any compiled subsystem into header-only code.
-add_library(ArtnaeMath INTERFACE)
-target_include_directories(ArtnaeMath INTERFACE
-    ${ARTNAE_ENGINE_INCLUDE_DIR}
-    ${ARTNAE_EXTERNAL_DIR}/GLM
+add_library(MofaiMath INTERFACE)
+target_include_directories(MofaiMath INTERFACE
+    ${MF_ENGINE_INCLUDE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${MF_EXTERNAL_DIR}/GLM
 )
-target_compile_features(ArtnaeMath INTERFACE cxx_std_20)
+target_compile_features(MofaiMath INTERFACE cxx_std_20)
 
 # Core foundation: events, logging and memory management.
-add_library(ArtnaeCore STATIC
-    Artnae/Core/Events/Event.cpp
-    Artnae/Core/Jobs/JobSystem.cpp
-    Artnae/Core/Logging/Logger.cpp
-    Artnae/Core/Memory/MemoryManager.cpp
+add_library(MofaiCore STATIC
+    Mofai/Core/Events/Event.cpp
+    Mofai/Core/Jobs/JobSystem.cpp
+    Mofai/Core/Logging/Logger.cpp
+    Mofai/Core/Memory/MemoryManager.cpp
 )
-artnae_configure_target(ArtnaeCore)
-target_link_libraries(ArtnaeCore PRIVATE spdlog::spdlog)
+mofai_configure_target(MofaiCore)
+target_link_libraries(MofaiCore PRIVATE spdlog::spdlog)
 if (UNIX)
-    target_link_libraries(ArtnaeCore PUBLIC ${CMAKE_DL_LIBS})
+    target_link_libraries(MofaiCore PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
 # Input and window platform services.
-add_library(ArtnaeInput STATIC
-    Artnae/Input/Input.cpp
+add_library(MofaiInput STATIC
+    Mofai/Input/Input.cpp
 )
-artnae_configure_target(ArtnaeInput)
-target_link_libraries(ArtnaeInput PUBLIC ArtnaeCore)
+mofai_configure_target(MofaiInput)
+target_link_libraries(MofaiInput PUBLIC MofaiCore)
 
-add_library(ArtnaeWindow STATIC
-    Artnae/Window/Window.cpp
+add_library(MofaiWindow STATIC
+    Mofai/Window/Window.cpp
 )
-artnae_configure_target(ArtnaeWindow)
-target_link_libraries(ArtnaeWindow PUBLIC ArtnaeCore SDL3::SDL3)
+mofai_configure_target(MofaiWindow)
+target_link_libraries(MofaiWindow PUBLIC MofaiCore SDL3::SDL3)
 
 # Application lifecycle composes window and input services.
-add_library(ArtnaeApplication STATIC
-    Artnae/Core/Application/Application.cpp
+add_library(MofaiApplication STATIC
+    Mofai/Core/Application/Application.cpp
 )
-artnae_configure_target(ArtnaeApplication)
-target_link_libraries(ArtnaeApplication PUBLIC ArtnaeCore ArtnaeInput ArtnaeWindow)
+mofai_configure_target(MofaiApplication)
+target_link_libraries(MofaiApplication PUBLIC MofaiCore MofaiInput MofaiWindow)
 
 # Asset identity, database, importer and registry.
-add_library(ArtnaeAssets STATIC
-    Artnae/Assets/Asset.cpp
-    Artnae/Assets/AssetCatalog.cpp
-    Artnae/Assets/AssetDatabase.cpp
-    Artnae/Assets/AssetHash.cpp
-    Artnae/Assets/AssetImporter.cpp
-    Artnae/Assets/AssetRegistry.cpp
+add_library(MofaiAssets STATIC
+    Mofai/Assets/Asset.cpp
+    Mofai/Assets/AssetCatalog.cpp
+    Mofai/Assets/AssetDatabase.cpp
+    Mofai/Assets/AssetHash.cpp
+    Mofai/Assets/AssetImporter.cpp
+    Mofai/Assets/AssetRegistry.cpp
 )
-artnae_configure_target(ArtnaeAssets)
+mofai_configure_target(MofaiAssets)
 
 # Project settings and lifecycle.
-add_library(ArtnaeProject STATIC
-    Artnae/Project/Project.cpp
-    Artnae/Project/ProjectFile.cpp
-    Artnae/Project/ProjectManager.cpp
+add_library(MofaiProject STATIC
+    Mofai/Project/Project.cpp
+    Mofai/Project/ProjectFile.cpp
+    Mofai/Project/ProjectManager.cpp
 )
-artnae_configure_target(ArtnaeProject)
-target_link_libraries(ArtnaeProject PUBLIC ArtnaeAssets)
+mofai_configure_target(MofaiProject)
+target_link_libraries(MofaiProject PUBLIC MofaiAssets)
 
 # Scene, ECS components and component serialization.
-add_library(ArtnaeScene STATIC
-    Artnae/Scene/Scene.cpp
-    Artnae/Scene/ComponentSerialization.cpp
+add_library(MofaiScene STATIC
+    Mofai/Scene/Scene.cpp
+    Mofai/Scene/ComponentSerialization.cpp
 )
-artnae_configure_target(ArtnaeScene)
-target_link_libraries(ArtnaeScene PUBLIC ArtnaeCore ArtnaeAssets ArtnaeMath)
+mofai_configure_target(MofaiScene)
+target_link_libraries(MofaiScene PUBLIC MofaiCore MofaiAssets MofaiMath)
 
 # Reflection runtime support.
-add_library(ArtnaeReflection STATIC
-    Artnae/Reflection/Reflection.cpp
+add_library(MofaiReflection STATIC
+    Mofai/Reflection/Reflection.cpp
 )
-artnae_configure_target(ArtnaeReflection)
+mofai_configure_target(MofaiReflection)
 
 # Animation sampling, systems and CPU skinning.
-add_library(ArtnaeAnimation STATIC
-    Artnae/Animation/Skeleton.cpp
-    Artnae/Animation/AnimationSampler.cpp
-    Artnae/Animation/AnimationSystem.cpp
-    Artnae/Animation/Skinning.cpp
+add_library(MofaiAnimation STATIC
+    Mofai/Animation/Skeleton.cpp
+    Mofai/Animation/AnimationSampler.cpp
+    Mofai/Animation/AnimationSystem.cpp
+    Mofai/Animation/Skinning.cpp
 )
-artnae_configure_target(ArtnaeAnimation)
-target_link_libraries(ArtnaeAnimation PUBLIC ArtnaeAssets ArtnaeCore ArtnaeMath ArtnaeScene)
+mofai_configure_target(MofaiAnimation)
+target_link_libraries(MofaiAnimation PUBLIC MofaiAssets MofaiCore MofaiMath MofaiScene)
 
 # Deterministic CPU particle simulation and persistent emitter components.
-add_library(ArtnaeParticles STATIC
-    Artnae/Particles/ParticleSystem.cpp
+add_library(MofaiParticles STATIC
+    Mofai/Particles/ParticleSystem.cpp
 )
-artnae_configure_target(ArtnaeParticles)
-target_link_libraries(ArtnaeParticles PUBLIC ArtnaeMath ArtnaeScene)
+mofai_configure_target(MofaiParticles)
+target_link_libraries(MofaiParticles PUBLIC MofaiMath MofaiScene)
 
 # Grid based navigation and authorable heightfield terrain data.
-add_library(ArtnaeNavigation STATIC Artnae/Navigation/Navigation.cpp)
-artnae_configure_target(ArtnaeNavigation)
-target_link_libraries(ArtnaeNavigation PUBLIC ArtnaeMath ArtnaeScene)
-add_library(ArtnaeTerrain STATIC Artnae/Terrain/Terrain.cpp)
-artnae_configure_target(ArtnaeTerrain)
-target_link_libraries(ArtnaeTerrain PUBLIC ArtnaeMath)
+add_library(MofaiNavigation STATIC Mofai/Navigation/Navigation.cpp)
+mofai_configure_target(MofaiNavigation)
+target_link_libraries(MofaiNavigation PUBLIC MofaiMath MofaiScene)
+add_library(MofaiTerrain STATIC Mofai/Terrain/Terrain.cpp)
+mofai_configure_target(MofaiTerrain)
+target_link_libraries(MofaiTerrain PUBLIC MofaiMath)
 
 # Low-level OpenGL device.
-add_library(ArtnaeGraphics STATIC
-    Artnae/Graphics/GraphicsDevice.cpp
+add_library(MofaiGraphics STATIC
+    Mofai/Graphics/GraphicsDevice.cpp
 )
-artnae_configure_target(ArtnaeGraphics)
-target_link_libraries(ArtnaeGraphics PUBLIC ArtnaeMath ArtnaeWindow glad_gl_core_33)
+mofai_configure_target(MofaiGraphics)
+target_link_libraries(MofaiGraphics PUBLIC MofaiMath MofaiWindow glad_gl_core_33)
 if (WIN32)
-    target_link_libraries(ArtnaeGraphics PUBLIC opengl32)
+    target_link_libraries(MofaiGraphics PUBLIC opengl32)
 endif()
 
 # Shared stb_image implementation used by Renderer and ResourceManager.
-add_library(ArtnaeStbImage STATIC
-    Artnae/Renderer/StbImage.cpp
+add_library(MofaiStbImage STATIC
+    Mofai/Renderer/StbImage.cpp
 )
-artnae_configure_target(ArtnaeStbImage)
-target_include_directories(ArtnaeStbImage PRIVATE ${ARTNAE_EXTERNAL_DIR}/stb)
+mofai_configure_target(MofaiStbImage)
+target_include_directories(MofaiStbImage PRIVATE ${MF_EXTERNAL_DIR}/stb)
 
 # High-level renderer.
-add_library(ArtnaeRenderer STATIC
-    Artnae/Renderer/Renderer.cpp
+add_library(MofaiRenderer STATIC
+    Mofai/Renderer/Renderer.cpp
 )
-artnae_configure_target(ArtnaeRenderer)
-target_link_libraries(ArtnaeRenderer PUBLIC ArtnaeGraphics ArtnaeMath ArtnaeScene ArtnaeWindow)
-target_link_libraries(ArtnaeRenderer PRIVATE ArtnaeStbImage)
-target_include_directories(ArtnaeRenderer PRIVATE ${ARTNAE_EXTERNAL_DIR}/stb)
+mofai_configure_target(MofaiRenderer)
+target_link_libraries(MofaiRenderer PUBLIC MofaiGraphics MofaiMath MofaiScene MofaiWindow)
+target_link_libraries(MofaiRenderer PRIVATE MofaiStbImage)
+target_include_directories(MofaiRenderer PRIVATE ${MF_EXTERNAL_DIR}/stb)
 
 # Resource loading: Assimp model import, stb image decoding and WAV decoding.
-add_library(ArtnaeResources STATIC
-    Artnae/Resources/ModelLoader.cpp
-    Artnae/Resources/ResourceManager.cpp
-    Artnae/Resources/WavLoader.cpp
+add_library(MofaiResources STATIC
+    Mofai/Resources/ModelLoader.cpp
+    Mofai/Resources/ResourceManager.cpp
+    Mofai/Resources/WavLoader.cpp
 )
-artnae_configure_target(ArtnaeResources)
-target_link_libraries(ArtnaeResources PUBLIC ArtnaeAnimation ArtnaeAssets ArtnaeCore ArtnaeMath)
-target_link_libraries(ArtnaeResources PRIVATE ArtnaeStbImage assimp::assimp)
-target_include_directories(ArtnaeResources PRIVATE
-    ${ARTNAE_EXTERNAL_DIR}/Assimp/include
-    ${ARTNAE_EXTERNAL_DIR}/stb
+mofai_configure_target(MofaiResources)
+target_link_libraries(MofaiResources PUBLIC MofaiAnimation MofaiAssets MofaiCore MofaiMath)
+target_link_libraries(MofaiResources PRIVATE MofaiStbImage assimp::assimp)
+target_include_directories(MofaiResources PRIVATE
+    ${MF_EXTERNAL_DIR}/Assimp/include
+    ${MF_EXTERNAL_DIR}/stb
 )
 
 # Bullet-backed physics.
-add_library(ArtnaePhysics STATIC
-    Artnae/Physics/PhysicsWorld.cpp
+add_library(MofaiPhysics STATIC
+    Mofai/Physics/PhysicsWorld.cpp
 )
-artnae_configure_target(ArtnaePhysics)
-target_link_libraries(ArtnaePhysics PUBLIC ArtnaeScene)
-target_link_libraries(ArtnaePhysics PRIVATE BulletDynamics BulletCollision LinearMath)
-target_include_directories(ArtnaePhysics PRIVATE
-    ${ARTNAE_EXTERNAL_DIR}/Bullet
-    ${ARTNAE_EXTERNAL_DIR}/Bullet/src
+mofai_configure_target(MofaiPhysics)
+target_link_libraries(MofaiPhysics PUBLIC MofaiScene)
+target_link_libraries(MofaiPhysics PRIVATE BulletDynamics BulletCollision LinearMath)
+target_include_directories(MofaiPhysics PRIVATE
+    ${MF_EXTERNAL_DIR}/Bullet
+    ${MF_EXTERNAL_DIR}/Bullet/src
 )
 
 # OpenAL-backed audio. Audio needs Resources for decoded clips.
-add_library(ArtnaeAudio STATIC
-    Artnae/Audio/AudioSystem.cpp
+add_library(MofaiAudio STATIC
+    Mofai/Audio/AudioSystem.cpp
 )
-artnae_configure_target(ArtnaeAudio)
-target_link_libraries(ArtnaeAudio PUBLIC ArtnaeResources ArtnaeScene)
-target_link_libraries(ArtnaeAudio PRIVATE OpenAL::OpenAL)
+mofai_configure_target(MofaiAudio)
+target_link_libraries(MofaiAudio PUBLIC MofaiResources MofaiScene)
+target_link_libraries(MofaiAudio PRIVATE OpenAL::OpenAL)
 
 # Build-time reflection metadata generation helpers.
-add_library(ArtnaeScripting STATIC
-    Artnae/Scripting/BuildSystem.cpp
-    Artnae/Scripting/ScriptEngine.cpp
+add_library(MofaiScripting STATIC
+    Mofai/Scripting/BuildSystem.cpp
+    Mofai/Scripting/ScriptEngine.cpp
 )
-artnae_configure_target(ArtnaeScripting)
+mofai_configure_target(MofaiScripting)
 
 ######################################
 
 # ImGui docking and the Engine-owned UI integration layer.
-set(ARTNAE_IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/External/ImGui)
-add_library(ArtnaeImGui STATIC
-    ${ARTNAE_IMGUI_DIR}/imgui.cpp
-    ${ARTNAE_IMGUI_DIR}/imgui_draw.cpp
-    ${ARTNAE_IMGUI_DIR}/imgui_tables.cpp
-    ${ARTNAE_IMGUI_DIR}/imgui_widgets.cpp
-    ${ARTNAE_IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
-    ${ARTNAE_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
+set(MF_IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/External/ImGui)
+add_library(MofaiImGui STATIC
+    ${MF_IMGUI_DIR}/imgui.cpp
+    ${MF_IMGUI_DIR}/imgui_draw.cpp
+    ${MF_IMGUI_DIR}/imgui_tables.cpp
+    ${MF_IMGUI_DIR}/imgui_widgets.cpp
+    ${MF_IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
+    ${MF_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
 )
-target_compile_features(ArtnaeImGui PUBLIC cxx_std_20)
-target_include_directories(ArtnaeImGui PUBLIC ${ARTNAE_IMGUI_DIR})
-target_link_libraries(ArtnaeImGui PUBLIC SDL3::SDL3)
+target_compile_features(MofaiImGui PUBLIC cxx_std_20)
+target_include_directories(MofaiImGui PUBLIC ${MF_IMGUI_DIR})
+target_link_libraries(MofaiImGui PUBLIC SDL3::SDL3)
 
-add_library(ArtnaeUI STATIC Artnae/UI/ImGuiLayer.cpp)
-artnae_configure_target(ArtnaeUI)
-target_link_libraries(ArtnaeUI PUBLIC ArtnaeWindow ArtnaeImGui)
+add_library(MofaiUI STATIC Mofai/UI/ImGuiLayer.cpp)
+mofai_configure_target(MofaiUI)
+target_link_libraries(MofaiUI PUBLIC MofaiWindow MofaiImGui)
 
-add_library(ArtnaeRuntime STATIC
-    Artnae/Runtime/RuntimeApplication.cpp
-    Artnae/Runtime/SceneRuntime.cpp
+add_library(MofaiRuntime STATIC
+    Mofai/Runtime/RuntimeApplication.cpp
+    Mofai/Runtime/SceneRuntime.cpp
 )
-artnae_configure_target(ArtnaeRuntime)
-target_link_libraries(ArtnaeRuntime PUBLIC
-    ArtnaeAnimation
-    ArtnaeApplication
-    ArtnaeAssets
-    ArtnaeAudio
-    ArtnaeCore
-    ArtnaeMath
-    ArtnaeNavigation
-    ArtnaePhysics
-    ArtnaeParticles
-    ArtnaeProject
-    ArtnaeRenderer
-    ArtnaeResources
-    ArtnaeScene
-    ArtnaeUI
+mofai_configure_target(MofaiRuntime)
+target_link_libraries(MofaiRuntime PUBLIC
+    MofaiAnimation
+    MofaiApplication
+    MofaiAssets
+    MofaiAudio
+    MofaiCore
+    MofaiMath
+    MofaiNavigation
+    MofaiPhysics
+    MofaiParticles
+    MofaiProject
+    MofaiRenderer
+    MofaiResources
+    MofaiScene
+    MofaiUI
 )
 
-set(ARTNAE_EDITOR_ICON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Artnae/Editor/Icons)
-set(ARTNAE_EDITOR_ICON_FILES
-    ${ARTNAE_EDITOR_ICON_DIR}/Audio.svg
-    ${ARTNAE_EDITOR_ICON_DIR}/CodeFolder.svg
-    ${ARTNAE_EDITOR_ICON_DIR}/Folder.svg
-    ${ARTNAE_EDITOR_ICON_DIR}/Material.svg
-    ${ARTNAE_EDITOR_ICON_DIR}/Mesh.svg
-    ${ARTNAE_EDITOR_ICON_DIR}/OpenFolder.svg
-    ${ARTNAE_EDITOR_ICON_DIR}/Script.svg
-    ${ARTNAE_EDITOR_ICON_DIR}/Shader.svg
-    ${ARTNAE_EDITOR_ICON_DIR}/Texture.svg
+set(MF_EDITOR_ICON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Mofai/Editor/Icons)
+set(MF_EDITOR_ICON_FILES
+    ${MF_EDITOR_ICON_DIR}/Audio.svg
+    ${MF_EDITOR_ICON_DIR}/CodeFolder.svg
+    ${MF_EDITOR_ICON_DIR}/Folder.svg
+    ${MF_EDITOR_ICON_DIR}/Material.svg
+    ${MF_EDITOR_ICON_DIR}/Mesh.svg
+    ${MF_EDITOR_ICON_DIR}/OpenFolder.svg
+    ${MF_EDITOR_ICON_DIR}/Script.svg
+    ${MF_EDITOR_ICON_DIR}/Shader.svg
+    ${MF_EDITOR_ICON_DIR}/Texture.svg
 )
-set(ARTNAE_EDITOR_ICON_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/generated/EditorIconsGenerated.cpp)
+set(MF_EDITOR_ICON_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/generated/EditorIconsGenerated.cpp)
 add_custom_command(
-    OUTPUT ${ARTNAE_EDITOR_ICON_SOURCE}
+    OUTPUT ${MF_EDITOR_ICON_SOURCE}
     COMMAND ${CMAKE_COMMAND}
-        -DICON_DIR=${ARTNAE_EDITOR_ICON_DIR}
-        -DOUTPUT=${ARTNAE_EDITOR_ICON_SOURCE}
+        -DICON_DIR=${MF_EDITOR_ICON_DIR}
+        -DOUTPUT=${MF_EDITOR_ICON_SOURCE}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedEditorIcons.cmake
-    DEPENDS ${ARTNAE_EDITOR_ICON_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedEditorIcons.cmake
+    DEPENDS ${MF_EDITOR_ICON_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedEditorIcons.cmake
     VERBATIM
 )
 
-add_library(ArtnaeEditor STATIC
-    Artnae/Editor/TransformGizmo.cpp
-    Artnae/Editor/ViewportPicking.cpp
-    Artnae/Editor/TransformMath.cpp
-    Artnae/Editor/ArtnaeTheme.cpp
-    Artnae/Editor/AssetBrowserModel.cpp
-    Artnae/Editor/AssetIconCache.cpp
-    Artnae/Editor/Editor.cpp
-    Artnae/Editor/EditorCamera.cpp
-    ${ARTNAE_EDITOR_ICON_SOURCE}
-    Artnae/Editor/GamePanel.cpp
-    Artnae/Editor/AssetTreePanel.cpp
-    Artnae/Editor/ViewportController.cpp
-    Artnae/Editor/ViewportPanel.cpp
-    Artnae/Editor/ViewportRenderer.cpp
-    Artnae/Editor/SceneHierarchyPanel.cpp
-    Artnae/Editor/InspectorPanel.cpp
-    Artnae/Editor/ObjectCreationWindow.cpp
-    Artnae/Editor/PrimitiveAssets.cpp
-    Artnae/Editor/AssetsBrowserPanel.cpp
-    Artnae/Editor/ConsolePanel.cpp
-    Artnae/Editor/CodeEditorPanel.cpp
-    Artnae/Editor/ProjectHub.cpp
-    Artnae/Editor/ProjectSettingsPanel.cpp
-    Artnae/Editor/AudioMixerPanel.cpp
-    Artnae/Editor/ParticlePreviewPanel.cpp
-    Artnae/Editor/NavigationPanel.cpp
-    Artnae/Editor/TerrainPanel.cpp
+add_library(MofaiEditor STATIC
+    Mofai/Editor/TransformGizmo.cpp
+    Mofai/Editor/ViewportPicking.cpp
+    Mofai/Editor/TransformMath.cpp
+    Mofai/Editor/MofaiTheme.cpp
+    Mofai/Editor/AssetBrowserModel.cpp
+    Mofai/Editor/AssetIconCache.cpp
+    Mofai/Editor/Editor.cpp
+    Mofai/Editor/EditorCamera.cpp
+    ${MF_EDITOR_ICON_SOURCE}
+    Mofai/Editor/GamePanel.cpp
+    Mofai/Editor/AssetTreePanel.cpp
+    Mofai/Editor/ViewportController.cpp
+    Mofai/Editor/ViewportPanel.cpp
+    Mofai/Editor/ViewportRenderer.cpp
+    Mofai/Editor/SceneHierarchyPanel.cpp
+    Mofai/Editor/InspectorPanel.cpp
+    Mofai/Editor/ObjectCreationWindow.cpp
+    Mofai/Editor/PrimitiveAssets.cpp
+    Mofai/Editor/AssetsBrowserPanel.cpp
+    Mofai/Editor/ConsolePanel.cpp
+    Mofai/Editor/CodeEditorPanel.cpp
+    Mofai/Editor/ProjectHub.cpp
+    Mofai/Editor/ProjectSettingsPanel.cpp
+    Mofai/Editor/AudioMixerPanel.cpp
+    Mofai/Editor/ParticlePreviewPanel.cpp
+    Mofai/Editor/NavigationPanel.cpp
+    Mofai/Editor/TerrainPanel.cpp
 )
-artnae_configure_target(ArtnaeEditor)
+mofai_configure_target(MofaiEditor)
 # PCH is worthwhile for the larger editor translation-unit set. The small
 # subsystem libraries avoid regenerating the same precompiled header per module.
-artnae_enable_pch(ArtnaeEditor)
-target_include_directories(ArtnaeEditor PRIVATE ${ARTNAE_EXTERNAL_DIR}/nanosvg)
-target_link_libraries(ArtnaeEditor PUBLIC
-    ArtnaeAssets
-    ArtnaeCore
-    ArtnaeMath
-    ArtnaeNavigation
-    ArtnaeProject
-    ArtnaeRenderer
-    ArtnaeRuntime
-    ArtnaeTerrain
-    ArtnaeScene
-    ArtnaeScripting
-    ArtnaeUI
+mofai_enable_pch(MofaiEditor)
+target_include_directories(MofaiEditor PRIVATE ${MF_EXTERNAL_DIR}/nanosvg)
+target_link_libraries(MofaiEditor PUBLIC
+    MofaiAssets
+    MofaiCore
+    MofaiMath
+    MofaiNavigation
+    MofaiProject
+    MofaiRenderer
+    MofaiRuntime
+    MofaiTerrain
+    MofaiScene
+    MofaiScripting
+    MofaiUI
 )
 
 # Monolithic compatibility target. It aggregates every non-UI/non-editor engine
-# subsystem exactly as the original Artnae target did, while modular targets
-# above can be selected individually for smaller builds.
-add_library(Artnae STATIC
-    Artnae/PCH/pch.cpp
+# subsystem for consumers of the original aggregate library, while modular
+# targets above can be selected individually for smaller builds.
+add_library(Mofai STATIC
+    Mofai/PCH/pch.cpp
 )
-artnae_configure_target(Artnae)
-target_include_directories(Artnae PUBLIC
-    ${ARTNAE_ENGINE_INCLUDE_DIR}
-    ${ARTNAE_EXTERNAL_DIR}/Assimp/include
-    ${ARTNAE_EXTERNAL_DIR}/Bullet
-    ${ARTNAE_EXTERNAL_DIR}/Catch2
-    ${ARTNAE_EXTERNAL_DIR}/glad/include
-    ${ARTNAE_EXTERNAL_DIR}/GLM
-    ${ARTNAE_EXTERNAL_DIR}/ImGui
-    ${ARTNAE_EXTERNAL_DIR}/OpenALSoft
-    ${ARTNAE_EXTERNAL_DIR}/SDL3/include
-    ${ARTNAE_EXTERNAL_DIR}/spdlog/include
-    ${ARTNAE_EXTERNAL_DIR}/stb
+mofai_configure_target(Mofai)
+target_include_directories(Mofai PUBLIC
+    ${MF_ENGINE_INCLUDE_DIR}
+    ${MF_EXTERNAL_DIR}/Assimp/include
+    ${MF_EXTERNAL_DIR}/Bullet
+    ${MF_EXTERNAL_DIR}/Catch2
+    ${MF_EXTERNAL_DIR}/glad/include
+    ${MF_EXTERNAL_DIR}/GLM
+    ${MF_EXTERNAL_DIR}/ImGui
+    ${MF_EXTERNAL_DIR}/OpenALSoft
+    ${MF_EXTERNAL_DIR}/SDL3/include
+    ${MF_EXTERNAL_DIR}/spdlog/include
+    ${MF_EXTERNAL_DIR}/stb
 )
-target_link_libraries(Artnae PUBLIC
-    ArtnaeAnimation
-    ArtnaeApplication
-    ArtnaeAssets
-    ArtnaeAudio
-    ArtnaeCore
-    ArtnaeGraphics
-    ArtnaeInput
-    ArtnaeMath
-    ArtnaeNavigation
-    ArtnaePhysics
-    ArtnaeProject
-    ArtnaeReflection
-    ArtnaeRenderer
-    ArtnaeResources
-    ArtnaeScene
-    ArtnaeTerrain
-    ArtnaeScripting
-    ArtnaeWindow
+target_link_libraries(Mofai PUBLIC
+    MofaiAnimation
+    MofaiApplication
+    MofaiAssets
+    MofaiAudio
+    MofaiCore
+    MofaiGraphics
+    MofaiInput
+    MofaiMath
+    MofaiNavigation
+    MofaiPhysics
+    MofaiProject
+    MofaiReflection
+    MofaiRenderer
+    MofaiResources
+    MofaiScene
+    MofaiTerrain
+    MofaiScripting
+    MofaiWindow
 )

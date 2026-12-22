@@ -13,7 +13,7 @@
 
 namespace
 {
-    class TestObject : public Artnae::Reflection::NObject
+    class TestObject : public Mofai::Reflection::NObject
     {
         NCLASS()
 
@@ -39,7 +39,7 @@ namespace
         int Value = 7;
     };
 
-    class TestBase : public Artnae::Reflection::NObject
+    class TestBase : public Mofai::Reflection::NObject
     {
         NCLASS()
 
@@ -57,12 +57,12 @@ namespace
     };
 }
 
-#ifdef ARTNAE_HAS_GENERATED_REFLECTION
-TEST_CASE("ArtnaeHeaderTool generated reflection registers classes, structs, enums, and ordinary members")
+#ifdef MF_HAS_GENERATED_REFLECTION
+TEST_CASE("MofaiHeaderTool generated reflection registers classes, structs, enums, and ordinary members")
 {
-    auto& registry = Artnae::Reflection::NRegistry::Get();
+    auto& registry = Mofai::Reflection::NRegistry::Get();
 
-    const auto* modeEnum = registry.FindEnum("Artnae::Tests::FixtureMode");
+    const auto* modeEnum = registry.FindEnum("Mofai::Tests::FixtureMode");
     REQUIRE(modeEnum != nullptr);
     REQUIRE(modeEnum->GetMetadata("ScriptVisible") == "true");
     REQUIRE(modeEnum->FindValue("Idle") == 0);
@@ -70,18 +70,18 @@ TEST_CASE("ArtnaeHeaderTool generated reflection registers classes, structs, enu
     REQUIRE(modeEnum->FindValue("Complete") == 7);
     REQUIRE(modeEnum->FindName(3) == "Active");
 
-    const auto* statsStruct = registry.FindStruct("Artnae::Tests::FixtureStats");
+    const auto* statsStruct = registry.FindStruct("Mofai::Tests::FixtureStats");
     REQUIRE(statsStruct != nullptr);
     REQUIRE(statsStruct->GetMetadata("BlueprintType") == "true");
     const auto* hpField = statsStruct->FindField("Health");
     REQUIRE(hpField != nullptr);
-    std::any statsValue = Artnae::Tests::FixtureStats{};
+    std::any statsValue = Mofai::Tests::FixtureStats{};
     REQUIRE(std::any_cast<int>(hpField->Get(statsValue)) == 100);
     REQUIRE(hpField->Set(statsValue, std::any{250}));
     REQUIRE(std::any_cast<int>(hpField->Get(statsValue)) == 250);
 
-    const auto* baseClass = registry.FindClass("Artnae::Tests::FixtureBase");
-    const auto* derivedClass = registry.FindClass("Artnae::Tests::FixtureDerived");
+    const auto* baseClass = registry.FindClass("Mofai::Tests::FixtureBase");
+    const auto* derivedClass = registry.FindClass("Mofai::Tests::FixtureDerived");
     REQUIRE(baseClass != nullptr);
     REQUIRE(derivedClass != nullptr);
     REQUIRE(derivedClass->IsA(baseClass));
@@ -91,8 +91,8 @@ TEST_CASE("ArtnaeHeaderTool generated reflection registers classes, structs, enu
     REQUIRE(instance != nullptr);
     REQUIRE(instance->GetNClass() == derivedClass);
     REQUIRE(instance->IsKindOf(baseClass));
-    REQUIRE(instance->IsA<Artnae::Tests::FixtureBase>());
-    REQUIRE(instance->IsKindOf("Artnae::Reflection::NObject"));
+    REQUIRE(instance->IsA<Mofai::Tests::FixtureBase>());
+    REQUIRE(instance->IsKindOf("Mofai::Reflection::NObject"));
 
     const auto* scoreProp = derivedClass->FindProperty("m_SecretScore");
     REQUIRE(scoreProp != nullptr);
@@ -120,20 +120,20 @@ TEST_CASE("ArtnaeHeaderTool generated reflection registers classes, structs, enu
 
     const auto* helperMember = derivedClass->FindUnreflectedMember("m_Helper");
     REQUIRE(helperMember != nullptr);
-    REQUIRE(helperMember->TypeName == "Artnae::Tests::OrdinaryHelper");
+    REQUIRE(helperMember->TypeName == "Mofai::Tests::OrdinaryHelper");
 }
 #endif
 
 TEST_CASE("Reflection registry registers, looks up, and instantiates types with inheritance")
 {
-    auto& registry = Artnae::Reflection::NRegistry::Get();
+    auto& registry = Mofai::Reflection::NRegistry::Get();
 
     auto* baseDescriptor = registry.RegisterClass<TestBase>("TestBase");
-    baseDescriptor->AddProperty(Artnae::Reflection::NProperty::FromMember("BaseId", &TestBase::BaseId));
-    baseDescriptor->AddFunction(Artnae::Reflection::NFunction::FromMethod("ReadBaseId", &TestBase::ReadBaseId));
+    baseDescriptor->AddProperty(Mofai::Reflection::NProperty::FromMember("BaseId", &TestBase::BaseId));
+    baseDescriptor->AddFunction(Mofai::Reflection::NFunction::FromMethod("ReadBaseId", &TestBase::ReadBaseId));
 
     auto* derivedDescriptor = registry.RegisterClass<TestDerived>("TestDerived", baseDescriptor);
-    derivedDescriptor->AddProperty(Artnae::Reflection::NProperty::FromMember("Speed", &TestDerived::Speed));
+    derivedDescriptor->AddProperty(Mofai::Reflection::NProperty::FromMember("Speed", &TestDerived::Speed));
 
     REQUIRE(registry.FindClass("TestBase") == baseDescriptor);
     REQUIRE(registry.FindClass<TestDerived>() == derivedDescriptor);
@@ -162,15 +162,15 @@ TEST_CASE("Ordinary members remain independent of NObject")
 TEST_CASE("NProperty and NFunction provide safe dynamic access and parameter validation")
 {
     TestObject object;
-    auto& registry = Artnae::Reflection::NRegistry::Get();
+    auto& registry = Mofai::Reflection::NRegistry::Get();
 
     auto* classDescriptor = registry.RegisterClass<TestObject>("TestObject");
-    classDescriptor->AddProperty(Artnae::Reflection::NProperty::FromMember("Level", &TestObject::Level));
-    classDescriptor->AddFunction(Artnae::Reflection::NFunction::FromMethod("AddOne", &TestObject::AddOne));
-    classDescriptor->AddFunction(Artnae::Reflection::NFunction::FromMethod(
+    classDescriptor->AddProperty(Mofai::Reflection::NProperty::FromMember("Level", &TestObject::Level));
+    classDescriptor->AddFunction(Mofai::Reflection::NFunction::FromMethod("AddOne", &TestObject::AddOne));
+    classDescriptor->AddFunction(Mofai::Reflection::NFunction::FromMethod(
         "AddScaled", &TestObject::AddScaled, {"delta", "scale"}));
-    classDescriptor->AddFunction(Artnae::Reflection::NFunction::FromMethod("GetLevelConst", &TestObject::GetLevelConst));
-    classDescriptor->AddFunction(Artnae::Reflection::NFunction::FromStaticMethod(
+    classDescriptor->AddFunction(Mofai::Reflection::NFunction::FromMethod("GetLevelConst", &TestObject::GetLevelConst));
+    classDescriptor->AddFunction(Mofai::Reflection::NFunction::FromStaticMethod(
         "DoubleValue", &TestObject::DoubleValue, {"value"}));
 
     const auto* property = classDescriptor->FindProperty("Level");
@@ -209,7 +209,7 @@ TEST_CASE("BuildSystem parses GCC, Clang, and MSVC compiler diagnostics")
         "/path/to/Player.h:15: warning: unused variable\n"
         "C:\\Proj\\Actor.cpp(19,7): error C2065: undeclared identifier\n";
 
-    const auto diagnostics = Artnae::Scripting::BuildSystem::ParseDiagnostics(output);
+    const auto diagnostics = Mofai::Scripting::BuildSystem::ParseDiagnostics(output);
     REQUIRE(diagnostics.size() == 3);
     REQUIRE(diagnostics[0].Severity == "error");
     REQUIRE(diagnostics[0].File == "/path/to/GameMode.cpp");
@@ -227,11 +227,11 @@ TEST_CASE("BuildSystem parses GCC, Clang, and MSVC compiler diagnostics")
     REQUIRE(diagnostics[2].Column == 7);
 }
 
-#ifdef ARTNAE_HAS_GENERATED_REFLECTION
-TEST_CASE("ArtnaeHeaderTool rejects NCLASS declarations that do not inherit from NObject")
+#ifdef MF_HAS_GENERATED_REFLECTION
+TEST_CASE("MofaiHeaderTool rejects NCLASS declarations that do not inherit from NObject")
 {
     const std::filesystem::path tempDir =
-        std::filesystem::temp_directory_path() / "artnae_aht_invalid_tests";
+        std::filesystem::temp_directory_path() / "mofai_header_tool_invalid_tests";
     std::error_code fsError;
     std::filesystem::remove_all(tempDir, fsError);
     std::filesystem::create_directories(tempDir, fsError);
@@ -246,12 +246,12 @@ TEST_CASE("ArtnaeHeaderTool rejects NCLASS declarations that do not inherit from
             << "};\n";
     }
 
-    Artnae::Scripting::BuildSystem buildSystem;
+    Mofai::Scripting::BuildSystem buildSystem;
     const auto result = buildSystem.RunHeaderTool(
-        ARTNAE_HEADER_TOOL_EXE,
+        MF_HEADER_TOOL_EXE,
         badHeader,
         tempDir,
-        {std::filesystem::path{ARTNAE_SOURCE_DIR} / "Engine" / "Artnae"});
+        {std::filesystem::path{MF_SOURCE_DIR} / "Engine" / "Mofai"});
 
     REQUIRE_FALSE(result.Success);
     REQUIRE_FALSE(result.Diagnostics.empty());

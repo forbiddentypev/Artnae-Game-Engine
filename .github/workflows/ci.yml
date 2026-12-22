@@ -30,4 +30,4 @@ jobs:
         run: cmake --build build --parallel 4
 
       - name: Run automated tests
-        run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
+        run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
