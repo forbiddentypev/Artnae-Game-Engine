@@ -5,10 +5,13 @@ add_executable(ArtnaeTests
     CoreTests.cpp
     ECSTests.cpp
     MathTests.cpp
+    NavigationTests.cpp
+    ParticleTests.cpp
     ProjectFileTests.cpp
     ProjectManagerTests.cpp
     RendererTests.cpp
     SceneTests.cpp
+    TerrainTests.cpp
     SceneSerializationTests.cpp
     ReflectionTests.cpp
 )
@@ -22,11 +25,14 @@ target_link_libraries(ArtnaeTests PRIVATE
     ArtnaeAssets
     ArtnaeCore
     ArtnaeMath
+    ArtnaeNavigation
+    ArtnaeParticles
     ArtnaeProject
     ArtnaeReflection
     ArtnaeRenderer
     ArtnaeScene
     ArtnaeScripting
+    ArtnaeTerrain
     Catch2::Catch2WithMain
 )
 target_include_directories(ArtnaeTests PRIVATE

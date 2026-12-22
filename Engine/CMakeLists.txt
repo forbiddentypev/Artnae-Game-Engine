@@ -121,6 +121,7 @@ target_compile_features(ArtnaeMath INTERFACE cxx_std_20)
 # Core foundation: events, logging and memory management.
 add_library(ArtnaeCore STATIC
     Artnae/Core/Events/Event.cpp
+    Artnae/Core/Jobs/JobSystem.cpp
     Artnae/Core/Logging/Logger.cpp
     Artnae/Core/Memory/MemoryManager.cpp
 )
@@ -193,6 +194,21 @@ add_library(ArtnaeAnimation STATIC
 )
 artnae_configure_target(ArtnaeAnimation)
 target_link_libraries(ArtnaeAnimation PUBLIC ArtnaeAssets ArtnaeCore ArtnaeMath ArtnaeScene)
+
+# Deterministic CPU particle simulation and persistent emitter components.
+add_library(ArtnaeParticles STATIC
+    Artnae/Particles/ParticleSystem.cpp
+)
+artnae_configure_target(ArtnaeParticles)
+target_link_libraries(ArtnaeParticles PUBLIC ArtnaeMath ArtnaeScene)
+
+# Grid based navigation and authorable heightfield terrain data.
+add_library(ArtnaeNavigation STATIC Artnae/Navigation/Navigation.cpp)
+artnae_configure_target(ArtnaeNavigation)
+target_link_libraries(ArtnaeNavigation PUBLIC ArtnaeMath ArtnaeScene)
+add_library(ArtnaeTerrain STATIC Artnae/Terrain/Terrain.cpp)
+artnae_configure_target(ArtnaeTerrain)
+target_link_libraries(ArtnaeTerrain PUBLIC ArtnaeMath)
 
 # Low-level OpenGL device.
 add_library(ArtnaeGraphics STATIC
@@ -293,7 +309,9 @@ target_link_libraries(ArtnaeRuntime PUBLIC
     ArtnaeAudio
     ArtnaeCore
     ArtnaeMath
+    ArtnaeNavigation
     ArtnaePhysics
+    ArtnaeParticles
     ArtnaeProject
     ArtnaeRenderer
     ArtnaeResources
@@ -348,6 +366,10 @@ add_library(ArtnaeEditor STATIC
     Artnae/Editor/CodeEditorPanel.cpp
     Artnae/Editor/ProjectHub.cpp
     Artnae/Editor/ProjectSettingsPanel.cpp
+    Artnae/Editor/AudioMixerPanel.cpp
+    Artnae/Editor/ParticlePreviewPanel.cpp
+    Artnae/Editor/NavigationPanel.cpp
+    Artnae/Editor/TerrainPanel.cpp
 )
 artnae_configure_target(ArtnaeEditor)
 # PCH is worthwhile for the larger editor translation-unit set. The small
@@ -358,9 +380,11 @@ target_link_libraries(ArtnaeEditor PUBLIC
     ArtnaeAssets
     ArtnaeCore
     ArtnaeMath
+    ArtnaeNavigation
     ArtnaeProject
     ArtnaeRenderer
     ArtnaeRuntime
+    ArtnaeTerrain
     ArtnaeScene
     ArtnaeScripting
     ArtnaeUI
@@ -395,12 +419,14 @@ target_link_libraries(Artnae PUBLIC
     ArtnaeGraphics
     ArtnaeInput
     ArtnaeMath
+    ArtnaeNavigation
     ArtnaePhysics
     ArtnaeProject
     ArtnaeReflection
     ArtnaeRenderer
     ArtnaeResources
     ArtnaeScene
+    ArtnaeTerrain
     ArtnaeScripting
     ArtnaeWindow
 )

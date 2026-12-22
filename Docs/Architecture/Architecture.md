@@ -83,6 +83,15 @@ Core must remain independent of higher-level engine systems. Jobs and
 Profiling provide foundational services and must not absorb the
 implementation of higher-level systems.
 
+`Core/Jobs/JobSystem` implements a fixed-size FIFO CPU worker pool. A zero
+worker count selects a hardware-derived count capped at eight. `Submit`
+returns a `std::future`, so task results and exceptions reach the caller.
+`WaitIdle` blocks until queued and active work completes. `Shutdown` stops
+accepting work, drains the queue, and joins workers. Repeated shutdown is
+safe. Jobs must not synchronously wait for child tasks on a saturated pool.
+Cancellation, priorities, and automatic scheduling of existing engine work
+are not provided.
+
 ### 2.2 Platform
 
 Provides abstractions over operating-system functionality.
@@ -419,6 +428,11 @@ and gameplay systems.
 Navigation may consume Scene and Physics query interfaces but must not
 own scene or physics implementations.
 
+The v0.1.5 foundation currently provides a persistent four-neighbour
+walkability grid, A* path queries, and a runtime `NavigationAgentComponent`.
+The Editor's Navigation panel edits this grid and previews routes. It does
+not yet bake navigation meshes or query Physics for obstacle changes.
+
 ### 2.17 Networking
 
 Provides multiplayer communication and synchronized runtime state.
@@ -461,6 +475,11 @@ Provides terrain data, generation, and editing functionality.
 
 Terrain owns terrain representation and operations; Renderer owns the
 rendering implementation.
+
+The current terrain foundation is a CPU heightfield with brush falloff,
+binary project save/load, and OBJ export. The exported OBJ reuses the
+existing Asset Importer and Renderer path; Terrain does not own a separate
+GPU resource or rendering implementation.
 
 ### 2.20 Serialization
 
@@ -610,6 +629,21 @@ Rename/move re-keying applies only when a C++ Editor instance exists.
 `PanelContext` stores `Owner` rather than a raw Code Editor pointer,
 avoiding dangling references as lazily owned panels are released.
 
+The Inspector exposes the persistent Audio Source fields and transient
+Play/Pause/Stop controls. Its audio-clip list comes from registered audio
+assets. The Audio Mixer panel edits volume and pitch and controls playback
+for all sources in the active scene. `AudioSystem` applies those values to
+OpenAL during runtime updates. The Inspector also selects animation clips
+from the selected model's imported clips and edits speed, time, loop and
+playing state. The Animator and its renderable must reference the same model.
+
+`ArtnaeParticles` provides a deterministic CPU emitter simulation and a
+versioned `ParticleEmitterComponent`. Runtime scenes update it alongside
+animation and audio. The Inspector edits emission rate, lifetime, velocity,
+acceleration, size, count, and start/end colors. The optional Particle Preview
+panel advances a preview simulation and draws the live particle state in a
+2D X/Y canvas. This is an authoring preview and is not a 3D particle renderer.
+
 #### Scene object creation
 
 The Scene menu and Hierarchy open the Object Creation window. Its
@@ -627,6 +661,22 @@ Created entities are selected immediately, so the Hierarchy and Inspector
 show the new object and its transform/renderable data. Empty entities do
 not require a project. Primitive creation requires an initialized project
 asset registry. Deleting a scene entity does not delete its shared files.
+
+#### Model asset spawning
+
+The Asset Browser keeps single-click selection as inspection/navigation and
+uses double-click by type: scenes open, supported source files open in the
+C++ Editor, and model assets spawn into the active edit scene. Models are
+loaded through the project's `ResourceManager` and existing Assimp importer
+(OBJ and glTF/GLB in this build). A model with multiple static or skinned
+meshes becomes a root entity with one `RenderableComponent` per mesh, using
+child entities where necessary. Every component keeps the registered model
+asset GUID and the selected mesh index. The root is placed at world origin,
+which means imported vertex coordinates remain in their model-local space
+and the root transform is identity. The root becomes the current selection.
+The project default lit material is used because imported submesh material
+assignments are not represented by the current `ModelData` format. Invalid
+assets leave the scene unchanged and report the import error in Console.
 
 #### Editor Viewport 2.0
 

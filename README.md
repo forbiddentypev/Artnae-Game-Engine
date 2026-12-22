@@ -75,7 +75,9 @@ for testing. Runtime scene formats and ownership are described in the
 Open a project in Sandbox. Its startup scene loads automatically, or double-click
 a scene in the Asset Browser. Use **Play**, **Pause**, **Resume** and **Stop**
 on the workspace menu bar. Play simulates an isolated scene copy. Stop restores
-the edit scene and selection. Use **Scene → Save Scene** to save edits.
+the edit scene and selection. Use **Scene → Save Scene** or **Ctrl+S** to
+save edits. Scene files are written through a temporary file and keep the
+previous version in a `.bak` recovery copy.
 
 Use **Scene → Create Entity...** or **Hierarchy → Create Entity...** to open
 the object chooser. The **Objects** category offers Cube/Box, Sphere, Cylinder,
@@ -88,6 +90,14 @@ are visible chooser categories reserved for later object types.
 The Game panel uses the primary camera in the scene. Editor Play Mode runs
 registered scene systems. Native C++ game hooks currently run in standalone
 game executables. See [the architecture guide](Docs/Architecture/Architecture.md#editor-play-mode).
+
+The Inspector edits Audio Source clips, volume, pitch, looping and spatial
+settings, and provides playback controls. **Panels → Audio Mixer** edits the
+volume and pitch of all scene sources. Animator components can select an
+imported model clip and edit playback time, speed and looping. Add audio,
+listener, animator and particle emitter components through **Add Component**
+in the Inspector. **Panels → Particle Preview** shows the live CPU emitter
+simulation on an X/Y canvas. Particle emitters are stored in scene files.
 
 ## Editor Viewport 2.0
 
@@ -154,6 +164,15 @@ Project settings persist in the `.art` file (GUID, name, version, asset database
 
 The Asset Browser presents the registry as a folder-based icon grid with breadcrumbs, parent navigation, recursive case-insensitive search, type/path/size/GUID tooltips, descriptions of the empty and no-results states, and compact asset details. Its category icons are the checked-in SVGs embedded at build time and rasterized with NanoSVG, while texture assets display cached GPU thumbnails decoded through the existing renderer and fall back to the texture icon when no real preview is available. The Asset Tree remains a separate panel.
 
+Single-clicking an asset selects it for inspection. Double-clicking a scene
+opens it, double-clicking C/C++ source opens it in the C++ Editor, and
+double-clicking a supported model spawns all of its meshes into the active
+scene at world origin. Multi-mesh models use a root entity and child entities
+with persistent model GUIDs and mesh indices. The project default lit material
+is used for imported meshes because source material assignments are not yet
+stored in `ModelData`. Failed model imports leave the scene unchanged and
+write a useful message to Console.
+
 **`.artmat` dependency caveat:** Renaming or moving an asset preserves its GUID and updates the asset database, and affected dependent assets are reported as warnings in the Editor/Console. Artnae does not rewrite source files on rename/move, so relative `vertex`, `fragment`, or `texture` paths inside `.artmat` files can become broken if a referenced dependency is moved or renamed. Edit the `.artmat` file manually to repair the path.
 
 Launch the Sandbox directly into an existing project:
@@ -192,6 +211,9 @@ The `.art` path can also come from an operating-system file association that lau
 - Renderer-managed persistent mesh, shader, and texture resources. Shaders load from GLSL files, and `.artmat` files describe shader paths, optional texture paths, and tint; materials keep their dependencies alive.
 - Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor and lazy panel lifecycle integration, Asset Browser folder/search/icon/browser interaction behavior, default layout placement, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
 - Core logging through spdlog.
+- A bounded Core JobSystem with futures, exception propagation, idle waits, and drain-on-shutdown semantics.
+- Runtime Audio Source and Animator controls, per-source mixer controls, deterministic CPU particle simulation and an editor preview; current audio mixing and particle rendering do not include DSP buses or a 3D GPU particle path.
+- A persistent A* navigation grid with runtime Navigation Agents, plus editable heightfield terrain with brush operations, project persistence, and OBJ export into the existing model-import workflow.
 
 The current OpenGL 3.3 renderer is a focused implementation with persistent mesh, shader, and texture ownership; it is not a broad render hardware interface. Scene files persist hierarchy, transforms, names and registered components with asset references. The runtime resolves these references into cached resources and renderer bindings. Project settings and asset metadata are persisted in `.art` and `.artnae/assets.artdb`; the Editor supports creating, opening, importing, and working with projects, including rename/move and open-code-document re-keying.
 
@@ -201,7 +223,7 @@ Current limitations:
 - Building a user project requires a root `CMakeLists.txt`; Artnae does not generate project build configuration.
 - Native dialogs require a real windowed video driver; headless modes use text fields.
 - No recent-project list, project templates, multi-project editing, or OS file-association installer is provided.
-- Render graphs, advanced animation graphs, networking, terrain, particles and full scripting bindings remain future work.
+- Render graphs, advanced animation graphs and keyframe authoring, networking, terrain GPU integration, 3D particle rendering, and full scripting bindings remain future work.
 
 The presence of a subsystem header does not mean that subsystem is implemented.
 

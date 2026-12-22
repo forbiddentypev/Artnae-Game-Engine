@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AssetsBrowserPanel.h"
+#include "AudioMixerPanel.h"
 #include "AssetTreePanel.h"
 #include "ArtnaeTheme.h"
 #include "ConsolePanel.h"
@@ -8,6 +9,9 @@
 #include "GamePanel.h"
 #include "InspectorPanel.h"
 #include "ObjectCreationWindow.h"
+#include "ParticlePreviewPanel.h"
+#include "NavigationPanel.h"
+#include "TerrainPanel.h"
 #include "PrimitiveAssets.h"
 #include "ProjectHub.h"
 #include "ProjectSettingsPanel.h"
@@ -110,6 +114,8 @@ namespace Artnae::Editor
         [[nodiscard]] bool SetSelection(Entity entity) noexcept;
         // Creates a primitive-backed entity in Edit Mode, generating and registering project assets on demand.
         [[nodiscard]] bool CreatePrimitive(PrimitiveType type, std::string* error = nullptr);
+        // Creates a scene object or hierarchy for every mesh in a registered model asset and selects the root.
+        [[nodiscard]] bool SpawnModel(const AssetId& modelAsset, std::string* error = nullptr);
         // Creates an empty scene entity in Edit Mode without requiring a project or model assets.
         [[nodiscard]] bool CreateEmptyEntity(std::string* error = nullptr);
         void ShowObjectCreationWindow() noexcept { m_ObjectCreationWindow.Open(); }
@@ -235,10 +241,14 @@ namespace Artnae::Editor
         AssetsBrowserPanel m_AssetsBrowserPanel;
         ConsolePanel m_ConsolePanel;
         ProjectSettingsPanel m_ProjectSettingsPanel;
+        AudioMixerPanel m_AudioMixerPanel;
+        ParticlePreviewPanel m_ParticlePreviewPanel;
+        NavigationPanel m_NavigationPanel;
+        TerrainPanel m_TerrainPanel;
         std::unique_ptr<CodeEditorPanel> m_CodeEditorPanel;
         unsigned int m_CodeEditorDockId = 0;
         unsigned int m_GameDockId = 0;
-        std::array<EditorPanel*, 7> m_Panels;
+        std::array<EditorPanel*, 11> m_Panels;
         PanelSize m_ViewportContentSize;
         PanelSize m_GameContentSize;
         float m_FramebufferScaleX = 1.0f;

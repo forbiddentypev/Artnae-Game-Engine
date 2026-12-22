@@ -506,6 +506,81 @@ tint = 0.82, 0.84, 0.88, 1.0
         return builder.ToObj(GetPrimitiveDefaultName(type));
     }
 
+    bool EnsureDefaultPrimitiveMaterial(
+        AssetRegistry& registry,
+        AssetId& outMaterial,
+        std::string* error)
+    {
+        outMaterial = {};
+        if (error)
+            error->clear();
+        if (!registry.IsInitialized())
+        {
+            if (error)
+                *error = "Asset registry is not initialized with a project root.";
+            return false;
+        }
+
+        const std::filesystem::path root = registry.GetRoot();
+        const std::array<std::pair<std::filesystem::path, std::string_view>, 3> files{{
+            {VertexShaderRelativePath, DefaultVertexShader},
+            {FragmentShaderRelativePath, DefaultFragmentShader},
+            {MaterialRelativePath, DefaultMaterial}
+        }};
+        bool anyWritten = false;
+        for (const auto& [relativePath, contents] : files)
+        {
+            bool written = false;
+            std::string message;
+            if (!EnsureTextFile(root / relativePath, contents, written, &message))
+            {
+                if (error)
+                    *error = message;
+                return false;
+            }
+            anyWritten = anyWritten || written;
+        }
+
+        const auto recordsReady = [&]() {
+            const AssetRecord* material = registry.FindByPath(MaterialRelativePath);
+            return material && material->Type == AssetType::Material &&
+                registry.FindByPath(VertexShaderRelativePath) &&
+                registry.FindByPath(FragmentShaderRelativePath);
+        };
+        if (anyWritten || !recordsReady())
+        {
+            std::string message;
+            if (!registry.Scan(&message) || !registry.Save(&message))
+            {
+                if (error)
+                    *error = "Could not register the default primitive material: " + message;
+                return false;
+            }
+        }
+
+        const AssetRecord* materialRecord = registry.FindByPath(MaterialRelativePath);
+        if (!materialRecord || materialRecord->Type != AssetType::Material)
+        {
+            if (error)
+                *error = "Default primitive material is not registered as a material asset.";
+            return false;
+        }
+
+        outMaterial = materialRecord->Id;
+        ResourceManager validation;
+        validation.Initialize(&registry, root);
+        std::string message;
+        const ResourceHandle handle = validation.LoadAsset<MaterialData>(outMaterial, &message);
+        if (!handle || !validation.Get<MaterialData>(handle))
+        {
+            if (error)
+                *error = "Default primitive material could not be loaded: " + message;
+            return false;
+        }
+        validation.Release(handle);
+        return true;
+    }
+
     bool EnsurePrimitiveAssets(
         AssetRegistry& registry,
         PrimitiveType type,
@@ -539,9 +614,7 @@ tint = 0.82, 0.84, 0.88, 1.0
             return true;
         };
 
-        if (!ensure(VertexShaderRelativePath, DefaultVertexShader) ||
-            !ensure(FragmentShaderRelativePath, DefaultFragmentShader) ||
-            !ensure(MaterialRelativePath, DefaultMaterial) ||
+        if (!EnsureDefaultPrimitiveMaterial(registry, outAssets.Material, error) ||
             !ensure(modelRelative, GeneratePrimitiveObj(type)))
             return false;
 

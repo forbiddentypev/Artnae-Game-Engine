@@ -750,3 +750,102 @@ SDL_VIDEODRIVER=offscreen ARTNAE_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build 
 - Lights, Cameras, and UI are category placeholders for future object types.
 - Primitive geometry is stored as OBJ source assets and shares one default material. There is no primitive-specific material editing or mesh parameter UI yet.
 - The current test suite validates mesh/resource validity and scene round-tripping. It does not visually compare every primitive in a desktop viewport.
+
+## Stage 3 — Asset Browser & Model-to-Scene Workflow (2026-12-22)
+
+### Delivered
+
+- Added model double-click handling in the Asset Browser. Ordinary click still selects the asset. Scenes open, C/C++ source files open in the C++ Editor, and supported model assets spawn into the active edit scene.
+- Added `Editor::SpawnModel`, which loads the selected registered model through `ResourceManager` and the existing Assimp importer. It creates one root and one renderable entity per static or skinned mesh, using child entities for additional meshes. Every component retains the model GUID and mesh index. The root uses the identity transform at world origin and is selected for Inspector editing.
+- Validated model data before scene mutation. Invalid/unreadable models leave the scene unchanged and report the import error in Console. The existing project default lit material is prepared and reused.
+- Added two-mesh OBJ coverage for registry import, mesh spawning, root/child relationships, selection, invalid-file handling, and scene save/reopen.
+
+### Affected files
+
+- `Engine/Artnae/Editor/Editor.h`, `Editor.cpp`, `AssetsBrowserPanel.cpp`, `PrimitiveAssets.h`, `PrimitiveAssets.cpp`
+- `Tests/EditorTests.cpp`, `README.md`, `Docs/Architecture/Architecture.md`, `Docs/Progress/Progress.md`
+
+### Verification
+
+- `ArtnaeEditorTests` passed, including the imported multi-mesh model round-trip test (38 assertions).
+- Model source format validation uses the existing ResourceManager importer. Current supported formats are OBJ and glTF/GLB.
+
+### Known limitations
+
+- Imported model submesh material assignments are not carried by `ModelData`; spawned meshes use the project's default lit material.
+- Source node transforms are not represented independently by the current model format. The documented placement convention is identity root at world origin with imported mesh coordinates left in local space.
+
+## Stage 4 — Serialization & Project Persistence (2026-12-22)
+
+### Delivered
+
+- Made scene file saves use a flushed temporary file, preserve the previous scene as `.bak`, and replace the destination with error reporting and cleanup. Scene format and component serialization remain versioned and retain hierarchy and persistent asset GUIDs.
+- Added Ctrl+S for scene saving and show the shortcut beside **Scene → Save Scene**. The shortcut reports failures in Console and is available in edit mode for an active project.
+- Added a save/reopen test that verifies the backup holds the prior scene, the replacement scene loads, and no temporary file remains. Existing primitive and imported-model tests cover component and asset-reference round trips.
+
+### Verification
+
+- Scene serialization and editor model/primitive round-trip tests passed.
+- The offscreen editor layout test simulated Ctrl+S and confirmed that `scenes/Untitled.scene` was written.
+
+### Known limitations
+
+- `.bak` is a recovery copy of the immediately previous scene version. The editor does not yet display a dedicated recovery UI; users can restore the file manually if needed.
+
+## Stage 5 — Job System (2026-12-22)
+
+### Delivered
+
+- Added `Core/Jobs/JobSystem` with a bounded worker pool, FIFO task queue, `std::future` completion and exception propagation, idle synchronization, drain-on-shutdown semantics, and safe repeated shutdown. The default worker count is hardware-derived and capped at eight.
+- Exposed the API through the Core umbrella. The system remains independent of Editor and is available to engine subsystems without moving existing work onto worker threads.
+- Added tests for concurrent worker use, result delivery, failures, idle synchronization, queued-work completion at shutdown, rejected submissions after shutdown, and bounded default worker count.
+
+### Verification
+
+- `ArtnaeTests` passed with the new JobSystem cases.
+
+### Known limitations
+
+- Jobs should not block waiting for child jobs submitted to the same saturated pool. The current API does not provide cancellation or priorities.
+
+## Stage 6 — Audio, Animation & Visual Authoring (2026-12-22)
+
+### Delivered
+
+- Expanded the Inspector with Audio Source clip selection, gain, pitch, looping, spatial attenuation and playback controls. Added Add Component entries for Audio Source, Audio Listener, Animator, and Particle Emitter.
+- Added an Audio Mixer panel that lists scene sources and edits volume, pitch, and playback. It docks with the Console/Asset Browser group and is available from Panels.
+- Added Animator inspection and controls for selecting imported model clips, playback speed/time, loop and play state. Model references are checked against the entity Renderable binding.
+- Added `ArtnaeParticles` with a deterministic CPU emitter simulation, finite-range validated and versioned scene component serialization, and runtime update integration.
+- Added particle emitter authoring controls and an optional live X/Y Particle Preview panel backed by the same simulation API.
+- Added tests for particle emission, motion, lifetime, capacity, serialization and entity cleanup, and graphics coverage for the Audio Mixer dock lifecycle.
+
+### Verification
+
+- Workspace build succeeded for Sandbox and all test executables.
+- Full offscreen CTest passed 4/4 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`, and `ArtnaeRuntimeTests`).
+
+### Known limitations
+
+- Audio Mixer currently edits per-source volume and pitch. Mixer buses, effects and DSP authoring are not implemented.
+- Animation tooling selects and previews imported clips and controls runtime playback. Editing keyframes or writing animation assets is not implemented.
+- Particle Preview is a 2D X/Y authoring simulation. Particles update in runtime, but there is no 3D GPU particle rendering path yet.
+
+## Stage 7 — Navigation, Terrain & Final Integration (2026-12-22)
+
+### Delivered
+
+- Added a bounded, persistent navigation grid with walkability editing, four-direction A* pathfinding, route previews, and a `NavigationAgentComponent` with destination, speed, and enabled state. The runtime loads the project grid from `.artnae/navigation.artnav` and moves enabled agents along computed paths. Agent data is registered with scene serialization.
+- Added a terrain heightfield with bounded dimensions, brush-based height edits and falloff, binary project persistence, and OBJ mesh export. The Terrain panel previews the edited heightfield and writes the exported model to `Assets/Terrain/Terrain.obj` so the existing asset importer and renderable workflow can consume it.
+- Added Navigation and Terrain panels to the existing modular editor and Panels menu, plus Inspector controls for navigation agents.
+- Added tests covering navigation routes around obstacles, walkability persistence, agent movement and scene serialization, terrain brush edits, heightfield persistence, and OBJ output.
+
+### Verification
+
+- Rebuilt Sandbox, all engine/editor test targets, and the runtime test target after adding Stage 7. The first test run exposed an incorrect movement expectation in the new test; the expectation was corrected to verify incremental movement toward the next path waypoint.
+- Final full CTest passed 4/4 (`ArtnaeTests`, `ArtnaeEditorTests`, `ArtnaeGraphicsTests`, and `ArtnaeRuntimeTests`). The general engine suite includes the new navigation and terrain tests.
+
+### Known limitations
+
+- Navigation uses a four-neighbour grid and does not yet bake meshes, query physics obstacles, smooth paths, or provide a 3D overlay in the scene viewport. The editor grid is a 2D authoring/debug view.
+- Terrain authoring edits a CPU heightfield and exports OBJ through the existing importer. Terrain does not yet have a native GPU resource or direct renderer submission; after export, refresh/import the OBJ as a normal model asset to spawn it in a scene.
+- Audio mixer buses/DSP, animation keyframe authoring, and 3D particle drawing remain outside this release foundation.

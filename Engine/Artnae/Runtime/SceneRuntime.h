@@ -1,6 +1,8 @@
 #pragma once
 
 #include <Physics/Physics.h>
+#include <Particles/Particles.h>
+#include <Navigation/Navigation.h>
 #include <Renderer/Renderer.h>
 #include <Resources/Resources.h>
 #include <Scene/Scene.h>
@@ -35,6 +37,8 @@ namespace Artnae
         void SetPaused(bool paused);
         void Draw(int width, int height);
         [[nodiscard]] PhysicsWorld& GetPhysics() noexcept;
+        [[nodiscard]] ParticleSystem& GetParticles() noexcept;
+        [[nodiscard]] NavigationGrid& GetNavigation() noexcept;
         [[nodiscard]] ResourceManager& GetResources() noexcept;
     private:
         bool SyncRenderables(std::string& error);

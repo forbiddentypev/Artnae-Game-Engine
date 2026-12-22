@@ -42,6 +42,8 @@ namespace Artnae
                 }));
             PhysicsWorld::RegisterSerializers();
             AudioSystem::RegisterSerializers();
+            ParticleSystem::RegisterSerializers();
+            NavigationSystem::RegisterSerializers();
         });
     }
 
@@ -83,6 +85,9 @@ namespace Artnae
         PhysicsWorld Physics;
         AudioSystem Audio;
         AnimationSystem Animation;
+        ParticleSystem Particles;
+        NavigationGrid Navigation;
+        NavigationSystem NavigationRuntime;
         std::map<std::uint64_t, Binding> Bindings;
         std::map<std::pair<std::uint64_t, std::uint32_t>, std::weak_ptr<GpuMesh>> Meshes;
         std::map<std::uint64_t, std::weak_ptr<GpuMaterial>> Materials;
@@ -93,6 +98,8 @@ namespace Artnae
     SceneRuntime::SceneRuntime() : m_Impl(std::make_unique<Impl>()) {}
     SceneRuntime::~SceneRuntime() { Shutdown(); }
     PhysicsWorld& SceneRuntime::GetPhysics() noexcept { return m_Impl->Physics; }
+    ParticleSystem& SceneRuntime::GetParticles() noexcept { return m_Impl->Particles; }
+    NavigationGrid& SceneRuntime::GetNavigation() noexcept { return m_Impl->Navigation; }
     ResourceManager& SceneRuntime::GetResources() noexcept { return m_Impl->Resources; }
 
     bool SceneRuntime::Initialize(Scene& scene, Renderer& renderer, AssetRegistry& assets,
@@ -104,6 +111,9 @@ namespace Artnae
         s.ScenePtr = &scene; s.RendererPtr = &renderer; s.Options = options;
         s.Resources.Initialize(&assets, root);
         std::string message;
+        const auto navigationFile = root / ".artnae" / "navigation.artnav";
+        if (std::filesystem::exists(navigationFile) && !s.Navigation.LoadFromFile(navigationFile, &message))
+        { Shutdown(); if (error) *error = message; return false; }
         if (!s.Physics.Initialize({0,-9.81f,0}, &message)) { Shutdown(); if (error) *error = message; return false; }
         if (options.Audio)
         {
@@ -142,6 +152,8 @@ namespace Artnae
         std::string message;
         if (!SyncRenderables(message)) { if (error) *error = message; return false; }
         s.Animation.Update(*s.ScenePtr, seconds);
+        s.Particles.Update(*s.ScenePtr, seconds);
+        s.NavigationRuntime.Update(*s.ScenePtr, s.Navigation, seconds);
         auto& r = s.ScenePtr->GetRegistry();
         for (auto& [key, b] : s.Bindings)
         {

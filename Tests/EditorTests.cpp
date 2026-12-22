@@ -1856,6 +1856,107 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("Editor spawns every imported model mesh through persistent asset references")
+{
+    const auto root = EditorTestRoot("model_spawning");
+    ResetDirectory(root);
+
+    Artnae::Scene scene;
+    Artnae::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    std::string error;
+    REQUIRE(editor.CreateProject(root, "Model Spawning", &error));
+    REQUIRE(error.empty());
+
+    const auto modelPath = root / "assets/models/TwoMeshes.obj";
+    std::filesystem::create_directories(modelPath.parent_path());
+    {
+        std::ofstream output(modelPath);
+        output << "o FirstMesh\n"
+               << "v -1 0 0\nv 0 1 0\nv 1 0 0\n"
+               << "f 1 2 3\n"
+               << "o SecondMesh\n"
+               << "v -1 0 1\nv 0 1 1\nv 1 0 1\n"
+               << "f 4 5 6\n";
+        REQUIRE(output.good());
+    }
+    const auto invalidPath = root / "assets/models/Invalid.obj";
+    {
+        std::ofstream output(invalidPath);
+        output << "this is not a mesh\n";
+    }
+    REQUIRE(editor.GetAssetRegistry()->Scan(&error));
+    REQUIRE(editor.GetAssetRegistry()->Save(&error));
+    const Artnae::AssetRecord* modelRecord =
+        editor.GetAssetRegistry()->FindByPath("assets/models/TwoMeshes.obj");
+    const Artnae::AssetRecord* invalidRecord =
+        editor.GetAssetRegistry()->FindByPath("assets/models/Invalid.obj");
+    REQUIRE(modelRecord != nullptr);
+    REQUIRE(modelRecord->Type == Artnae::AssetType::Model);
+    REQUIRE(invalidRecord != nullptr);
+    REQUIRE(invalidRecord->Type == Artnae::AssetType::Model);
+    const Artnae::AssetId modelId = modelRecord->Id;
+    const Artnae::AssetId invalidId = invalidRecord->Id;
+
+    Artnae::ResourceManager importedResources;
+    importedResources.Initialize(editor.GetAssetRegistry(), root);
+    const Artnae::ResourceHandle imported =
+        importedResources.LoadAsset<Artnae::ModelData>(modelId, &error);
+    REQUIRE(imported);
+    REQUIRE(importedResources.Get<Artnae::ModelData>(imported) != nullptr);
+    REQUIRE(importedResources.Get<Artnae::ModelData>(imported)->Meshes.size() == 2);
+    REQUIRE(importedResources.Release(imported));
+
+    REQUIRE(editor.SpawnModel(modelId, &error));
+    REQUIRE(error.empty());
+    REQUIRE(scene.GetEntities().size() == 2);
+    const Artnae::Entity rootEntity = editor.GetSelection();
+    REQUIRE(rootEntity);
+    REQUIRE(scene.GetName(rootEntity) == "TwoMeshes");
+    REQUIRE(scene.GetParent(rootEntity) == Artnae::Entity{});
+    const Artnae::RenderableComponent& first =
+        scene.GetRegistry().Get<Artnae::RenderableComponent>(rootEntity);
+    REQUIRE(first.Model == modelId);
+    REQUIRE(first.MeshIndex == 0);
+    REQUIRE_FALSE(first.Skinned);
+    REQUIRE((scene.GetRegistry().Get<Artnae::Transform>(rootEntity).Position ==
+        Artnae::Math::Vector3{0.0f, 0.0f, 0.0f}));
+
+    Artnae::Entity secondMesh;
+    for (const Artnae::Entity entity : scene.GetEntities())
+        if (entity != rootEntity)
+            secondMesh = entity;
+    REQUIRE(secondMesh);
+    REQUIRE(scene.GetParent(secondMesh) == rootEntity);
+    const Artnae::RenderableComponent& second =
+        scene.GetRegistry().Get<Artnae::RenderableComponent>(secondMesh);
+    REQUIRE(second.Model == modelId);
+    REQUIRE(second.MeshIndex == 1);
+    REQUIRE((scene.GetRegistry().Get<Artnae::Transform>(secondMesh).Position ==
+        Artnae::Math::Vector3{0.0f, 0.0f, 0.0f}));
+
+    const std::size_t entitiesBeforeFailure = scene.GetEntities().size();
+    REQUIRE_FALSE(editor.SpawnModel(invalidId, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(scene.GetEntities().size() == entitiesBeforeFailure);
+
+    REQUIRE(editor.SaveScene(&error));
+    Artnae::Scene reopenedScene;
+    Artnae::Editor::Editor reopened;
+    reopened.SetActiveScene(&reopenedScene);
+    REQUIRE(reopened.OpenProject(editor.GetActiveProject()->GetProjectFilePath(), &error));
+    REQUIRE(reopened.OpenScene(root / "scenes/Untitled.scene", &error));
+    const auto reopenedRoot = reopenedScene.FindEntityByName("TwoMeshes");
+    REQUIRE(reopenedRoot.has_value());
+    REQUIRE(reopenedScene.GetRegistry().Get<Artnae::RenderableComponent>(*reopenedRoot).Model ==
+        modelId);
+    REQUIRE(reopenedScene.GetChildren(*reopenedRoot).size() == 1);
+    REQUIRE(reopenedScene.GetRegistry().Get<Artnae::RenderableComponent>(
+        reopenedScene.GetChildren(*reopenedRoot).front()).MeshIndex == 1);
+
+    std::filesystem::remove_all(root);
+}
+
 TEST_CASE("Object Creation window switches categories and handles inline errors headlessly")
 {
     ScopedImGuiContext imguiContext;

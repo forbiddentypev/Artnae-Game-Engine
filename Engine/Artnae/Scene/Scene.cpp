@@ -128,17 +128,81 @@ namespace Artnae
     {
         std::ostringstream contents;
         if (!Save(contents, error)) return false;
-        std::ofstream output(file);
+        std::filesystem::path temporaryPath = file;
+        temporaryPath += ".tmp";
+        std::filesystem::path backupPath = file;
+        backupPath += ".bak";
+
+        std::ofstream output(temporaryPath, std::ios::binary | std::ios::trunc);
         if (!output) {
-            if (error) *error = "Could not open scene file for writing: " + file.string();
+            if (error) *error = "Could not open temporary scene file for writing: " + temporaryPath.string();
             return false;
         }
         output << contents.str();
         output.flush();
         if (!output) {
-            if (error) *error = "Could not write scene file: " + file.string();
+            output.close();
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+            if (error) *error = "Could not write temporary scene file: " + temporaryPath.string();
             return false;
         }
+        output.close();
+        if (!output) {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+            if (error) *error = "Could not close temporary scene file: " + temporaryPath.string();
+            return false;
+        }
+
+        std::error_code existsError;
+        const bool targetExists = std::filesystem::exists(file, existsError);
+        if (existsError) {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+            if (error) *error = "Could not inspect the existing scene file: " + existsError.message();
+            return false;
+        }
+        if (targetExists) {
+            std::error_code backupError;
+            std::filesystem::copy_file(file, backupPath,
+                std::filesystem::copy_options::overwrite_existing, backupError);
+            if (backupError) {
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
+                if (error) *error = "Could not back up the existing scene file: " + backupError.message();
+                return false;
+            }
+        }
+
+#ifdef _WIN32
+        if (targetExists) {
+            std::error_code removeError;
+            std::filesystem::remove(file, removeError);
+            if (removeError) {
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
+                if (error) *error = "Could not replace the existing scene file: " + removeError.message();
+                return false;
+            }
+        }
+#endif
+        std::error_code replaceError;
+        std::filesystem::rename(temporaryPath, file, replaceError);
+        if (replaceError) {
+            if (targetExists) {
+                std::error_code restoreError;
+                if (!std::filesystem::exists(file, restoreError) && !restoreError)
+                    std::filesystem::copy_file(backupPath, file,
+                        std::filesystem::copy_options::overwrite_existing, restoreError);
+            }
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+            if (error) *error = "Could not replace the scene file: " + replaceError.message();
+            return false;
+        }
+        if (error)
+            error->clear();
         return true;
     }
 

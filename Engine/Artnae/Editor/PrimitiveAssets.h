@@ -41,6 +41,12 @@ namespace Artnae::Editor
     // Builds a triangulated Wavefront OBJ for a unit primitive centered on the origin.
     [[nodiscard]] std::string GeneratePrimitiveObj(PrimitiveType type);
 
+    // Ensures and validates the shared default material and shaders under a project root.
+    [[nodiscard]] bool EnsureDefaultPrimitiveMaterial(
+        AssetRegistry& registry,
+        AssetId& outMaterial,
+        std::string* error = nullptr);
+
     struct PrimitiveAssetIds
     {
         AssetId Model;

@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,45 @@ TEST_CASE("Scene round trips local transforms and hierarchy through a versioned 
     REQUIRE(restored.GetEntities().empty());
     std::error_code ignored;
     std::filesystem::remove(file, ignored);
+}
+
+TEST_CASE("Scene file replacement keeps a recovery copy and removes temporary output")
+{
+    const auto file = SceneTestFile("atomic_save");
+    const auto backup = std::filesystem::path{file.string() + ".bak"};
+    const auto temporary = std::filesystem::path{file.string() + ".tmp"};
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+    std::filesystem::remove(backup, ignored);
+    std::filesystem::remove(temporary, ignored);
+
+    Artnae::Scene scene;
+    const Artnae::Entity entity = scene.CreateEntity("Before Save");
+    std::string error;
+    REQUIRE(scene.SaveToFile(file, &error));
+    REQUIRE(error.empty());
+    std::ifstream firstInput(file, std::ios::binary);
+    const std::string firstContents{std::istreambuf_iterator<char>{firstInput},
+        std::istreambuf_iterator<char>{}};
+    REQUIRE_FALSE(firstContents.empty());
+
+    scene.SetName(entity, "After Save");
+    REQUIRE(scene.SaveToFile(file, &error));
+    REQUIRE(error.empty());
+    REQUIRE(std::filesystem::is_regular_file(backup));
+    std::ifstream backupInput(backup, std::ios::binary);
+    const std::string backupContents{std::istreambuf_iterator<char>{backupInput},
+        std::istreambuf_iterator<char>{}};
+    REQUIRE(backupContents == firstContents);
+    REQUIRE_FALSE(std::filesystem::exists(temporary));
+
+    Artnae::Scene restored;
+    REQUIRE(restored.LoadFromFile(file, &error));
+    REQUIRE(restored.GetName(restored.GetEntities().front()) == "After Save");
+
+    std::filesystem::remove(file, ignored);
+    std::filesystem::remove(backup, ignored);
+    std::filesystem::remove(temporary, ignored);
 }
 
 TEST_CASE("Invalid scene files are rejected without replacing the current scene")

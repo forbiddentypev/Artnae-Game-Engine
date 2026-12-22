@@ -3,7 +3,15 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <atomic>
+#include <future>
+#include <latch>
 #include <memory>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <thread>
+#include <vector>
 
 TEST_CASE("TimeStep reports seconds and milliseconds")
 {
@@ -41,4 +49,77 @@ TEST_CASE("MemoryManager honors requested alignment and tracks allocation lifeti
     REQUIRE(reinterpret_cast<std::uintptr_t>(memory) % alignment == 0);
 
     Artnae::MemoryManager::Deallocate(memory, size, alignment);
+}
+
+TEST_CASE("JobSystem executes work concurrently and synchronizes completion")
+{
+    Artnae::JobSystem jobs(4);
+    REQUIRE(jobs.GetWorkerCount() == 4);
+    std::atomic<int> total = 0;
+    std::mutex workerIdsMutex;
+    std::set<std::thread::id> workerIds;
+    std::vector<std::future<int>> completions;
+    std::latch workersStarted(4);
+    std::latch releaseWorkers(1);
+    for (int index = 0; index < 4; ++index)
+    {
+        completions.push_back(jobs.Submit([&, index] {
+            {
+                std::lock_guard lock(workerIdsMutex);
+                workerIds.insert(std::this_thread::get_id());
+            }
+            workersStarted.count_down();
+            releaseWorkers.wait();
+            total.fetch_add(index + 1, std::memory_order_relaxed);
+            return index * index;
+        }));
+    }
+    workersStarted.wait();
+    releaseWorkers.count_down();
+    REQUIRE(workerIds.size() == 4);
+    for (int index = 4; index < 64; ++index)
+    {
+        completions.push_back(jobs.Submit([&, index] {
+            {
+                std::lock_guard lock(workerIdsMutex);
+                workerIds.insert(std::this_thread::get_id());
+            }
+            total.fetch_add(index + 1, std::memory_order_relaxed);
+            return index * index;
+        }));
+    }
+    jobs.WaitIdle();
+    REQUIRE(total.load(std::memory_order_relaxed) == 2080);
+    REQUIRE(workerIds.size() == jobs.GetWorkerCount());
+    REQUIRE(jobs.GetPendingTaskCount() == 0);
+    for (int index = 0; index < 64; ++index)
+        REQUIRE(completions[static_cast<std::size_t>(index)].get() == index * index);
+}
+
+TEST_CASE("JobSystem propagates task failures and drains work on shutdown")
+{
+    Artnae::JobSystem jobs(2);
+    auto failure = jobs.Submit([]() -> int { throw std::runtime_error("job failure"); });
+    REQUIRE_THROWS_AS(failure.get(), std::runtime_error);
+
+    std::atomic<int> completed = 0;
+    std::vector<std::future<void>> completions;
+    for (int index = 0; index < 200; ++index)
+        completions.push_back(jobs.Submit([&] { completed.fetch_add(1, std::memory_order_relaxed); }));
+    jobs.Shutdown();
+    REQUIRE(completed.load(std::memory_order_relaxed) == 200);
+    REQUIRE_FALSE(jobs.IsAccepting());
+    REQUIRE(jobs.GetWorkerCount() == 0);
+    for (auto& completion : completions)
+        REQUIRE_NOTHROW(completion.get());
+    REQUIRE_THROWS_AS(jobs.Submit([] {}), std::runtime_error);
+    jobs.Shutdown();
+}
+
+TEST_CASE("Default JobSystem worker count stays bounded and nonzero")
+{
+    Artnae::JobSystem jobs;
+    REQUIRE(jobs.GetWorkerCount() >= 1);
+    REQUIRE(jobs.GetWorkerCount() <= 8);
+    REQUIRE(jobs.Submit([] { return 42; }).get() == 42);
 }

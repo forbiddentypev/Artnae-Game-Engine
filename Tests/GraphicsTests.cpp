@@ -3,6 +3,7 @@
 #include <Editor/ViewportController.h>
 #include <Editor/ViewportPicking.h>
 #include <Editor/ViewportRenderer.h>
+#include <Audio/Audio.h>
 #include <Renderer/Renderer.h>
 #include <Runtime/RuntimeComponents.h>
 #include <Scene/Scene.h>
@@ -1828,6 +1829,10 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
 
     {
         Artnae::Editor::Editor editor;
+        Artnae::Scene scene;
+        const Artnae::Entity mixerEntity = scene.CreateEntity("Mixer Source");
+        scene.GetRegistry().Emplace<Artnae::AudioSourceComponent>(mixerEntity);
+        editor.SetActiveScene(&scene);
         REQUIRE(editor.CreateProject(projectDir, "Layout Test", &error));
         // The workspace is rendered directly when no Project Hub is open.
         REQUIRE(editor.GetProjectHub() == nullptr);
@@ -1848,6 +1853,13 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         renderFrame();
         renderFrame();
         renderFrame();
+
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_S, true);
+        renderFrame();
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_S, false);
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+        REQUIRE(std::filesystem::is_regular_file(projectDir / "scenes/Untitled.scene"));
 
         ImGuiWindow* hierarchy = ImGui::FindWindowByName("Hierarchy");
         ImGuiWindow* inspector = ImGui::FindWindowByName("Inspector");
@@ -1945,6 +1957,19 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
             renderFrame();
         REQUIRE(onDemandAssetTree->DockNode == hierarchy->DockNode);
         REQUIRE(editor.SetPanelVisible("Asset Tree", false));
+
+        REQUIRE(editor.SetPanelVisible("Audio Mixer", true));
+        for (int frame = 0; frame < 2; ++frame)
+            renderFrame();
+        ImGuiWindow* mixer = ImGui::FindWindowByName("Audio Mixer");
+        REQUIRE(mixer != nullptr);
+        REQUIRE(mixer->DockNode == console->DockNode);
+        REQUIRE_FALSE(mixer->Hidden);
+        REQUIRE(editor.SetPanelVisible("Audio Mixer", false));
+        for (int frame = 0; frame < 3; ++frame)
+            renderFrame();
+        REQUIRE(mixer->DockNode == nullptr);
+        REQUIRE_FALSE(editor.IsPanelVisible("Audio Mixer"));
 
         // Reset Layout brings the default docked workspace back after panels are closed.
         REQUIRE(editor.SetPanelVisible("Game", false));

@@ -22,6 +22,10 @@
 // Math
 #include "Math/Math.h"
 
+// Navigation and terrain authoring data
+#include "Navigation/Navigation.h"
+#include "Terrain/TerrainSystem.h"
+
 // Renderer
 #include "Renderer/Renderer.h"
 

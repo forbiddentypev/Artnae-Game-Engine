@@ -24,7 +24,7 @@ namespace Artnae::Editor
         constexpr const char* LayoutSchemaVersion = "2";
         constexpr const char* LayoutVersionSuffix = ".version";
 
-        constexpr std::array<const char*, 9> PanelNames = {
+        constexpr std::array<const char*, 13> PanelNames = {
             "Viewport",
             "Game",
             "Hierarchy",
@@ -32,6 +32,10 @@ namespace Artnae::Editor
             "Inspector",
             "Asset Browser",
             "Console",
+            "Audio Mixer",
+            "Particle Preview",
+            "Navigation",
+            "Terrain",
             "Project Settings",
             "C++ Editor"
         };
@@ -58,10 +62,18 @@ namespace Artnae::Editor
             &m_InspectorPanel,
             &m_AssetsBrowserPanel,
             &m_ConsolePanel,
-            &m_ProjectSettingsPanel
+            &m_ProjectSettingsPanel,
+            &m_AudioMixerPanel,
+            &m_ParticlePreviewPanel,
+            &m_NavigationPanel,
+            &m_TerrainPanel
         }
     {
         m_ProjectSettingsPanel.SetOpen(false);
+        m_AudioMixerPanel.SetOpen(false);
+        m_ParticlePreviewPanel.SetOpen(false);
+        m_NavigationPanel.SetOpen(false);
+        m_TerrainPanel.SetOpen(false);
         // The Asset Tree is opt-in from the Panels menu; the Asset Browser stays in the default workspace.
         m_AssetTreePanel.SetOpen(false);
     }
@@ -324,6 +336,133 @@ namespace Artnae::Editor
         registry.Emplace<RenderableComponent>(entity, renderable);
         (void)SetSelection(entity);
         AddConsoleMessage("Created primitive: " + std::string{GetPrimitiveDisplayName(type)});
+        return true;
+    }
+
+    bool Editor::SpawnModel(const AssetId& modelAsset, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Models can only be spawned in Edit Mode.";
+            return false;
+        }
+
+        AssetRegistry* assets = GetAssetRegistry();
+        if (!assets || !assets->IsInitialized())
+        {
+            if (error)
+                *error = "Open a project before spawning model assets.";
+            return false;
+        }
+        const AssetRecord* modelRecord = assets->Find(modelAsset);
+        if (!modelRecord || modelRecord->Type != AssetType::Model)
+        {
+            if (error)
+                *error = "The selected asset is not a registered model.";
+            return false;
+        }
+        const std::filesystem::path modelRelativePath = modelRecord->RelativePath;
+
+        ResourceManager resources;
+        resources.Initialize(assets, assets->GetRoot());
+        std::string message;
+        const ResourceHandle modelHandle = resources.LoadAsset<ModelData>(modelAsset, &message);
+        if (!modelHandle)
+        {
+            if (error)
+                *error = "Could not import model '" + modelRelativePath.generic_string() +
+                    "': " + message;
+            return false;
+        }
+        const ModelData* model = resources.Get<ModelData>(modelHandle);
+        const std::size_t meshCount = model
+            ? model->Meshes.size() + model->SkinnedMeshes.size()
+            : 0;
+        if (meshCount == 0)
+        {
+            (void)resources.Release(modelHandle);
+            if (error)
+                *error = "The selected model contains no renderable meshes.";
+            return false;
+        }
+
+        AssetId materialAsset;
+        if (!EnsureDefaultPrimitiveMaterial(*assets, materialAsset, &message))
+        {
+            (void)resources.Release(modelHandle);
+            if (error)
+                *error = "Could not prepare a material for the model: " + message;
+            return false;
+        }
+
+        std::string rootName = modelRelativePath.stem().string();
+        if (rootName.empty())
+            rootName = "Model";
+        const Entity root = m_EditScene->CreateEntity(rootName);
+        auto& registry = m_EditScene->GetRegistry();
+        std::vector<Entity> created{root};
+        const auto addRenderable = [&](Entity entity, std::uint32_t meshIndex, bool skinned) {
+            RenderableComponent renderable;
+            renderable.Model = modelAsset;
+            renderable.Material = materialAsset;
+            renderable.MeshIndex = meshIndex;
+            renderable.Skinned = skinned;
+            registry.Emplace<RenderableComponent>(entity, renderable);
+        };
+        bool rootAssigned = false;
+        for (std::size_t index = 0; index < model->Meshes.size(); ++index)
+        {
+            const Entity entity = rootAssigned
+                ? m_EditScene->CreateEntity(rootName + " [Mesh " + std::to_string(index) + "]")
+                : root;
+            if (rootAssigned)
+            {
+                created.push_back(entity);
+                if (!m_EditScene->SetParent(entity, root))
+                {
+                    message = "Could not attach an imported mesh to its model root.";
+                    break;
+                }
+            }
+            addRenderable(entity, static_cast<std::uint32_t>(index), false);
+            rootAssigned = true;
+        }
+        if (message.empty())
+        {
+            for (std::size_t index = 0; index < model->SkinnedMeshes.size(); ++index)
+            {
+                const Entity entity = rootAssigned
+                    ? m_EditScene->CreateEntity(rootName + " [Skinned Mesh " +
+                        std::to_string(index) + "]")
+                    : root;
+                if (rootAssigned)
+                {
+                    created.push_back(entity);
+                    if (!m_EditScene->SetParent(entity, root))
+                    {
+                        message = "Could not attach an imported skinned mesh to its model root.";
+                        break;
+                    }
+                }
+                addRenderable(entity, static_cast<std::uint32_t>(index), true);
+                rootAssigned = true;
+            }
+        }
+        (void)resources.Release(modelHandle);
+        if (!message.empty())
+        {
+            for (const Entity entity : created)
+                (void)m_EditScene->DestroyEntity(entity);
+            if (error)
+                *error = message;
+            return false;
+        }
+
+        (void)SetSelection(root);
+        AddConsoleMessage("Spawned model: " + modelRelativePath.generic_string());
         return true;
     }
 
@@ -754,6 +893,13 @@ namespace Artnae::Editor
             PollProjectHubLifecycle();
             return;
         }
+        if (m_PlayState == PlayState::Editing && HasActiveProject() &&
+            ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
+        {
+            std::string error;
+            if (!SaveScene(&error))
+                AddConsoleMessage("Save scene failed: " + error);
+        }
         PanelContext context{
             .Owner = this,
             .ActiveScene = m_ActiveScene,
@@ -1018,6 +1164,12 @@ namespace Artnae::Editor
         {
             if (panel == &m_AssetTreePanel || panel == &m_ProjectSettingsPanel)
                 continue;
+            if (panel == &m_AudioMixerPanel)
+                continue;
+            if (panel == &m_ParticlePreviewPanel)
+                continue;
+            if (panel == &m_NavigationPanel || panel == &m_TerrainPanel)
+                continue;
             restore(*panel);
         }
     }
@@ -1052,7 +1204,11 @@ namespace Artnae::Editor
         ImGui::DockBuilderDockWindow("Project Settings", rightBottom);
         ImGui::DockBuilderDockWindow("Viewport", centerTop);
         ImGui::DockBuilderDockWindow("Game", centerTop);
+        ImGui::DockBuilderDockWindow("Particle Preview", centerTop);
+        ImGui::DockBuilderDockWindow("Navigation", centerTop);
+        ImGui::DockBuilderDockWindow("Terrain", centerTop);
         ImGui::DockBuilderDockWindow("Console", centerBottom);
+        ImGui::DockBuilderDockWindow("Audio Mixer", centerBottom);
         ImGui::DockBuilderDockWindow("Asset Browser", centerBottom);
         ImGui::DockBuilderDockWindow("C++ Editor", centerBottom);
         // Keep Console as the selected default tab, with Asset Browser available beside it.
@@ -1068,6 +1224,8 @@ namespace Artnae::Editor
         m_InspectorPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
         m_ProjectSettingsPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
         m_ConsolePanel.SetPanelDockId(m_CodeEditorDockId);
+        m_AudioMixerPanel.SetPanelDockId(m_CodeEditorDockId);
+        m_ParticlePreviewPanel.SetPanelDockId(m_GameDockId);
         m_AssetsBrowserPanel.SetPanelDockId(m_CodeEditorDockId);
         if (m_GamePanel)
             m_GamePanel->SetPanelDockId(m_GameDockId);
@@ -1130,7 +1288,8 @@ namespace Artnae::Editor
             }
             if (ImGui::BeginMenu("Scene"))
             {
-                if (ImGui::MenuItem("Save Scene", nullptr, false, m_PlayState == PlayState::Editing && HasActiveProject()))
+                if (ImGui::MenuItem("Save Scene", "Ctrl+S", false,
+                        m_PlayState == PlayState::Editing && HasActiveProject()))
                 {
                     std::string error;
                     if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);

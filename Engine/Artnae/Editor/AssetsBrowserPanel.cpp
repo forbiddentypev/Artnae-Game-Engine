@@ -816,6 +816,14 @@ namespace Artnae::Editor
                 ImGui::Text("Path: %s", tile.PathText.c_str());
                 ImGui::Text("Size: %llu bytes", static_cast<unsigned long long>(record->Size));
                 ImGui::Text("GUID: %s", tile.GuidText.c_str());
+                if (record->Type == AssetType::Model)
+                    ImGui::TextDisabled("Double-click to spawn in the active scene");
+                else if (record->Type == AssetType::Scene)
+                    ImGui::TextDisabled("Double-click to open the scene");
+                else if (CodeEditorPanel::IsSupportedSourcePath(record->RelativePath))
+                    ImGui::TextDisabled("Double-click to open source");
+                else
+                    ImGui::TextDisabled("Click to select");
                 ImGui::EndTooltip();
             }
             if (clicked)
@@ -825,6 +833,12 @@ namespace Artnae::Editor
                 std::string error;
                 if (!context.Owner->OpenScene(registry.GetRoot() / record->RelativePath, &error) && context.ConsoleMessages)
                     context.ConsoleMessages->push_back("Open scene failed: " + error);
+            }
+            if (doubleClicked && context.Owner && record->Type == AssetType::Model)
+            {
+                std::string error;
+                if (!context.Owner->SpawnModel(record->Id, &error))
+                    context.Owner->AddConsoleMessage("Spawn model failed: " + error);
             }
             if (doubleClicked && context.Owner &&
                 CodeEditorPanel::IsSupportedSourcePath(record->RelativePath))
