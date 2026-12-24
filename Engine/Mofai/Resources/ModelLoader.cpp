@@ -87,7 +87,16 @@ namespace Mofai
             }
         }
 
-        ModelMaterial LoadMaterial(const aiMaterial& source, unsigned int index)
+        std::string NormalizeFormatHint(const char* hint)
+        {
+            std::string format = hint ? std::string{hint} : std::string{};
+            format.erase(std::find(format.begin(), format.end(), '\0'), format.end());
+            std::transform(format.begin(), format.end(), format.begin(),
+                [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+            return format;
+        }
+
+        ModelMaterial LoadMaterial(const aiMaterial& source, unsigned int index, const aiScene* scene)
         {
             ModelMaterial material;
             aiString name;
@@ -133,6 +142,49 @@ namespace Mofai
                     reference.Semantic = std::string{TextureSemantic(type)};
                     reference.Path = path.C_Str();
                     reference.UVIndex = uvIndex;
+                    const aiTexture* embedded = scene ? scene->GetEmbeddedTexture(path.C_Str()) : nullptr;
+                    if (embedded)
+                    {
+                        if (embedded->mHeight == 0)
+                        {
+                            reference.EmbeddedFormat = NormalizeFormatHint(embedded->achFormatHint);
+                            if (embedded->pcData && embedded->mWidth > 0)
+                            {
+                                const auto* bytes = reinterpret_cast<const std::uint8_t*>(embedded->pcData);
+                                reference.EmbeddedData.assign(bytes, bytes + embedded->mWidth);
+                            }
+                            if (reference.EmbeddedFormat.empty() && !reference.EmbeddedData.empty())
+                            {
+                                const auto& data = reference.EmbeddedData;
+                                if (data.size() >= 8 && data[0] == 0x89 && data[1] == 'P' &&
+                                    data[2] == 'N' && data[3] == 'G')
+                                    reference.EmbeddedFormat = "png";
+                                else if (data.size() >= 3 && data[0] == 0xFF &&
+                                    data[1] == 0xD8 && data[2] == 0xFF)
+                                    reference.EmbeddedFormat = "jpg";
+                                else
+                                    reference.EmbeddedFormat = "bin";
+                            }
+                        }
+                        else if (embedded->pcData && embedded->mWidth > 0 && embedded->mHeight > 0)
+                        {
+                            const std::size_t pixelCount =
+                                static_cast<std::size_t>(embedded->mWidth) *
+                                static_cast<std::size_t>(embedded->mHeight);
+                            reference.EmbeddedFormat = "raw_rgba8";
+                            reference.EmbeddedWidth = static_cast<int>(embedded->mWidth);
+                            reference.EmbeddedHeight = static_cast<int>(embedded->mHeight);
+                            reference.EmbeddedData.resize(pixelCount * 4u);
+                            for (std::size_t pixel = 0; pixel < pixelCount; ++pixel)
+                            {
+                                const aiTexel& texel = embedded->pcData[pixel];
+                                reference.EmbeddedData[pixel * 4u + 0u] = texel.r;
+                                reference.EmbeddedData[pixel * 4u + 1u] = texel.g;
+                                reference.EmbeddedData[pixel * 4u + 2u] = texel.b;
+                                reference.EmbeddedData[pixel * 4u + 3u] = texel.a;
+                            }
+                        }
+                    }
                     material.Textures.push_back(std::move(reference));
                 }
             }
@@ -181,7 +233,7 @@ namespace Mofai
         for (unsigned int materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex)
         {
             if (scene->mMaterials && scene->mMaterials[materialIndex])
-                outModel.Materials.push_back(LoadMaterial(*scene->mMaterials[materialIndex], materialIndex));
+                outModel.Materials.push_back(LoadMaterial(*scene->mMaterials[materialIndex], materialIndex, scene));
             else
             {
                 ModelMaterial fallback;

@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "MaterialAuthoring.h"
 
 #include <Runtime/RuntimeComponents.h>
 #include <imgui.h>
@@ -88,9 +89,15 @@ namespace Mofai::Editor
         StopPlay();
         m_EditRuntime.reset();
         if (m_ActiveRenderer)
+        {
             m_AssetsBrowserPanel.ReleaseGraphicsResources(*m_ActiveRenderer);
+            m_InspectorPanel.ReleaseGraphicsResources(*m_ActiveRenderer);
+        }
         else
+        {
             m_AssetsBrowserPanel.ReleaseGraphicsResources();
+            m_InspectorPanel.ReleaseGraphicsResources();
+        }
     }
 
     void Editor::SetActiveScene(Scene* scene) noexcept
@@ -403,16 +410,35 @@ namespace Mofai::Editor
             return false;
         }
 
+        std::vector<AssetId> importedMaterials;
+        if (!PrepareImportedModelMaterials(
+                *assets, modelRelativePath, *model, materialAsset, importedMaterials, &message))
+        {
+            (void)resources.Release(modelHandle);
+            if (error)
+                *error = "Could not import materials for model '" +
+                    modelRelativePath.generic_string() + "': " + message;
+            return false;
+        }
+        const auto materialFor = [&](int materialIndex) -> AssetId {
+            if (materialIndex >= 0 &&
+                static_cast<std::size_t>(materialIndex) < importedMaterials.size() &&
+                importedMaterials[static_cast<std::size_t>(materialIndex)].IsValid())
+                return importedMaterials[static_cast<std::size_t>(materialIndex)];
+            return materialAsset;
+        };
+
         std::string rootName = modelRelativePath.stem().string();
         if (rootName.empty())
             rootName = "Model";
         const Entity root = m_EditScene->CreateEntity(rootName);
         auto& registry = m_EditScene->GetRegistry();
         std::vector<Entity> created{root};
-        const auto addRenderable = [&](Entity entity, std::uint32_t meshIndex, bool skinned) {
+        const auto addRenderable = [&](Entity entity, std::uint32_t meshIndex, bool skinned,
+                                       const AssetId& meshMaterial) {
             RenderableComponent renderable;
             renderable.Model = modelAsset;
-            renderable.Material = materialAsset;
+            renderable.Material = meshMaterial.IsValid() ? meshMaterial : materialAsset;
             renderable.MeshIndex = meshIndex;
             renderable.Skinned = skinned;
             registry.Emplace<RenderableComponent>(entity, renderable);
@@ -444,7 +470,8 @@ namespace Mofai::Editor
                 }
             }
             applyMeshTransform(entity, model->Meshes[index].NodeTransform);
-            addRenderable(entity, static_cast<std::uint32_t>(index), false);
+            addRenderable(entity, static_cast<std::uint32_t>(index), false,
+                materialFor(model->Meshes[index].MaterialIndex));
         }
         if (message.empty())
         {
@@ -464,7 +491,8 @@ namespace Mofai::Editor
                     }
                 }
                 applyMeshTransform(entity, model->SkinnedMeshes[index].Mesh.NodeTransform);
-                addRenderable(entity, static_cast<std::uint32_t>(index), true);
+                addRenderable(entity, static_cast<std::uint32_t>(index), true,
+                    materialFor(model->SkinnedMeshes[index].Mesh.MaterialIndex));
             }
         }
         (void)resources.Release(modelHandle);
@@ -480,6 +508,13 @@ namespace Mofai::Editor
         (void)SetSelection(root);
         AddConsoleMessage("Spawned model: " + modelRelativePath.generic_string());
         return true;
+    }
+
+    void Editor::NotifyMaterialChanged() noexcept
+    {
+        m_EditRuntime.reset();
+        m_PreviewRetry = 0.0f;
+        m_PreviewErrorReported = false;
     }
 
     bool Editor::CreateEmptyEntity(std::string* error)
@@ -982,6 +1017,7 @@ namespace Mofai::Editor
         StopPlay();
         m_EditRuntime.reset();
         m_AssetsBrowserPanel.ReleaseGraphicsResources(renderer);
+        m_InspectorPanel.ReleaseGraphicsResources(renderer);
         m_ViewportController.CancelInteraction();
         m_ViewportRenderer.Shutdown(renderer);
         if (m_ActiveRenderer == &renderer)

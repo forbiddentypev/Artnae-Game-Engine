@@ -1,5 +1,6 @@
 #include "Renderer.h"
 
+#include <Resources/MaterialFile.h>
 #include <Scene/Scene.h>
 
 #include <stb_image.h>
@@ -26,15 +27,6 @@ namespace Mofai
             return id;
         }
 
-        std::string Trim(std::string value)
-        {
-            const auto first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string::npos)
-                return {};
-            const auto last = value.find_last_not_of(" \t\r\n");
-            return value.substr(first, last - first + 1);
-        }
-
         bool ReadTextFile(const std::filesystem::path& path, std::string& contents, std::string* error)
         {
             std::ifstream file(path, std::ios::binary);
@@ -56,120 +48,6 @@ namespace Mofai
             return true;
         }
 
-        struct MaterialFileData
-        {
-            std::filesystem::path VertexShader;
-            std::filesystem::path FragmentShader;
-            std::filesystem::path Texture;
-            RenderColor Tint{1.0f, 1.0f, 1.0f, 1.0f};
-        };
-
-        bool ParseTint(const std::string& value, RenderColor& tint)
-        {
-            std::string components = value;
-            std::replace(components.begin(), components.end(), ',', ' ');
-            std::istringstream values(components);
-            std::string trailing;
-            return static_cast<bool>(values >> tint.R >> tint.G >> tint.B >> tint.A) &&
-                !(values >> trailing) &&
-                std::isfinite(tint.R) && std::isfinite(tint.G) && std::isfinite(tint.B) && std::isfinite(tint.A);
-        }
-
-        bool ReadMaterialFile(
-            const std::filesystem::path& path,
-            MaterialFileData& data,
-            std::string* error)
-        {
-            std::ifstream file(path);
-            if (!file)
-            {
-                if (error)
-                    *error = "Could not open material file: " + path.string();
-                return false;
-            }
-
-            bool hasVertex = false;
-            bool hasFragment = false;
-            bool hasTint = false;
-            bool hasTexture = false;
-            const auto directory = path.parent_path();
-            std::string line;
-            std::size_t lineNumber = 0;
-            while (std::getline(file, line))
-            {
-                ++lineNumber;
-                line = Trim(std::move(line));
-                if (line.empty() || line.starts_with('#'))
-                    continue;
-
-                const auto separator = line.find('=');
-                if (separator == std::string::npos)
-                {
-                    if (error)
-                        *error = "Expected key=value in " + path.string() + ":" + std::to_string(lineNumber);
-                    return false;
-                }
-                const auto key = Trim(line.substr(0, separator));
-                const auto value = Trim(line.substr(separator + 1));
-                if (value.empty())
-                {
-                    if (error)
-                        *error = "Empty material value in " + path.string() + ":" + std::to_string(lineNumber);
-                    return false;
-                }
-
-                bool* seen = nullptr;
-                if (key == "vertex")
-                {
-                    seen = &hasVertex;
-                    data.VertexShader = directory / value;
-                }
-                else if (key == "fragment")
-                {
-                    seen = &hasFragment;
-                    data.FragmentShader = directory / value;
-                }
-                else if (key == "texture")
-                {
-                    seen = &hasTexture;
-                    data.Texture = directory / value;
-                }
-                else if (key == "tint")
-                {
-                    seen = &hasTint;
-                    if (!ParseTint(value, data.Tint))
-                    {
-                        if (error)
-                            *error = "Tint must contain four finite numbers in " + path.string() + ":" +
-                                std::to_string(lineNumber);
-                        return false;
-                    }
-                }
-                else
-                {
-                    if (error)
-                        *error = "Unknown material property '" + key + "' in " + path.string() + ":" +
-                            std::to_string(lineNumber);
-                    return false;
-                }
-
-                if (*seen)
-                {
-                    if (error)
-                        *error = "Duplicate material property '" + key + "' in " + path.string();
-                    return false;
-                }
-                *seen = true;
-            }
-
-            if (!hasVertex || !hasFragment)
-            {
-                if (error)
-                    *error = "Material file must specify vertex and fragment shader paths: " + path.string();
-                return false;
-            }
-            return true;
-        }
     }
 
     struct Renderer::Impl
@@ -178,9 +56,15 @@ namespace Mofai
         {
             ShaderHandle Shader;
             TextureHandle Texture;
+            TextureHandle NormalMap;
             RenderColor Tint;
+            RenderColor Emissive;
+            float Metallic = 0.0f;
+            float Roughness = 1.0f;
+            float Opacity = 1.0f;
             bool OwnsShader = false;
             bool OwnsTexture = false;
+            bool OwnsNormalMap = false;
         };
 
         GraphicsDevice Device;
@@ -496,7 +380,7 @@ void main() {}
         for (const auto& [id, material] : m_Impl->Materials)
         {
             (void)id;
-            if (material.Texture == texture)
+            if (material.Texture == texture || material.NormalMap == texture)
             {
                 if (error)
                     *error = "Cannot destroy a texture while a material still references it.";
@@ -516,15 +400,24 @@ void main() {}
         if (error)
             error->clear();
         if (!IsReady() || !m_Impl->Device.HasShader(description.Shader) ||
-            (description.Texture && !m_Impl->Device.HasTexture(description.Texture)))
+            (description.Texture && !m_Impl->Device.HasTexture(description.Texture)) ||
+            (description.NormalMap && !m_Impl->Device.HasTexture(description.NormalMap)))
         {
             if (error)
                 *error = "Material references an invalid shader or texture.";
             return false;
         }
+        Impl::Material resource;
+        resource.Shader = description.Shader;
+        resource.Texture = description.Texture;
+        resource.NormalMap = description.NormalMap;
+        resource.Tint = description.Tint;
+        resource.Emissive = description.Emissive;
+        resource.Metallic = description.Metallic;
+        resource.Roughness = description.Roughness;
+        resource.Opacity = description.Opacity;
         const auto id = NextMaterialId();
-        m_Impl->Materials.emplace(id, Impl::Material{
-            description.Shader, description.Texture, description.Tint, false, false});
+        m_Impl->Materials.emplace(id, std::move(resource));
         material.Value = id;
         return true;
     }
@@ -538,22 +431,46 @@ void main() {}
         if (error)
             error->clear();
         MaterialFileData data;
-        if (!ReadMaterialFile(materialFile, data, error))
+        if (!ReadMaterialFileData(materialFile, data, error))
             return false;
 
         ShaderHandle shader;
-        if (!CreateShaderFromFiles(data.VertexShader, data.FragmentShader, shader, error))
+        if (!CreateShaderFromFiles(
+                ResolveMaterialFilePath(materialFile, data.VertexShader),
+                ResolveMaterialFilePath(materialFile, data.FragmentShader),
+                shader, error))
             return false;
 
         TextureHandle texture;
-        if (!data.Texture.empty() && !CreateTextureFromFile(data.Texture, texture, error))
+        if (!data.Texture.empty() &&
+            !CreateTextureFromFile(ResolveMaterialFilePath(materialFile, data.Texture), texture, error))
         {
             (void)DestroyShader(shader);
             return false;
         }
-
-        if (!CreateMaterial(MaterialDescription{shader, data.Tint, texture}, material, error))
+        TextureHandle normalMap;
+        if (!data.NormalMap.empty() &&
+            !CreateTextureFromFile(ResolveMaterialFilePath(materialFile, data.NormalMap), normalMap, error))
         {
+            if (texture)
+                (void)DestroyTexture(texture);
+            (void)DestroyShader(shader);
+            return false;
+        }
+
+        MaterialDescription description;
+        description.Shader = shader;
+        description.Tint = {data.Tint.x, data.Tint.y, data.Tint.z, data.Tint.w};
+        description.Texture = texture;
+        description.NormalMap = normalMap;
+        description.Emissive = {data.Emissive.x, data.Emissive.y, data.Emissive.z, data.Emissive.w};
+        description.Metallic = data.Metallic;
+        description.Roughness = data.Roughness;
+        description.Opacity = data.Opacity;
+        if (!CreateMaterial(description, material, error))
+        {
+            if (normalMap)
+                (void)DestroyTexture(normalMap);
             if (texture)
                 (void)DestroyTexture(texture);
             (void)DestroyShader(shader);
@@ -563,6 +480,7 @@ void main() {}
         auto& created = m_Impl->Materials.at(material.Value);
         created.OwnsShader = true;
         created.OwnsTexture = static_cast<bool>(texture);
+        created.OwnsNormalMap = static_cast<bool>(normalMap);
         return true;
     }
 
@@ -575,6 +493,8 @@ void main() {}
             return;
         const auto resource = found->second;
         m_Impl->Materials.erase(found);
+        if (resource.OwnsNormalMap && resource.NormalMap && resource.NormalMap != resource.Texture)
+            m_Impl->Device.DestroyTexture(resource.NormalMap);
         if (resource.OwnsTexture)
             m_Impl->Device.DestroyTexture(resource.Texture);
         if (resource.OwnsShader)
@@ -613,8 +533,16 @@ void main() {}
         if (found == m_Impl->Materials.end())
             return false;
         const auto& resource = found->second;
+        GraphicsMaterial materialState;
+        materialState.Tint = resource.Tint;
+        materialState.Texture = resource.Texture;
+        materialState.NormalMap = resource.NormalMap;
+        materialState.Emissive = resource.Emissive;
+        materialState.Metallic = resource.Metallic;
+        materialState.Roughness = resource.Roughness;
+        materialState.Opacity = resource.Opacity;
         return m_Impl->Device.DrawMesh(
-            mesh, resource.Shader, resource.Texture, resource.Tint, model, view, projection, state, settings);
+            mesh, resource.Shader, materialState, model, view, projection, state, settings);
     }
 
     std::size_t Renderer::DrawScene(
@@ -635,9 +563,17 @@ void main() {}
                 if (found == m_Impl->Materials.end())
                     return;
                 const auto& resource = found->second;
+                GraphicsMaterial materialState;
+                materialState.Tint = resource.Tint;
+                materialState.Texture = resource.Texture;
+                materialState.NormalMap = resource.NormalMap;
+                materialState.Emissive = resource.Emissive;
+                materialState.Metallic = resource.Metallic;
+                materialState.Roughness = resource.Roughness;
+                materialState.Opacity = resource.Opacity;
                 const Math::Matrix4 model = scene.GetWorldTransform(entity);
                 if (m_Impl->Device.DrawMesh(
-                        renderer.Mesh, resource.Shader, resource.Texture, resource.Tint,
+                        renderer.Mesh, resource.Shader, materialState,
                         model, view, projection, DrawState{}, settings))
                     ++drawn;
             });

@@ -178,13 +178,20 @@ node hierarchy/world transforms, and existing skeleton/animation data.
 Multi-mesh models use a root entity with the first mesh's accumulated transform
 and child entities with relative transforms preserving each mesh's imported
 world placement; every entity keeps persistent model GUIDs and mesh indices.
-The project default lit material is still used for spawned meshes because the
-renderer does not yet bind imported `ModelMaterial` entries or load their
-texture references; tangents and bitangents are preserved in vertex data, but
-normal mapping is not implemented yet. Failed model imports leave the scene
-unchanged and write a useful message to Console.
+Spawned meshes preserve imported material assignments per mesh/submesh.
+The editor creates or reuses per-material `.artmat` assets under
+`assets/materials/imported/`, extracts embedded model textures (PNG/JPG/BMP/TGA
+or raw RGBA) to PNG files under `assets/textures/imported/`, references
+existing project textures in place, and falls back to the default lit material
+when no usable imported material exists. The default lit shader supports normal
+maps, metallic/roughness, emissive output, and opacity. The selected renderable's
+material can be edited in the Inspector (tint, opacity, emissive, metallic,
+roughness, base texture, normal map, live preview, Apply/Revert/Reload), and
+new materials can be created from the Inspector or Content/Asset Browser.
+Failed model imports leave the scene unchanged and write a useful message to
+Console.
 
-**`.artmat` dependency caveat:** Renaming or moving an asset preserves its GUID and updates the asset database, and affected dependent assets are reported as warnings in the Editor/Console. Mofai does not rewrite source files on rename/move, so relative `vertex`, `fragment`, or `texture` paths inside `.artmat` files can become broken if a referenced dependency is moved or renamed. Edit the `.artmat` file manually to repair the path.
+**`.artmat` dependency caveat:** Renaming or moving an asset preserves its GUID and updates the asset database, and affected dependent assets are reported as warnings in the Editor/Console. Mofai does not rewrite source files on rename/move, so relative `vertex`, `fragment`, `texture`, or `normal` paths inside `.artmat` files can become broken if a referenced dependency is moved or renamed. Edit the `.artmat` file manually to repair the path.
 
 Launch the Sandbox directly into an existing project:
 
@@ -235,8 +242,9 @@ Current limitations:
 - Building a user project requires a root `CMakeLists.txt`; Mofai does not generate project build configuration.
 - Native dialogs require a real windowed video driver; headless modes use text fields.
 - No recent-project list, project templates, multi-project editing, or OS file-association installer is provided.
-- Imported `ModelMaterial` colors and texture references are stored in `ModelData` but are not yet bound by the runtime/editor material pipeline; spawned meshes continue to use the project default lit material and referenced textures are not automatically decoded.
-- Tangent and bitangent vertex channels are imported and uploaded, but the default lit shader does not yet perform normal mapping. There is no compiled/binary model asset format; `.mofai` remains the native project/scene format.
+- New material assets are created under the project's existing `assets/materials/` convention; configurable project resource locations are not yet implemented.
+- There is no compiled/binary model asset format; `.mofai` remains the native project/scene format.
+- Material changes are applied by reloading resource/GPU bindings; there is no advanced shader-graph editor or material-instance override layer.
 - Render graphs, advanced animation graphs and keyframe authoring, networking, terrain GPU integration, 3D particle rendering, and full scripting bindings remain future work.
 
 The presence of a subsystem header does not mean that subsystem is implemented.

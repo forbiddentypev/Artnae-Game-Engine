@@ -93,6 +93,19 @@ namespace Mofai
         [[nodiscard]] explicit operator bool() const noexcept { return Texture != 0; }
     };
 
+    // Complete material state uploaded for a draw. Unlit/custom shaders may omit any of the
+    // optional material uniforms; missing uniform locations are ignored.
+    struct GraphicsMaterial
+    {
+        GraphicsColor Tint{1.0f, 1.0f, 1.0f, 1.0f};
+        TextureHandle Texture;
+        TextureHandle NormalMap;
+        GraphicsColor Emissive{0.0f, 0.0f, 0.0f, 1.0f};
+        float Metallic = 0.0f;
+        float Roughness = 1.0f;
+        float Opacity = 1.0f;
+    };
+
     // Direction points along the light rays in world space.
     struct GraphicsLighting
     {
@@ -180,6 +193,10 @@ namespace Mofai
             const DrawState& state) noexcept;
         [[nodiscard]] bool DrawMesh(
             MeshHandle mesh, ShaderHandle shader, TextureHandle texture, GraphicsColor tint,
+            const Math::Matrix4& model, const Math::Matrix4& view, const Math::Matrix4& projection,
+            const DrawState& state, const GraphicsLighting& lighting) noexcept;
+        [[nodiscard]] bool DrawMesh(
+            MeshHandle mesh, ShaderHandle shader, const GraphicsMaterial& material,
             const Math::Matrix4& model, const Math::Matrix4& view, const Math::Matrix4& projection,
             const DrawState& state, const GraphicsLighting& lighting) noexcept;
 

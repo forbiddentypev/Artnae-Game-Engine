@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
+#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
@@ -154,6 +155,13 @@ namespace Mofai
             GLint TintLocation = -1;
             GLint TextureLocation = -1;
             GLint HasTextureLocation = -1;
+            GLint NormalMapLocation = -1;
+            GLint HasNormalMapLocation = -1;
+            GLint EmissiveLocation = -1;
+            GLint MetallicLocation = -1;
+            GLint RoughnessLocation = -1;
+            GLint OpacityLocation = -1;
+            GLint CameraPositionLocation = -1;
             GLint AmbientLocation = -1;
             GLint DirectionLocation = -1;
             GLint LightColorLocation = -1;
@@ -432,6 +440,13 @@ namespace Mofai
             result.TintLocation = glGetUniformLocation(result.Program, "u_Tint");
             result.TextureLocation = glGetUniformLocation(result.Program, "u_Texture");
             result.HasTextureLocation = glGetUniformLocation(result.Program, "u_HasTexture");
+            result.NormalMapLocation = glGetUniformLocation(result.Program, "u_NormalMap");
+            result.HasNormalMapLocation = glGetUniformLocation(result.Program, "u_HasNormalMap");
+            result.EmissiveLocation = glGetUniformLocation(result.Program, "u_EmissiveColor");
+            result.MetallicLocation = glGetUniformLocation(result.Program, "u_Metallic");
+            result.RoughnessLocation = glGetUniformLocation(result.Program, "u_Roughness");
+            result.OpacityLocation = glGetUniformLocation(result.Program, "u_Opacity");
+            result.CameraPositionLocation = glGetUniformLocation(result.Program, "u_CameraPosition");
             result.AmbientLocation = glGetUniformLocation(result.Program, "u_AmbientColor");
             result.DirectionLocation = glGetUniformLocation(result.Program, "u_DirectionalLightDirection");
             result.LightColorLocation = glGetUniformLocation(result.Program, "u_DirectionalLightColor");
@@ -1102,7 +1117,22 @@ namespace Mofai
         const Math::Matrix4& model, const Math::Matrix4& view, const Math::Matrix4& projection,
         const DrawState& state, const GraphicsLighting& lighting) noexcept
     {
-        if (!HasMesh(mesh) || !HasShader(shader) || (texture && !HasTexture(texture)) || !m_Impl->MakeCurrent())
+        GraphicsMaterial material;
+        material.Tint = tint;
+        material.Texture = texture;
+        return DrawMesh(mesh, shader, material, model, view, projection, state, lighting);
+    }
+
+    bool GraphicsDevice::DrawMesh(
+        MeshHandle mesh, ShaderHandle shader, const GraphicsMaterial& material,
+        const Math::Matrix4& model, const Math::Matrix4& view, const Math::Matrix4& projection,
+        const DrawState& state, const GraphicsLighting& lighting) noexcept
+    {
+        const TextureHandle texture = material.Texture;
+        if (!HasMesh(mesh) || !HasShader(shader) ||
+            (texture && !HasTexture(texture)) ||
+            (material.NormalMap && !HasTexture(material.NormalMap)) ||
+            !m_Impl->MakeCurrent())
             return false;
         ClearGraphicsErrors();
         const auto savedState = SaveGraphicsState();
@@ -1113,9 +1143,28 @@ namespace Mofai
         glUniformMatrix4fv(shaderObjects.ModelLocation, 1, GL_FALSE, glm::value_ptr(model));
         glUniformMatrix4fv(shaderObjects.ViewLocation, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(shaderObjects.ProjectionLocation, 1, GL_FALSE, glm::value_ptr(projection));
-        glUniform4f(shaderObjects.TintLocation, tint.R, tint.G, tint.B, tint.A);
+        glUniform4f(shaderObjects.TintLocation, material.Tint.R, material.Tint.G,
+            material.Tint.B, material.Tint.A);
         glUniform1i(shaderObjects.HasTextureLocation, texture ? 1 : 0);
         glUniform1i(shaderObjects.TextureLocation, 0);
+        if (shaderObjects.NormalMapLocation >= 0)
+            glUniform1i(shaderObjects.NormalMapLocation, 2);
+        if (shaderObjects.HasNormalMapLocation >= 0)
+            glUniform1i(shaderObjects.HasNormalMapLocation, material.NormalMap ? 1 : 0);
+        if (shaderObjects.EmissiveLocation >= 0)
+            glUniform3f(shaderObjects.EmissiveLocation, material.Emissive.R,
+                material.Emissive.G, material.Emissive.B);
+        if (shaderObjects.MetallicLocation >= 0)
+            glUniform1f(shaderObjects.MetallicLocation, material.Metallic);
+        if (shaderObjects.RoughnessLocation >= 0)
+            glUniform1f(shaderObjects.RoughnessLocation, material.Roughness);
+        if (shaderObjects.OpacityLocation >= 0)
+            glUniform1f(shaderObjects.OpacityLocation, material.Opacity);
+        if (shaderObjects.CameraPositionLocation >= 0)
+        {
+            const Math::Vector3 cameraPosition = glm::vec3(glm::inverse(view)[3]);
+            glUniform3fv(shaderObjects.CameraPositionLocation, 1, glm::value_ptr(cameraPosition));
+        }
         RenderTargetView shadowView;
         const bool hasShadow = lighting.Enabled && lighting.ShadowMap &&
             m_Impl->ActiveRenderTarget != lighting.ShadowMap.Value &&
@@ -1137,19 +1186,30 @@ namespace Mofai
             glUniform1i(shaderObjects.ShadowMapLocation, 1);
         GLint previousActiveTexture = GL_TEXTURE0;
         glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
+        GLint previousTexture0 = 0;
+        GLint previousTexture1 = 0;
+        GLint previousTexture2 = 0;
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture0);
         glActiveTexture(GL_TEXTURE1);
-        GLint previousShadowTexture = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousShadowTexture);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture1);
         glBindTexture(GL_TEXTURE_2D, hasShadow ? static_cast<GLuint>(shadowView.Texture) : 0);
+        glActiveTexture(GL_TEXTURE2);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture2);
+        const auto normalFound = material.NormalMap
+            ? m_Impl->Textures.find(material.NormalMap.Value) : m_Impl->Textures.end();
+        glBindTexture(GL_TEXTURE_2D, material.NormalMap ? normalFound->second.Texture : 0);
         glActiveTexture(GL_TEXTURE0);
         const auto textureFound = texture ? m_Impl->Textures.find(texture.Value) : m_Impl->Textures.end();
         glBindTexture(GL_TEXTURE_2D, texture ? textureFound->second.Texture : 0);
         glBindVertexArray(meshObjects.VertexArray);
         glDrawElements(GL_TRIANGLES, meshObjects.IndexCount, GL_UNSIGNED_INT, nullptr);
         glBindVertexArray(0);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture0));
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousShadowTexture));
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture1));
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture2));
         glActiveTexture(static_cast<GLenum>(previousActiveTexture));
         RestoreGraphicsState(savedState);
         return glGetError() == GL_NO_ERROR;

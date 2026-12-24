@@ -118,6 +118,8 @@ namespace Mofai::Editor
         [[nodiscard]] bool SpawnModel(const AssetId& modelAsset, std::string* error = nullptr);
         // Creates an empty scene entity in Edit Mode without requiring a project or model assets.
         [[nodiscard]] bool CreateEmptyEntity(std::string* error = nullptr);
+        // Drops the editor preview runtime so material/asset edits are reflected in the viewport.
+        void NotifyMaterialChanged() noexcept;
         void ShowObjectCreationWindow() noexcept { m_ObjectCreationWindow.Open(); }
         void HideObjectCreationWindow() noexcept { m_ObjectCreationWindow.Close(); }
         [[nodiscard]] bool IsObjectCreationWindowOpen() const noexcept

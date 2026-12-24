@@ -1,5 +1,7 @@
 #include "ResourceManager.h"
 
+#include "MaterialFile.h"
+
 #include <Core/Logging/Logger.h>
 
 #include <stb_image.h>
@@ -42,17 +44,6 @@ namespace Mofai
             return true;
         }
 
-        bool ParseTint(const std::string& value, Math::Vector4& tint)
-        {
-            std::string components = value;
-            std::replace(components.begin(), components.end(), ',', ' ');
-            std::istringstream values(components);
-            std::string trailing;
-            return static_cast<bool>(values >> tint.x >> tint.y >> tint.z >> tint.w) &&
-                !(values >> trailing) && std::isfinite(tint.x) && std::isfinite(tint.y) &&
-                std::isfinite(tint.z) && std::isfinite(tint.w);
-        }
-
         bool LoadTextureFile(const std::filesystem::path& path, TextureData& texture, std::string& error)
         {
             texture = {};
@@ -81,99 +72,35 @@ namespace Mofai
         bool LoadMaterialFile(const std::filesystem::path& path, MaterialData& material, std::string& error)
         {
             material = {};
-            std::ifstream file(path);
-            if (!file)
-            {
-                error = "Could not open material file: " + path.string();
+            MaterialFileData fileData;
+            if (!ReadMaterialFileData(path, fileData, &error))
                 return false;
-            }
 
-            bool hasVertex = false;
-            bool hasFragment = false;
-            bool hasTint = false;
-            bool hasTexture = false;
-            std::filesystem::path vertexPath;
-            std::filesystem::path fragmentPath;
-            std::filesystem::path texturePath;
-            const auto directory = path.parent_path();
-
-            std::string line;
-            std::size_t lineNumber = 0;
-            while (std::getline(file, line))
-            {
-                ++lineNumber;
-                line = Trim(std::move(line));
-                if (line.empty() || line.starts_with('#'))
-                    continue;
-                const auto separator = line.find('=');
-                if (separator == std::string::npos)
-                {
-                    error = "Expected key=value in " + path.string() + ":" + std::to_string(lineNumber);
-                    return false;
-                }
-                const std::string key = Trim(line.substr(0, separator));
-                const std::string value = Trim(line.substr(separator + 1));
-                if (value.empty())
-                {
-                    error = "Empty material value in " + path.string() + ":" + std::to_string(lineNumber);
-                    return false;
-                }
-
-                bool* seen = nullptr;
-                if (key == "vertex")
-                {
-                    seen = &hasVertex;
-                    vertexPath = directory / value;
-                }
-                else if (key == "fragment")
-                {
-                    seen = &hasFragment;
-                    fragmentPath = directory / value;
-                }
-                else if (key == "texture")
-                {
-                    seen = &hasTexture;
-                    texturePath = directory / value;
-                }
-                else if (key == "tint")
-                {
-                    seen = &hasTint;
-                    if (!ParseTint(value, material.Tint))
-                    {
-                        error = "Tint must contain four finite numbers in " + path.string() + ":" +
-                            std::to_string(lineNumber);
-                        return false;
-                    }
-                }
-                else
-                {
-                    error = "Unknown material property '" + key + "' in " + path.string() + ":" +
-                        std::to_string(lineNumber);
-                    return false;
-                }
-                if (*seen)
-                {
-                    error = "Duplicate material property '" + key + "' in " + path.string();
-                    return false;
-                }
-                *seen = true;
-            }
-
-            if (!hasVertex || !hasFragment)
-            {
-                error = "Material file must specify vertex and fragment shader paths: " + path.string();
-                return false;
-            }
+            const auto vertexPath = ResolveMaterialFilePath(path, fileData.VertexShader);
+            const auto fragmentPath = ResolveMaterialFilePath(path, fileData.FragmentShader);
             if (!ReadTextFile(vertexPath, material.Shader.VertexSource, error) ||
                 !ReadTextFile(fragmentPath, material.Shader.FragmentSource, error))
                 return false;
-            if (hasTexture)
+            if (!fileData.Texture.empty())
             {
                 auto texture = std::make_shared<TextureData>();
-                if (!LoadTextureFile(texturePath, *texture, error))
+                if (!LoadTextureFile(ResolveMaterialFilePath(path, fileData.Texture), *texture, error))
                     return false;
                 material.Texture = std::move(texture);
             }
+            if (!fileData.NormalMap.empty())
+            {
+                auto normalMap = std::make_shared<TextureData>();
+                if (!LoadTextureFile(ResolveMaterialFilePath(path, fileData.NormalMap), *normalMap, error))
+                    return false;
+                material.NormalMap = std::move(normalMap);
+            }
+            material.Tint = {fileData.Tint.x, fileData.Tint.y, fileData.Tint.z, fileData.Tint.w};
+            material.Emissive = {fileData.Emissive.x, fileData.Emissive.y,
+                fileData.Emissive.z, fileData.Emissive.w};
+            material.Metallic = fileData.Metallic;
+            material.Roughness = fileData.Roughness;
+            material.Opacity = fileData.Opacity;
             material.SourcePath = path;
             return true;
         }

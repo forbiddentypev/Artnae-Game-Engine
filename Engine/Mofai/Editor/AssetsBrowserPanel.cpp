@@ -4,7 +4,9 @@
 #include "AssetBrowserModel.h"
 #include "CodeEditorPanel.h"
 #include "Editor.h"
+#include "MaterialAuthoring.h"
 
+#include <Runtime/RuntimeComponents.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -352,6 +354,64 @@ namespace Mofai::Editor
         m_BrowsingDataValid = true;
     }
 
+    void AssetsBrowserPanel::RenderCreateMaterialPopup(
+        PanelContext& context,
+        AssetRegistry& registry)
+    {
+        if (m_RequestNewMaterialPopup)
+        {
+            const std::filesystem::path suggestion = m_CurrentFolder.empty()
+                ? std::filesystem::path{"assets/materials/NewMaterial.artmat"}
+                : (m_CurrentFolder / "NewMaterial.artmat");
+            CopyToBuffer(m_NewMaterialPath, sizeof(m_NewMaterialPath),
+                suggestion.generic_string());
+            m_CreateMaterialError.clear();
+            ImGui::OpenPopup("Create Material##ContentBrowser");
+            m_RequestNewMaterialPopup = false;
+        }
+        if (!ImGui::BeginPopupModal("Create Material##ContentBrowser", nullptr,
+                ImGuiWindowFlags_AlwaysAutoResize))
+            return;
+        ImGui::TextUnformatted("Create a new .artmat material asset.");
+        ImGui::InputText("Asset path", m_NewMaterialPath, sizeof(m_NewMaterialPath));
+        ImGui::TextDisabled("Paths are relative to the project root; .artmat is added if omitted.");
+        if (ImGui::Button("Create"))
+        {
+            MaterialFileData data;
+            AssetId created;
+            std::string error;
+            if (CreateMaterialAsset(registry, m_NewMaterialPath, data, created, &error))
+            {
+                const AssetRecord* record = registry.Find(created);
+                if (record)
+                {
+                    SelectAsset(*record);
+                    m_CurrentFolder = record->RelativePath.parent_path();
+                    ClearBrowsingCache();
+                    if (context.ConsoleMessages)
+                        context.ConsoleMessages->push_back(
+                            "Created material: " + record->RelativePath.generic_string());
+                    if (context.Owner)
+                        context.Owner->NotifyMaterialChanged();
+                }
+                ImGui::CloseCurrentPopup();
+            }
+            else
+            {
+                m_CreateMaterialError = error;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel"))
+            ImGui::CloseCurrentPopup();
+        if (!m_CreateMaterialError.empty())
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s",
+                m_CreateMaterialError.c_str());
+        }
+        ImGui::EndPopup();
+    }
+
     void AssetsBrowserPanel::RenderDetails(
         PanelContext& context,
         AssetRegistry& registry,
@@ -387,6 +447,31 @@ namespace Mofai::Editor
             m_SelectedDisplayGuid.c_str(),
             static_cast<unsigned long long>(selected->Size),
             selected->Dependencies.size());
+
+        if (selected->Type == AssetType::Material && context.ActiveScene && context.Selection &&
+            *context.Selection && context.ActiveScene->GetRegistry().IsAlive(*context.Selection))
+        {
+            auto& entityRegistry = context.ActiveScene->GetRegistry();
+            if (entityRegistry.Has<RenderableComponent>(*context.Selection))
+            {
+                RenderableComponent& renderable =
+                    entityRegistry.Get<RenderableComponent>(*context.Selection);
+                const bool assigned = renderable.Material == selectedId;
+                ImGui::BeginDisabled(assigned);
+                if (ImGui::Button("Assign to Selected Entity"))
+                {
+                    renderable.Material = selectedId;
+                    if (context.Owner)
+                        context.Owner->NotifyMaterialChanged();
+                    if (context.ConsoleMessages)
+                        context.ConsoleMessages->push_back(
+                            "Assigned material: " + selected->RelativePath.generic_string());
+                }
+                ImGui::EndDisabled();
+                if (assigned)
+                    ImGui::TextDisabled("Assigned to the selected entity.");
+            }
+        }
 
         if (!context.ActiveProject)
         {
@@ -635,6 +720,9 @@ namespace Mofai::Editor
                 ClearBrowsingCache();
             }
         }
+        if (ImGui::Button("New Material"))
+            m_RequestNewMaterialPopup = true;
+        RenderCreateMaterialPopup(context, registry);
         if (!context.ActiveProject)
         {
             ImGui::TextColored(ImVec4(0.902f, 0.706f, 0.314f, 1.0f), "Transient asset root: rename and move are disabled.");
