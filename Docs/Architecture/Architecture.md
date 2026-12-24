@@ -179,9 +179,15 @@ the shadow depth map to unit 1, and the normal map to unit 2 while
 supplying `u_NormalMap`, `u_HasNormalMap`, `u_EmissiveColor`,
 `u_Metallic`, `u_Roughness`, and `u_Opacity` when the shader declares
 them. The built-in `DefaultLit` shaders implement normal mapping,
-metallic/roughness shading, emissive output, and opacity. Render graphs
-and queues are future work. Runtime resource caching is provided by
-`ResourceManager`.
+metallic/roughness shading, emissive output, opacity, and filtered
+directional shadow reception. `Renderer::DrawScene` splits visible
+`MeshRenderer` entries into opaque and translucent queues: opaque meshes
+draw front-to-back, while materials whose tint alpha or `Opacity` is below
+`0.999` draw back-to-front with blending enabled and depth writes disabled.
+`Renderer::GetRenderStatistics` reports per-frame shadow-caster, opaque,
+transparent, and skipped draw counts, reset by `BeginFrame` or
+`ResetRenderStatistics`. Render graphs and queue extensibility remain
+future work. Runtime resource caching is provided by `ResourceManager`.
 
 Graphics handles low-level GPU infrastructure; Renderer handles how the
 scene is rendered.
@@ -215,27 +221,58 @@ direction is the world-space direction in which light rays travel.
   `u_HasShadowMap`                `bool`              Whether the depth
                                                       texture is
                                                       available
+
+  `u_ShadowBias`                  `float`             Depth/normal bias
+                                                      scale for shadow
+                                                      lookups
+
+  `u_ShadowStrength`              `float`             Shadow darkening
+                                                      amount in `[0, 1]`
   -----------------------------------------------------------------------
 
 Shaders transform world positions with `u_ShadowMatrix`, divide by W,
 then map clip coordinates from \[-1, 1\] to \[0, 1\] for depth
 comparison. Apply a small depth bias and disregard samples outside the
-light frustum. Material textures remain on unit 0. Mesh vertices
-currently contain position, color and UV only. Lit shaders can derive
-flat normals from world-position derivatives or use geometry-specific
-normal calculations.
+light frustum. Material textures remain on unit 0. Mesh vertices contain
+position, color, UV, normal, tangent, and bitangent data; lit shaders use
+vertex normals when present and can still derive flat normals from
+world-position derivatives as a fallback. The built-in `DefaultLit` and
+viewport ground shaders perform 3x3 PCF shadow lookups and accept the
+bias and strength uniforms.
 
 Active lighting uniforms are optional, but their types must match the
 table. Shader creation reports a named error for an incompatible type or
 size, which file-backed material loading can surface in the Editor
 Console.
 
-The Renderer draws visible `MeshRenderer` components with `CastShadows`
-enabled into a depth-only target before the scene target begins. The
+The Renderer draws visible, opaque `MeshRenderer` components with
+`CastShadows` enabled into a depth-only target before the scene target
+begins; translucent materials are excluded from shadow casting. The
 viewport owns its shadow map and uses a camera-pivot-centered
-orthographic light volume. Its ground shader receives shadows, while
-arbitrary material shaders must implement the lighting contract to
-receive them. Shadow coverage is limited to that volume.
+orthographic light volume. Its ground shader and the built-in
+`DefaultLit` material receive shadows, while arbitrary material shaders
+must implement the lighting contract to receive them. Shadow coverage is
+limited to that single directional volume.
+
+### Post-processing and render statistics
+
+`Renderer::PostProcess` copies a color render target to a distinct color
+render target through a built-in fullscreen shader while applying
+`PostProcessSettings`: exposure, gamma encoding, tone mapping (`None`,
+`Reinhard`, or `ACES`), saturation, and vignette strength. Both targets
+must be idle and have color attachments; invalid ranges or identical
+source/destination handles are rejected with an error. The device owns
+and reuses the post-processing shader and mesh for its lifetime and
+restores the previous OpenGL draw state after the pass.
+
+`ViewportRenderer` can enable `PostProcessSettings` in its
+`ViewportEnvironmentSettings`. When enabled, all viewport passes render to
+a reusable offscreen scene target sized to the output target, which is
+resized with the viewport; a final post-processing pass writes to the
+requested viewport target. The default is disabled so existing viewport
+colors remain unchanged. `RenderStatistics` provides lightweight draw
+counters for profiling; it does not collect GPU timestamps or CPU
+frame-time breakdowns.
 
 ### 2.8 Assets
 
@@ -833,11 +870,14 @@ passes.
 objects. `Renderer` exposes their handles and orchestrates scene draws
 and directional shadow passes. A shadow target contains a depth texture
 and is rendered before the color target because render targets cannot be
-nested. The viewport owns its environment resources and shadow map,
-releasing them before Renderer shutdown. The pass order is directional
-shadows, sky, scene, lit ground, grid, optional physics debug wireframes and
-gizmo. Each draw supplies its
-depth, blend and polygon-offset state, which the device restores after
+nested. The viewport owns its environment resources, shadow map, and an
+optional post-processing scene target, releasing them before Renderer
+shutdown. The pass order is directional shadows, sky, scene (opaque then
+translucent), lit ground, grid, optional physics debug wireframes and
+gizmo, followed by an optional post-processing copy to the requested
+viewport target. Shadow bias and strength come from the environment
+settings and drive the ground and `DefaultLit` shaders. Each draw supplies
+its depth, blend and polygon-offset state, which the device restores after
 the draw. Environment initialization failure leaves a clear and scene
 fallback and reports the error to the Editor Console.
 
@@ -1098,8 +1138,13 @@ A directory's existence does not mean its subsystem is implemented.
     load from `.artmat` descriptions with relative shader/texture/normal
     paths and tint, emissive, metallic, roughness, and opacity properties;
     the default lit shader supports normal mapping and these PBR-style
-    inputs. The runtime resource layer provides caching. Cross-API
-    rendering and RenderGraph remain deferred.
+    inputs. Scene drawing sorts opaque and translucent passes, supports
+    optional render-target post-processing (exposure, Reinhard/ACES tone
+    mapping, saturation, vignette, gamma), exposes per-frame draw
+    statistics, and filters directional shadows with 3x3 PCF plus
+    configurable bias and strength in the built-in lit shaders. The
+    runtime resource layer provides caching. Cross-API rendering and
+    RenderGraph remain deferred.
 -   **Assets:** Persistent GUID identity, extension classification,
     content hashing, versioned asset database with atomic
     save/`.bak`/`.corrupt` recovery, dependency extraction for `.artmat`
@@ -1163,7 +1208,13 @@ A directory's existence does not mean its subsystem is implemented.
 -   External file change detection is refresh/frame based rather than a
     background file watcher.
 -   Animation Graph, Navigation, Networking, Particles, Terrain, shared
-    Serialization, Jobs, Profiling and RenderGraph remain planned.
+    Serialization, Jobs, and Profiling remain planned. RenderGraph remains
+    planned. The current forward renderer uses a
+    single directional shadow map, single-pass fullscreen post-processing
+    (no bloom, SSAO, or anti-aliasing), and transparency classification
+    based on tint alpha/material opacity rather than arbitrary shader
+    blend modes. `RenderStatistics` reports draw counters, not GPU
+    timings.
 -   Existing Project, Assets, and Scene persistence use system-specific
     implementations. Introducing the shared Serialization subsystem is
     an architectural consolidation, not a claim that those systems

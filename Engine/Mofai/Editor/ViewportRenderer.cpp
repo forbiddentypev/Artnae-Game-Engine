@@ -140,11 +140,15 @@ uniform vec3 u_DirectionalLightColor;
 uniform mat4 u_ShadowMatrix;
 uniform sampler2D u_ShadowMap;
 uniform bool u_HasShadowMap;
+uniform float u_ShadowBias;
+uniform float u_ShadowStrength;
 float shadowAmount(vec3 world, float bias)
 {
     if (!u_HasShadowMap)
         return 0.0;
     vec4 clip = u_ShadowMatrix * vec4(world, 1.0);
+    if (abs(clip.w) < 1e-6)
+        return 0.0;
     vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
     if (p.z <= 0.0 || p.z >= 1.0 || any(lessThan(p.xy, vec2(0.0))) ||
         any(greaterThan(p.xy, vec2(1.0))))
@@ -163,7 +167,9 @@ void main()
     if (fade <= 0.001)
         discard;
     float diffuse = max(dot(vec3(0.0, 1.0, 0.0), normalize(-u_DirectionalLightDirection)), 0.0);
-    float shadow = shadowAmount(v_World, max(0.0015 * (1.0 - diffuse), 0.0004));
+    float shadow = u_ShadowStrength > 0.0
+        ? shadowAmount(v_World, max(u_ShadowBias * (1.0 - diffuse), 0.0004)) * clamp(u_ShadowStrength, 0.0, 1.0)
+        : 0.0;
     vec3 light = u_AmbientColor + (1.0 - shadow) * diffuse * u_DirectionalLightColor;
     FragColor = vec4(kGround.rgb * light, kGround.a * fade);
 }
@@ -431,6 +437,10 @@ void main()
             ShadowMapSize <= 0 || ShadowMapSize > 8192 ||
             !std::isfinite(4.0f * ShadowExtent) || ShadowExtent <= 0.1f)
             return false;
+        if (!std::isfinite(ShadowBias) || ShadowBias < 0.0f || ShadowBias > 0.5f ||
+            !std::isfinite(ShadowStrength) || ShadowStrength < 0.0f || ShadowStrength > 1.0f ||
+            !PostProcess.IsValid())
+            return false;
         return true;
     }
 
@@ -481,6 +491,8 @@ void main()
         {
             if (m_ShadowMap)
                 renderer.DestroyRenderTarget(m_ShadowMap);
+            if (m_PostProcessSceneTarget)
+                renderer.DestroyRenderTarget(m_PostProcessSceneTarget);
             if (m_SkyMaterial)
                 renderer.DestroyMaterial(m_SkyMaterial);
             if (m_GroundMaterial)
@@ -507,6 +519,7 @@ void main()
         m_FullscreenMesh = {};
         m_GroundMesh = {};
         m_ShadowMap = {};
+        m_PostProcessSceneTarget = {};
         m_EnvironmentReady = false;
     }
 
@@ -925,6 +938,8 @@ void main() { FragColor = v_Color * u_Tint; }
             lighting.AmbientColor = m_Settings.AmbientColor;
             lighting.DirectionalDirection = glm::normalize(m_Settings.SunDirection);
             lighting.DirectionalColor = m_Settings.SunColor;
+            lighting.ShadowBias = m_Settings.ShadowBias;
+            lighting.ShadowStrength = m_Settings.ShadowStrength;
             if (scene && m_ShadowMap)
             {
                 const float extent = m_Settings.ShadowExtent;
@@ -944,7 +959,34 @@ void main() { FragColor = v_Color * u_Tint; }
                 lighting.ShadowMap = m_ShadowMap;
             }
         }
-        if (!renderer.BeginRenderTarget(target, ViewportClearColor))
+        RenderTargetHandle renderTarget = target;
+        if (m_Settings.PostProcess.Enabled)
+        {
+            RenderTargetView outputView;
+            if (!renderer.GetRenderTargetView(target, outputView))
+            {
+                SetError(error, "The viewport target cannot be used as a post-processing destination.");
+                return false;
+            }
+            std::string targetError;
+            if (!m_PostProcessSceneTarget || !renderer.HasRenderTarget(m_PostProcessSceneTarget))
+            {
+                if (!renderer.CreateRenderTarget(
+                        outputView.Width, outputView.Height, m_PostProcessSceneTarget, &targetError))
+                {
+                    SetError(error, "Could not create viewport post-processing target: " + targetError);
+                    return false;
+                }
+            }
+            else if (!renderer.ResizeRenderTarget(
+                    m_PostProcessSceneTarget, outputView.Width, outputView.Height, &targetError))
+            {
+                SetError(error, "Could not resize viewport post-processing target: " + targetError);
+                return false;
+            }
+            renderTarget = m_PostProcessSceneTarget;
+        }
+        if (!renderer.BeginRenderTarget(renderTarget, ViewportClearColor))
         {
             SetError(error, "Could not begin the viewport render target.");
             return false;
@@ -1026,6 +1068,18 @@ void main() { FragColor = v_Color * u_Tint; }
         const bool ended = renderer.EndRenderTarget();
         if (!ended && drawSucceeded)
             SetError(error, "Could not end the viewport render target.");
-        return drawSucceeded && ended;
+        if (!drawSucceeded || !ended)
+            return false;
+        if (m_Settings.PostProcess.Enabled)
+        {
+            std::string postError;
+            if (!renderer.PostProcess(
+                    m_PostProcessSceneTarget, target, m_Settings.PostProcess, &postError))
+            {
+                SetError(error, "Could not apply viewport post-processing: " + postError);
+                return false;
+            }
+        }
+        return true;
     }
 }

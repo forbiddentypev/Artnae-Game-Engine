@@ -121,6 +121,24 @@ namespace Mofai
         Math::Vector3 DirectionalColor{0.8f};
         Math::Matrix4 ShadowMatrix{1.0f};
         RenderTargetHandle ShadowMap;
+        float ShadowBias = 0.0015f;
+        float ShadowStrength = 1.0f;
+    };
+
+    enum class GraphicsToneMapping : std::uint8_t
+    {
+        None,
+        Reinhard,
+        ACES
+    };
+
+    struct GraphicsPostProcessSettings
+    {
+        float Exposure = 1.0f;
+        float Gamma = 2.2f;
+        GraphicsToneMapping ToneMapping = GraphicsToneMapping::ACES;
+        float Saturation = 1.0f;
+        float VignetteStrength = 0.0f;
     };
 
     class GraphicsDevice
@@ -151,6 +169,12 @@ namespace Mofai
         [[nodiscard]] bool GetRenderTargetView(RenderTargetHandle target, RenderTargetView& view) const noexcept;
         [[nodiscard]] bool CreateShadowMap(int width, int height, RenderTargetHandle& target, std::string* error = nullptr);
         [[nodiscard]] bool GetShadowMapView(RenderTargetHandle target, RenderTargetView& view) const noexcept;
+        // Tone-maps and gamma-encodes a color render target into another color render target.
+        [[nodiscard]] bool PostProcess(
+            RenderTargetHandle source,
+            RenderTargetHandle destination,
+            const GraphicsPostProcessSettings& settings,
+            std::string* error = nullptr) noexcept;
 
         [[nodiscard]] bool CreateMesh(
             std::span<const GraphicsVertex> vertices,

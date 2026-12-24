@@ -168,11 +168,24 @@ unsupported. Scene files persist runtime asset references through registered com
 transient `MeshRenderer` handles are not serialized. Per-instance picking bounds
 remain future work.
 
-The editor ground receives directional shadows. Custom material shaders must
-implement the optional lighting uniforms to receive lighting and shadows.
-The shadow volume is finite and follows the editor camera pivot. See the
+The editor ground and built-in `DefaultLit` material receive directional
+shadows with 3x3 PCF filtering, configurable bias/strength, and normal-aware
+offsetting. Custom material shaders must implement the optional lighting
+uniforms to receive lighting and shadows. The shadow volume is finite and
+follows the editor camera pivot. See the
 [lighting contract](Docs/Architecture/Architecture.md#directional-lighting-and-shadows)
 for shader types and conventions.
+
+Scene drawing sorts opaque meshes front-to-back and translucent meshes
+(alpha/opacity below `0.999`) back-to-front with blending and no depth writes;
+translucent materials do not cast shadows. `Renderer::PostProcess` provides
+exposure, gamma, saturation, vignette, and `None`/`Reinhard`/`ACES` tone mapping
+between color render targets, and `ViewportEnvironmentSettings::PostProcess`
+routes the viewport through a reusable offscreen target before writing the
+final image. `Renderer::GetRenderStatistics` exposes shadow-caster, opaque,
+translucent, and skipped draw counters for profiling. Render graphs, cascaded
+or multiple shadow lights, and effects such as bloom, SSAO, or anti-aliasing
+remain future work.
 
 ## Projects
 
@@ -251,7 +264,7 @@ A legacy `.art` project path is also accepted. The project path can also come fr
 - SDL-managed OpenGL 3.3 core context creation and GLAD function loading.
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.
 - Sandbox starts with an empty scene and displays the editor environment.
-- Renderer-managed persistent mesh, shader, and texture resources. Shaders load from GLSL files, and `.artmat` files describe shader paths, optional texture paths, and tint; materials keep their dependencies alive.
+- Renderer-managed persistent mesh, shader, and texture resources. Shaders load from GLSL files, and `.artmat` files describe shader paths, optional texture paths, and tint; materials keep their dependencies alive. Scene rendering uses sorted opaque/translucent passes, 3x3 PCF directional shadows with configurable bias/strength, optional fullscreen post-processing (exposure, tone mapping, saturation, vignette, gamma), and per-frame draw statistics.
 - Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor and lazy panel lifecycle integration, Content Browser folder/search/icon/browser interaction behavior, default layout placement, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
 - Core logging through spdlog.
 - A bounded Core JobSystem with futures, exception propagation, idle waits, and drain-on-shutdown semantics.
@@ -271,6 +284,7 @@ Current limitations:
 - Resource locations are configured as project-relative directories in Project Settings (or during project creation) and persist in `.mofai`; they are not managed through per-asset move dialogs, and the scene save dialog is an in-editor project-scoped browser rather than a native OS file picker.
 - There is no compiled/binary model asset format; `.mofai` remains the native project/scene format.
 - Material changes are applied by reloading resource/GPU bindings; there is no advanced shader-graph editor or material-instance override layer.
+- Rendering is a forward pass with one directional shadow map and single-pass post-processing; render graphs, cascaded/multiple shadow lights, bloom/SSAO/anti-aliasing, and GPU timestamp profiling remain future work. Translucency is inferred from tint alpha or material opacity, so custom shaders with other blend modes are not auto-sorted.
 - Render graphs, advanced animation graphs and keyframe authoring, networking, terrain GPU integration, 3D particle rendering, and full scripting bindings remain future work.
 
 The presence of a subsystem header does not mean that subsystem is implemented.
