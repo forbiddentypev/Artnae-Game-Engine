@@ -215,6 +215,16 @@ void main() {}
         MeshHandle& mesh,
         std::string* error)
     {
+        return CreateMesh(vertices, indices, mesh, MeshPrimitive::Triangles, error);
+    }
+
+    bool Renderer::CreateMesh(
+        std::span<const RenderVertex> vertices,
+        std::span<const std::uint32_t> indices,
+        MeshHandle& mesh,
+        MeshPrimitive primitive,
+        std::string* error)
+    {
         mesh = {};
         if (!IsReady())
         {
@@ -222,7 +232,7 @@ void main() {}
                 *error = "Renderer is not initialized.";
             return false;
         }
-        return m_Impl->Device.CreateMesh(vertices, indices, mesh, error);
+        return m_Impl->Device.CreateMesh(vertices, indices, mesh, primitive, error);
     }
 
     void Renderer::DestroyMesh(MeshHandle mesh) noexcept

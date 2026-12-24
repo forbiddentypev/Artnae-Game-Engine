@@ -96,9 +96,17 @@ The Properties panel edits Audio Source clips, volume, pitch, looping and spatia
 settings, and provides playback controls. **Panels → Audio Mixer** edits the
 volume and pitch of all scene sources. Animator components can select an
 imported model clip and edit playback time, speed and looping. Add audio,
-listener, animator and particle emitter components through **Add Component**
-in the Properties panel. **Panels → Particle Preview** shows the live CPU emitter
-simulation on an X/Y canvas. Particle emitters are stored in scene files.
+listener, animator, particle emitter and Rigid Body components through **Add
+Component** in the Properties panel. The Rigid Body section authors box,
+sphere and capsule colliders with mass, friction, restitution, damping,
+collision group/mask, kinematic state and per-axis motion/rotation locks.
+**Panels → Particle Preview** shows the live CPU emitter simulation on an X/Y
+canvas. Particle emitters and rigid bodies are stored in scene files.
+
+The Viewport toolbar includes a **Physics Debug** toggle that overlays
+colour-coded collider wireframes (static, dynamic and kinematic) on the scene.
+Runtime games can inspect collision transitions and contact points/normals via
+`PhysicsWorld::GetCollisionEvents` or `RuntimeApplication::OnCollision`.
 
 ## Editor Viewport 2.0
 

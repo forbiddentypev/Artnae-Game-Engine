@@ -2,6 +2,17 @@
 
 Updated: 2026-12-24
 
+## Physics Authoring and Debugging — 2026-12-24
+
+- Extended `RigidBodyComponent` and its Bullet integration with restitution, linear/angular damping, and per-axis linear/angular motion factors. Colliding bodies combine restitution using the larger value so a bouncy body can rebound from a non-bouncy floor. `PhysicsWorld` exposes angular velocity get/set, body count and rigid-body validation while keeping the existing linear velocity, gravity, step and filtered contact APIs.
+- Enriched `CollisionEvent` with world-space contact `Point` and unit `Normal` fields oriented from `First` toward `Second` (entities ordered by stable runtime key). Existing `RuntimeApplication::OnCollision` and `PhysicsWorld::GetCollisionEvents` delivery is preserved and `RigidBody` serialization remains backward compatible by treating the appended fields as optional when loading v1 scenes.
+- Added Properties authoring for Rigid Body components: add/remove component, Box/Sphere/Capsule shape and dimensions, kinematic/static/dynamic state, mass, friction, restitution, damping, collision group/mask and axis constraints. Edits participate in editor undo/redo through the deferred scene-change transaction path.
+- Added collider wireframe generation in `Physics/PhysicsDebug` for box, sphere and capsule shapes and scene-wide collection, plus a `MeshPrimitive::Lines` path in `GraphicsDevice`/`Renderer` and a viewport "Physics Debug" toolbar toggle. The viewport draws depth-tested collider wireframes before the gizmo pass, colour-coded for static, dynamic and kinematic bodies.
+- Added runtime tests for collision payload orientation/position, restitution, damping, locked axes and angular velocity, validation, settings round-trip and legacy payload defaults, and collider wireframe geometry. Added headless Properties render/undo coverage and an offscreen graphics test for line topology validation and collider wireframe rendering.
+- Verified full build and all four CTest suites pass (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`) with offscreen SDL and required graphics tests.
+
+Known limitations: physics constraints (joints) still have no authoring UI, and editor Play Mode does not expose physics debug drawing in the separate Game tab; debug wireframes are editor viewport only. Collision response uses Bullet's default settings beyond the exposed properties.
+
 ## Scene Editing and Editor Usability — 2026-12-24
 
 - Added `Editor/UndoHistory` (bounded before/after serialized scene snapshots with selection indices, labels, redo truncation and capacity trimming) and wired `Editor` transactions and `NotifySceneChanged`/deferred notifications for create, spawn, duplicate, delete, transform, rename, reparent, renderable/camera/audio/animator/particle/navigation edits and material assignment. Ctrl+Z/Ctrl+Y/Ctrl+Shift+Z, Ctrl+D and Delete shortcuts plus Edit-menu actions now work in Edit Mode.

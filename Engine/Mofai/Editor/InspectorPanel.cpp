@@ -6,6 +6,7 @@
 #include "ViewportController.h"
 
 #include <Runtime/RuntimeComponents.h>
+#include <Physics/Physics.h>
 #include <Navigation/Navigation.h>
 #include <Animation/Animation.h>
 #include <Audio/Audio.h>
@@ -611,6 +612,124 @@ namespace Mofai::Editor
                 context.Owner->NotifySceneChangedDeferred("Edit Particle Emitter");
         }
 
+        void DrawAxisFactorRow(const char* label, Math::Vector3& factor, bool& changed, const char* id)
+        {
+            bool x = factor.x > 0.5f;
+            bool y = factor.y > 0.5f;
+            bool z = factor.z > 0.5f;
+            ImGui::PushID(id);
+            ImGui::TextUnformatted(label);
+            ImGui::SameLine();
+            if (ImGui::Checkbox("X", &x))
+            {
+                factor.x = x ? 1.0f : 0.0f;
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Y", &y))
+            {
+                factor.y = y ? 1.0f : 0.0f;
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Z", &z))
+            {
+                factor.z = z ? 1.0f : 0.0f;
+                changed = true;
+            }
+            ImGui::PopID();
+        }
+
+        void DrawRigidBodyInspector(PanelContext& context, Entity entity)
+        {
+            auto& registry = context.ActiveScene->GetRegistry();
+            if (!registry.Has<RigidBodyComponent>(entity) ||
+                !ImGui::CollapsingHeader("Rigid Body", ImGuiTreeNodeFlags_DefaultOpen))
+                return;
+
+            RigidBodyComponent& body = registry.Get<RigidBodyComponent>(entity);
+            bool changed = false;
+            const char* state = body.Kinematic ? "Kinematic" :
+                body.Mass <= 0.0f ? "Static" : "Dynamic";
+            ImGui::TextDisabled("Simulation state: %s", state);
+
+            int shape = static_cast<int>(body.Shape);
+            constexpr const char* shapes[] = {"Box", "Sphere", "Capsule"};
+            if (ImGui::Combo("Collider shape", &shape, shapes, 3))
+            {
+                body.Shape = static_cast<ColliderShape>(shape);
+                changed = true;
+            }
+            if (body.Shape == ColliderShape::Box)
+            {
+                if (ImGui::DragFloat3("Half extents", &body.HalfExtents.x, 0.05f,
+                        0.01f, 10000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                    changed = true;
+            }
+            else if (body.Shape == ColliderShape::Sphere)
+            {
+                if (ImGui::DragFloat("Radius", &body.Radius, 0.02f,
+                        0.01f, 10000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                    changed = true;
+            }
+            else
+            {
+                if (ImGui::DragFloat("Radius", &body.Radius, 0.02f,
+                        0.01f, 10000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                    changed = true;
+                if (ImGui::DragFloat("Height", &body.Height, 0.02f,
+                        0.01f, 10000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                    changed = true;
+            }
+
+            if (ImGui::Checkbox("Kinematic", &body.Kinematic))
+                changed = true;
+            ImGui::SetItemTooltip("Kinematic bodies are driven by their Transform and push dynamic bodies.");
+            ImGui::BeginDisabled(body.Kinematic);
+            if (ImGui::DragFloat("Mass", &body.Mass, 0.05f,
+                    0.0f, 1000000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                changed = true;
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip("Mass 0 creates a static body.");
+            if (ImGui::DragFloat("Friction", &body.Friction, 0.02f,
+                    0.0f, 100.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                changed = true;
+            if (ImGui::SliderFloat("Restitution", &body.Restitution, 0.0f, 1.0f, "%.3f"))
+                changed = true;
+            ImGui::SetItemTooltip("Bounciness. Colliding bodies use the larger restitution.");
+            if (ImGui::SliderFloat("Linear damping", &body.LinearDamping, 0.0f, 1.0f, "%.3f"))
+                changed = true;
+            if (ImGui::SliderFloat("Angular damping", &body.AngularDamping, 0.0f, 1.0f, "%.3f"))
+                changed = true;
+
+            int group = static_cast<int>(body.Group);
+            if (ImGui::InputInt("Collision group", &group))
+            {
+                body.Group = static_cast<std::uint16_t>(std::clamp(group, 0, 65535));
+                changed = true;
+            }
+            int mask = static_cast<int>(body.Mask);
+            if (ImGui::InputInt("Collision mask", &mask))
+            {
+                body.Mask = static_cast<std::uint16_t>(std::clamp(mask, 0, 65535));
+                changed = true;
+            }
+            ImGui::SetItemTooltip("Bitmask of collision groups this body can collide with.");
+
+            ImGui::TextDisabled("Uncheck axes to lock motion or rotation:");
+            DrawAxisFactorRow("Position axes", body.LinearFactor, changed, "LinearFactor");
+            DrawAxisFactorRow("Rotation axes", body.AngularFactor, changed, "AngularFactor");
+
+            if (changed && context.Owner)
+                context.Owner->NotifySceneChangedDeferred("Edit Rigid Body");
+            if (ImGui::Button("Remove Rigid Body"))
+            {
+                registry.Remove<RigidBodyComponent>(entity);
+                if (context.Owner)
+                    context.Owner->NotifySceneChanged("Remove Rigid Body");
+            }
+        }
+
         void DrawAddComponentMenu(PanelContext& context, Entity entity)
         {
             auto& registry = context.ActiveScene->GetRegistry();
@@ -632,6 +751,11 @@ namespace Mofai::Editor
             if (!registry.Has<AudioListenerComponent>(entity) && ImGui::MenuItem("Audio Listener"))
             {
                 registry.Emplace<AudioListenerComponent>(entity);
+                added = true;
+            }
+            if (!registry.Has<RigidBodyComponent>(entity) && ImGui::MenuItem("Rigid Body"))
+            {
+                registry.Emplace<RigidBodyComponent>(entity);
                 added = true;
             }
             if (registry.Has<RenderableComponent>(entity) && !registry.Has<AnimatorComponent>(entity) &&
@@ -847,6 +971,7 @@ namespace Mofai::Editor
 
         ImGui::Separator();
         DrawRenderableInspector(context, entity);
+        DrawRigidBodyInspector(context, entity);
         DrawCameraInspector(context, entity);
         DrawAudioSourceInspector(context, entity);
         DrawAnimatorInspector(context, entity);

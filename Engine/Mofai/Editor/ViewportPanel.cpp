@@ -1,4 +1,5 @@
 #include "ViewportPanel.h"
+#include "Editor.h"
 #include "EditorDock.h"
 
 #include <imgui.h>
@@ -122,6 +123,14 @@ namespace Mofai::Editor
             ImGui::SetItemTooltip("Scale snap step");
             if (snapChanged)
                 context.Viewport->SetSnapSettings(snap);
+            ImGui::SameLine();
+            if (context.Owner)
+            {
+                const bool debugVisible = context.Owner->IsPhysicsDebugVisible();
+                if (ImGui::Button(debugVisible ? "[Physics Debug]" : "Physics Debug"))
+                    context.Owner->SetPhysicsDebugVisible(!debugVisible);
+                ImGui::SetItemTooltip("Toggle collider wireframes in the viewport.");
+            }
             ImGui::NewLine();
             const bool perspective = context.Viewport->GetCamera().GetProjectionType() ==
                 ProjectionType::Perspective;

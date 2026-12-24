@@ -116,12 +116,19 @@ namespace Mofai::Editor
             const ViewportController& controller,
             std::string* error = nullptr,
             Entity selection = {},
-            const std::vector<Entity>* selections = nullptr) noexcept;
+            const std::vector<Entity>* selections = nullptr,
+            bool physicsDebug = false) noexcept;
+        [[nodiscard]] bool IsPhysicsDebugReady() const noexcept { return m_PhysicsDebugReady; }
 
     private:
         void TryDestroyResources(Renderer& renderer) noexcept;
         void DestroyGizmoResources(Renderer& renderer) noexcept;
+        void DestroyPhysicsDebugResources(Renderer& renderer) noexcept;
         [[nodiscard]] bool InitializeGizmo(Renderer& renderer, std::string& error);
+        [[nodiscard]] bool InitializePhysicsDebug(Renderer& renderer, std::string& error);
+        [[nodiscard]] bool DrawPhysicsDebug(
+            Renderer& renderer, const Scene& scene,
+            const Math::Matrix4& view, const Math::Matrix4& projection) noexcept;
         [[nodiscard]] bool DrawGizmo(
             Renderer& renderer, const Scene& scene, Entity selection, const ViewportController& controller) noexcept;
         [[nodiscard]] bool DrawGizmo(
@@ -152,5 +159,10 @@ namespace Mofai::Editor
         std::array<MaterialHandle, 9> m_GizmoMaterials{};
         std::array<MeshHandle, 4> m_GizmoMeshes{};
         bool m_GizmoReady = false;
+        ShaderHandle m_PhysicsDebugShader;
+        MaterialHandle m_PhysicsDebugMaterial;
+        MeshHandle m_PhysicsDebugMesh;
+        std::size_t m_PhysicsDebugCapacity = 0;
+        bool m_PhysicsDebugReady = false;
     };
 }

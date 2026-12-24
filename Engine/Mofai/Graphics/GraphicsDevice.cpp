@@ -40,6 +40,7 @@ namespace Mofai
             GLuint IndexBuffer = 0;
             GLsizei IndexCount = 0;
             std::size_t VertexCount = 0;
+            GLenum Primitive = GL_TRIANGLES;
             MeshBounds Bounds;
         };
 
@@ -793,10 +794,23 @@ namespace Mofai
         MeshHandle& mesh,
         std::string* error)
     {
+        return CreateMesh(vertices, indices, mesh, MeshPrimitive::Triangles, error);
+    }
+
+    bool GraphicsDevice::CreateMesh(
+        std::span<const GraphicsVertex> vertices,
+        std::span<const std::uint32_t> indices,
+        MeshHandle& mesh,
+        MeshPrimitive primitive,
+        std::string* error)
+    {
         mesh = {};
         if (error)
             error->clear();
-        if (!IsReady() || !m_Impl->MakeCurrent() || vertices.empty() || indices.empty() || indices.size() % 3 != 0 ||
+        const std::size_t primitiveSize = primitive == MeshPrimitive::Lines ? 2 :
+            primitive == MeshPrimitive::Triangles ? 3 : 0;
+        if (!IsReady() || !m_Impl->MakeCurrent() || vertices.empty() || indices.empty() ||
+            primitiveSize == 0 || indices.size() % primitiveSize != 0 ||
             indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) ||
             vertices.size_bytes() > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) ||
             indices.size_bytes() > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()))
@@ -819,6 +833,7 @@ namespace Mofai
         MeshObjects objects;
         objects.IndexCount = static_cast<GLsizei>(indices.size());
         objects.VertexCount = vertices.size();
+        objects.Primitive = primitive == MeshPrimitive::Lines ? GL_LINES : GL_TRIANGLES;
         objects.Bounds = ComputeMeshBounds(vertices);
         glGenVertexArrays(1, &objects.VertexArray);
         glGenBuffers(1, &objects.VertexBuffer);
@@ -1203,7 +1218,7 @@ namespace Mofai
         const auto textureFound = texture ? m_Impl->Textures.find(texture.Value) : m_Impl->Textures.end();
         glBindTexture(GL_TEXTURE_2D, texture ? textureFound->second.Texture : 0);
         glBindVertexArray(meshObjects.VertexArray);
-        glDrawElements(GL_TRIANGLES, meshObjects.IndexCount, GL_UNSIGNED_INT, nullptr);
+        glDrawElements(meshObjects.Primitive, meshObjects.IndexCount, GL_UNSIGNED_INT, nullptr);
         glBindVertexArray(0);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture0));
         glActiveTexture(GL_TEXTURE1);

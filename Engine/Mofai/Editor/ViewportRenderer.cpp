@@ -3,6 +3,7 @@
 #include "ViewportController.h"
 #include "TransformGizmo.h"
 
+#include <Physics/Physics.h>
 #include <Scene/Scene.h>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -473,6 +475,7 @@ void main()
 
     void ViewportRenderer::TryDestroyResources(Renderer& renderer) noexcept
     {
+        DestroyPhysicsDebugResources(renderer);
         DestroyGizmoResources(renderer);
         if (renderer.IsReady())
         {
@@ -505,6 +508,24 @@ void main()
         m_GroundMesh = {};
         m_ShadowMap = {};
         m_EnvironmentReady = false;
+    }
+
+    void ViewportRenderer::DestroyPhysicsDebugResources(Renderer& renderer) noexcept
+    {
+        if (renderer.IsReady())
+        {
+            if (m_PhysicsDebugMaterial)
+                renderer.DestroyMaterial(m_PhysicsDebugMaterial);
+            if (m_PhysicsDebugMesh)
+                renderer.DestroyMesh(m_PhysicsDebugMesh);
+            if (m_PhysicsDebugShader)
+                (void)renderer.DestroyShader(m_PhysicsDebugShader);
+        }
+        m_PhysicsDebugShader = {};
+        m_PhysicsDebugMaterial = {};
+        m_PhysicsDebugMesh = {};
+        m_PhysicsDebugCapacity = 0;
+        m_PhysicsDebugReady = false;
     }
 
     void ViewportRenderer::DestroyGizmoResources(Renderer& renderer) noexcept
@@ -572,6 +593,120 @@ void main() { FragColor = u_Tint; }
         }
         m_GizmoReady = true;
         return true;
+    }
+
+    bool ViewportRenderer::InitializePhysicsDebug(Renderer& renderer, std::string& error)
+    {
+        constexpr const char* vertex = R"glsl(
+#version 330 core
+layout(location=0) in vec3 a_Position;
+layout(location=1) in vec4 a_Color;
+uniform mat4 u_Model;
+uniform mat4 u_View;
+uniform mat4 u_Projection;
+out vec4 v_Color;
+void main()
+{
+    v_Color = a_Color;
+    gl_Position = u_Projection * u_View * u_Model * vec4(a_Position, 1.0);
+}
+)glsl";
+        constexpr const char* fragment = R"glsl(
+#version 330 core
+in vec4 v_Color;
+uniform vec4 u_Tint;
+out vec4 FragColor;
+void main() { FragColor = v_Color * u_Tint; }
+)glsl";
+        if (!renderer.CreateShader(vertex, fragment, m_PhysicsDebugShader, &error))
+            return false;
+        if (!renderer.CreateMaterial(
+                {m_PhysicsDebugShader, RenderColor{1.0f, 1.0f, 1.0f, 1.0f}, {}},
+                m_PhysicsDebugMaterial, &error))
+        {
+            DestroyPhysicsDebugResources(renderer);
+            return false;
+        }
+        constexpr std::size_t initialCapacity = 2048;
+        std::vector<RenderVertex> vertices(initialCapacity);
+        std::vector<std::uint32_t> indices(initialCapacity);
+        std::iota(indices.begin(), indices.end(), 0u);
+        if (!renderer.CreateMesh(vertices, indices, m_PhysicsDebugMesh, MeshPrimitive::Lines, &error))
+        {
+            DestroyPhysicsDebugResources(renderer);
+            return false;
+        }
+        m_PhysicsDebugCapacity = initialCapacity;
+        m_PhysicsDebugReady = true;
+        return true;
+    }
+
+    bool ViewportRenderer::DrawPhysicsDebug(
+        Renderer& renderer, const Scene& scene,
+        const Math::Matrix4& view, const Math::Matrix4& projection) noexcept
+    {
+        if (!m_PhysicsDebugReady || !m_PhysicsDebugMesh || !m_PhysicsDebugMaterial)
+            return true;
+        constexpr RenderColor staticColor{0.30f, 0.88f, 0.46f, 1.0f};
+        constexpr RenderColor kinematicColor{1.0f, 0.68f, 0.16f, 1.0f};
+        constexpr RenderColor dynamicColor{0.22f, 0.76f, 1.0f, 1.0f};
+        std::vector<RenderVertex> vertices;
+        scene.GetRegistry().Each<RigidBodyComponent, Transform>(
+            [&](Entity entity, const RigidBodyComponent& body, const Transform&) {
+                if (!PhysicsWorld::IsValidRigidBody(body))
+                    return;
+                std::vector<PhysicsDebugLine> lines;
+                try
+                {
+                    lines = BuildColliderDebugLines(body, scene.GetWorldTransform(entity));
+                }
+                catch (const std::exception&)
+                {
+                    return;
+                }
+                const RenderColor color = body.Kinematic ? kinematicColor :
+                    body.Mass == 0.0f ? staticColor : dynamicColor;
+                for (const PhysicsDebugLine& line : lines)
+                {
+                    vertices.push_back({line.Start, color, {0.0f, 0.0f}});
+                    vertices.push_back({line.End, color, {0.0f, 0.0f}});
+                }
+            });
+        if (vertices.empty())
+            return true;
+
+        if (vertices.size() > m_PhysicsDebugCapacity)
+        {
+            std::size_t capacity = std::max<std::size_t>(m_PhysicsDebugCapacity, 2048);
+            while (capacity < vertices.size())
+                capacity *= 2;
+            std::vector<RenderVertex> padded(capacity);
+            std::vector<std::uint32_t> indices(capacity);
+            std::iota(indices.begin(), indices.end(), 0u);
+            MeshHandle mesh;
+            std::string error;
+            if (!renderer.CreateMesh(padded, indices, mesh, MeshPrimitive::Lines, &error))
+                return false;
+            if (m_PhysicsDebugMesh)
+                renderer.DestroyMesh(m_PhysicsDebugMesh);
+            m_PhysicsDebugMesh = mesh;
+            m_PhysicsDebugCapacity = capacity;
+        }
+        std::vector<RenderVertex> padded(m_PhysicsDebugCapacity);
+        std::copy(vertices.begin(), vertices.end(), padded.begin());
+        const RenderVertex filler = vertices.back();
+        std::fill(padded.begin() + static_cast<std::ptrdiff_t>(vertices.size()), padded.end(), filler);
+        if (!renderer.UpdateMeshVertices(m_PhysicsDebugMesh, padded))
+            return false;
+        return renderer.DrawMesh(
+            m_PhysicsDebugMesh, m_PhysicsDebugMaterial, Math::Matrix4{1.0f}, view, projection,
+            DrawState{
+                .DepthTest = true,
+                .DepthWrite = false,
+                .Blend = true,
+                .CullBackFace = false,
+                .PolygonOffset = false
+            });
     }
 
     bool ViewportRenderer::DrawGizmo(
@@ -744,6 +879,12 @@ void main() { FragColor = u_Tint; }
             SetError(error, "Could not create viewport gizmo resources: " + resourceError);
             return false;
         }
+        if (!InitializePhysicsDebug(renderer, resourceError))
+        {
+            TryDestroyResources(renderer);
+            SetError(error, "Could not create viewport physics debug resources: " + resourceError);
+            return false;
+        }
         return true;
     }
 
@@ -761,7 +902,8 @@ void main() { FragColor = u_Tint; }
         const ViewportController& controller,
         std::string* error,
         Entity selection,
-        const std::vector<Entity>* selections) noexcept
+        const std::vector<Entity>* selections,
+        bool physicsDebug) noexcept
     {
         if (error)
             error->clear();
@@ -868,6 +1010,9 @@ void main() { FragColor = u_Tint; }
             // Fallback when environment resources failed to initialize.
             (void)renderer.DrawScene(*scene, view, projection);
         }
+
+        if (drawSucceeded && scene && physicsDebug && !DrawPhysicsDebug(renderer, *scene, view, projection))
+            failRender("Could not draw the physics debug overlay.");
 
         if (drawSucceeded && scene)
         {
