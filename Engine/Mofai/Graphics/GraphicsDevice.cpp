@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -169,6 +170,14 @@ namespace Mofai
             GLint ShadowMatrixLocation = -1;
             GLint ShadowMapLocation = -1;
             GLint HasShadowMapLocation = -1;
+            GLint ShadowBiasLocation = -1;
+            GLint ShadowStrengthLocation = -1;
+            GLint SceneColorLocation = -1;
+            GLint ExposureLocation = -1;
+            GLint GammaLocation = -1;
+            GLint ToneMappingLocation = -1;
+            GLint SaturationLocation = -1;
+            GLint VignetteLocation = -1;
         };
 
         struct TextureObjects
@@ -360,7 +369,9 @@ namespace Mofai
                 {"u_DirectionalLightColor", GL_FLOAT_VEC3, "vec3"},
                 {"u_ShadowMatrix", GL_FLOAT_MAT4, "mat4"},
                 {"u_ShadowMap", GL_SAMPLER_2D, "sampler2D"},
-                {"u_HasShadowMap", GL_BOOL, "bool"}
+                {"u_HasShadowMap", GL_BOOL, "bool"},
+                {"u_ShadowBias", GL_FLOAT, "float"},
+                {"u_ShadowStrength", GL_FLOAT, "float"}
             };
             for (const auto& contract : contracts)
             {
@@ -454,6 +465,14 @@ namespace Mofai
             result.ShadowMatrixLocation = glGetUniformLocation(result.Program, "u_ShadowMatrix");
             result.ShadowMapLocation = glGetUniformLocation(result.Program, "u_ShadowMap");
             result.HasShadowMapLocation = glGetUniformLocation(result.Program, "u_HasShadowMap");
+            result.ShadowBiasLocation = glGetUniformLocation(result.Program, "u_ShadowBias");
+            result.ShadowStrengthLocation = glGetUniformLocation(result.Program, "u_ShadowStrength");
+            result.SceneColorLocation = glGetUniformLocation(result.Program, "u_SceneColor");
+            result.ExposureLocation = glGetUniformLocation(result.Program, "u_Exposure");
+            result.GammaLocation = glGetUniformLocation(result.Program, "u_Gamma");
+            result.ToneMappingLocation = glGetUniformLocation(result.Program, "u_ToneMapping");
+            result.SaturationLocation = glGetUniformLocation(result.Program, "u_Saturation");
+            result.VignetteLocation = glGetUniformLocation(result.Program, "u_Vignette");
             return true;
         }
     }
@@ -469,6 +488,8 @@ namespace Mofai
         std::uint64_t ActiveRenderTarget = 0;
         GLint PreviousFramebuffer = 0;
         GLint PreviousViewport[4]{};
+        ShaderHandle PostProcessShader;
+        MeshHandle PostProcessMesh;
 
         [[nodiscard]] bool MakeCurrent() const noexcept
         {
@@ -1199,6 +1220,10 @@ namespace Mofai
             glUniform1i(shaderObjects.HasShadowMapLocation, hasShadow ? 1 : 0);
         if (shaderObjects.ShadowMapLocation >= 0)
             glUniform1i(shaderObjects.ShadowMapLocation, 1);
+        if (shaderObjects.ShadowBiasLocation >= 0)
+            glUniform1f(shaderObjects.ShadowBiasLocation, lighting.ShadowBias);
+        if (shaderObjects.ShadowStrengthLocation >= 0)
+            glUniform1f(shaderObjects.ShadowStrengthLocation, lighting.ShadowStrength);
         GLint previousActiveTexture = GL_TEXTURE0;
         glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
         GLint previousTexture0 = 0;
@@ -1228,5 +1253,174 @@ namespace Mofai
         glActiveTexture(static_cast<GLenum>(previousActiveTexture));
         RestoreGraphicsState(savedState);
         return glGetError() == GL_NO_ERROR;
+    }
+
+    bool GraphicsDevice::PostProcess(
+        RenderTargetHandle source,
+        RenderTargetHandle destination,
+        const GraphicsPostProcessSettings& settings,
+        std::string* error) noexcept
+    {
+        if (error)
+            error->clear();
+        if (!HasRenderTarget(source) || !HasRenderTarget(destination))
+        {
+            if (error)
+                *error = "Post-processing requires valid source and destination render targets.";
+            return false;
+        }
+        if (source.Value == destination.Value)
+        {
+            if (error)
+                *error = "Post-processing source and destination targets must be different.";
+            return false;
+        }
+        const auto& sourceObjects = m_Impl->RenderTargets.at(source.Value);
+        if (!sourceObjects.ColorTexture)
+        {
+            if (error)
+                *error = "Post-processing source target must have a color attachment.";
+            return false;
+        }
+        const auto& destinationObjects = m_Impl->RenderTargets.at(destination.Value);
+        if (!destinationObjects.ColorTexture)
+        {
+            if (error)
+                *error = "Post-processing destination target must have a color attachment.";
+            return false;
+        }
+        if (m_Impl->ActiveRenderTarget != 0)
+        {
+            if (error)
+                *error = "Post-processing requires an idle render target.";
+            return false;
+        }
+        if (!std::isfinite(settings.Exposure) || settings.Exposure < 0.0f || settings.Exposure > 16.0f ||
+            !std::isfinite(settings.Gamma) || settings.Gamma < 0.1f || settings.Gamma > 5.0f ||
+            !std::isfinite(settings.Saturation) || settings.Saturation < 0.0f || settings.Saturation > 4.0f ||
+            !std::isfinite(settings.VignetteStrength) || settings.VignetteStrength < 0.0f ||
+            settings.VignetteStrength > 1.0f ||
+            (settings.ToneMapping != GraphicsToneMapping::None &&
+                settings.ToneMapping != GraphicsToneMapping::Reinhard &&
+                settings.ToneMapping != GraphicsToneMapping::ACES))
+        {
+            if (error)
+                *error = "Post-processing settings are invalid.";
+            return false;
+        }
+
+        if (!m_Impl->PostProcessShader || !HasShader(m_Impl->PostProcessShader))
+        {
+            constexpr const char* vertex = R"glsl(
+#version 330 core
+layout(location = 0) in vec3 a_Position;
+out vec2 v_Uv;
+void main()
+{
+    v_Uv = a_Position.xy * 0.5 + 0.5;
+    gl_Position = vec4(a_Position.xy, 0.0, 1.0);
+}
+)glsl";
+            constexpr const char* fragment = R"glsl(
+#version 330 core
+in vec2 v_Uv;
+uniform sampler2D u_SceneColor;
+uniform float u_Exposure;
+uniform float u_Gamma;
+uniform int u_ToneMapping;
+uniform float u_Saturation;
+uniform float u_Vignette;
+out vec4 FragColor;
+
+vec3 ACESFilm(vec3 x)
+{
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main()
+{
+    vec4 sampled = texture(u_SceneColor, v_Uv);
+    vec3 color = max(sampled.rgb * u_Exposure, vec3(0.0));
+    if (u_ToneMapping == 1)
+        color = color / (vec3(1.0) + color);
+    else if (u_ToneMapping == 2)
+        color = ACESFilm(color);
+    float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    color = mix(vec3(luminance), color, u_Saturation);
+    float radial = length(v_Uv * 2.0 - 1.0);
+    color *= 1.0 - u_Vignette * smoothstep(0.4, 1.3, radial);
+    color = pow(max(color, vec3(0.0)), vec3(1.0 / u_Gamma));
+    FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+}
+)glsl";
+            std::string shaderError;
+            if (!CreateShader(vertex, fragment, m_Impl->PostProcessShader, &shaderError))
+            {
+                if (error)
+                    *error = "Could not create post-processing shader: " + shaderError;
+                return false;
+            }
+        }
+        if (!m_Impl->PostProcessMesh || !HasMesh(m_Impl->PostProcessMesh))
+        {
+            constexpr GraphicsColor white{1.0f, 1.0f, 1.0f, 1.0f};
+            constexpr GraphicsVertex vertices[]{
+                {{-1.0f, -1.0f, 0.0f}, white, {0.0f, 0.0f}},
+                {{ 3.0f, -1.0f, 0.0f}, white, {2.0f, 0.0f}},
+                {{-1.0f,  3.0f, 0.0f}, white, {0.0f, 2.0f}}
+            };
+            constexpr std::uint32_t indices[]{0u, 1u, 2u};
+            std::string meshError;
+            if (!CreateMesh(vertices, indices, m_Impl->PostProcessMesh, &meshError))
+            {
+                if (error)
+                    *error = "Could not create post-processing mesh: " + meshError;
+                return false;
+            }
+        }
+        if (!m_Impl->MakeCurrent() || !BeginRenderTarget(destination, GraphicsColor{0.0f, 0.0f, 0.0f, 1.0f}))
+        {
+            if (error)
+                *error = "Could not begin the post-processing destination target.";
+            return false;
+        }
+
+        const auto savedState = SaveGraphicsState();
+        ApplyDrawState(DrawState{false, false, false, false, false, 0.0f, 0.0f});
+        const auto& shaderObjects = m_Impl->Shaders.at(m_Impl->PostProcessShader.Value);
+        const auto& meshObjects = m_Impl->Meshes.at(m_Impl->PostProcessMesh.Value);
+        glUseProgram(shaderObjects.Program);
+        glUniform1i(shaderObjects.SceneColorLocation, 0);
+        glUniform1f(shaderObjects.ExposureLocation, settings.Exposure);
+        glUniform1f(shaderObjects.GammaLocation, settings.Gamma);
+        glUniform1i(shaderObjects.ToneMappingLocation, static_cast<GLint>(settings.ToneMapping));
+        glUniform1f(shaderObjects.SaturationLocation, settings.Saturation);
+        glUniform1f(shaderObjects.VignetteLocation, settings.VignetteStrength);
+        GLint previousActiveTexture = GL_TEXTURE0;
+        GLint previousTexture = 0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+        glBindTexture(GL_TEXTURE_2D, sourceObjects.ColorTexture);
+        glBindVertexArray(meshObjects.VertexArray);
+        glDrawElements(meshObjects.Primitive, meshObjects.IndexCount, GL_UNSIGNED_INT, nullptr);
+        glBindVertexArray(0);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
+        glActiveTexture(static_cast<GLenum>(previousActiveTexture));
+        RestoreGraphicsState(savedState);
+        const bool succeeded = glGetError() == GL_NO_ERROR;
+        const bool ended = EndRenderTarget();
+        if (!succeeded || !ended)
+        {
+            if (error)
+                *error = "OpenGL failed while applying post-processing.";
+            return false;
+        }
+        return true;
     }
 }

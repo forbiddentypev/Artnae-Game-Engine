@@ -74,6 +74,9 @@ namespace Mofai::Editor
         Math::Vector3 AmbientColor{0.35f, 0.37f, 0.40f};
         int ShadowMapSize = 1024;
         float ShadowExtent = 25.0f;
+        float ShadowBias = 0.0015f;
+        float ShadowStrength = 1.0f;
+        PostProcessSettings PostProcess;
 
         [[nodiscard]] bool IsValid() const noexcept;
         [[nodiscard]] float ComputeGridFade(float distance) const noexcept;
@@ -155,6 +158,7 @@ namespace Mofai::Editor
         MeshHandle m_FullscreenMesh;
         MeshHandle m_GroundMesh;
         RenderTargetHandle m_ShadowMap;
+        RenderTargetHandle m_PostProcessSceneTarget;
         ShaderHandle m_GizmoShader;
         std::array<MaterialHandle, 9> m_GizmoMaterials{};
         std::array<MeshHandle, 4> m_GizmoMeshes{};

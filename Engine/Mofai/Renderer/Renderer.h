@@ -54,6 +54,37 @@ namespace Mofai
     // Lighting is opt-in. Materials participate by declaring the standard uniforms.
     using SceneDrawSettings = GraphicsLighting;
 
+    enum class ToneMappingMode : std::uint8_t
+    {
+        None,
+        Reinhard,
+        ACES
+    };
+
+    struct PostProcessSettings
+    {
+        bool Enabled = false;
+        float Exposure = 1.0f;
+        float Gamma = 2.2f;
+        ToneMappingMode ToneMapping = ToneMappingMode::ACES;
+        float Saturation = 1.0f;
+        float VignetteStrength = 0.0f;
+
+        [[nodiscard]] bool IsValid() const noexcept;
+    };
+
+    // Counters for the current frame's scene rendering passes. They are reset by BeginFrame
+    // or ResetRenderStatistics and cover renderer-level draws rather than GL calls.
+    struct RenderStatistics
+    {
+        std::size_t ShadowCasters = 0;
+        std::size_t OpaqueDraws = 0;
+        std::size_t TransparentDraws = 0;
+        std::size_t SkippedDraws = 0;
+
+        friend bool operator==(const RenderStatistics&, const RenderStatistics&) noexcept = default;
+    };
+
     class Renderer
     {
     public:
@@ -147,13 +178,23 @@ namespace Mofai
             MeshHandle mesh, MaterialHandle material, const Math::Matrix4& model,
             const Math::Matrix4& view, const Math::Matrix4& projection,
             const DrawState& state, const SceneDrawSettings& settings) noexcept;
-        // Draws visible MeshRenderer entities using their world transforms.
-        // Returns the number of meshes drawn successfully.
+        // Draws visible MeshRenderer entities using their world transforms. Opaque meshes
+        // draw front-to-back; translucent meshes (opacity/tint alpha) draw back-to-front with
+        // blending and depth writes disabled. Returns the number of meshes drawn successfully.
         [[nodiscard]] std::size_t DrawScene(
             const Scene& scene,
             const Math::Matrix4& view,
             const Math::Matrix4& projection,
             const SceneDrawSettings& settings = {}) noexcept;
+        // Applies exposure, tone mapping, saturation, vignette and gamma encoding from a color
+        // render target to another render target. Both targets must be idle and distinct.
+        [[nodiscard]] bool PostProcess(
+            RenderTargetHandle source,
+            RenderTargetHandle destination,
+            const PostProcessSettings& settings,
+            std::string* error = nullptr) noexcept;
+        [[nodiscard]] RenderStatistics GetRenderStatistics() const noexcept;
+        void ResetRenderStatistics() noexcept;
         [[nodiscard]] bool EndFrame() noexcept;
 
     private:

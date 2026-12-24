@@ -2,6 +2,31 @@
 
 Updated: 2026-12-24
 
+## Rendering Pipeline Expansion — Sub-task 5 (2026-12-24)
+
+### Delivered
+
+- Added `Renderer::DrawScene` opaque/translucent render queues. Opaque meshes draw front-to-back; materials with tint alpha or `Opacity` below `0.999` draw back-to-front with blending enabled and depth writes disabled. Translucent materials are excluded from the directional shadow-casting pass. `Renderer::GetRenderStatistics` / `ResetRenderStatistics` expose per-frame shadow-caster, opaque, transparent, and skipped draw counters.
+- Upgraded the built-in `DefaultLit` shader to receive directional shadows through the existing lighting contract, with 3x3 PCF filtering, normal-aware bias, and `u_ShadowBias` / `u_ShadowStrength` uniforms. Extended `GraphicsLighting` with configurable `ShadowBias` and `ShadowStrength`, added `u_ShadowBias` and `u_ShadowStrength` (`float`) to shader lighting-uniform validation, and wired the viewport ground and default-lit shaders to the new environment settings (`ViewportEnvironmentSettings::ShadowBias` / `ShadowStrength`, validated in `IsValid`).
+- Added a built-in render-target post-processing pass to `GraphicsDevice` and `Renderer` (`PostProcessSettings` with `Enabled`, exposure, gamma, `None`/`Reinhard`/`ACES` tone mapping, saturation, and vignette). The device owns and reuses its fullscreen shader/mesh, restores GL state, validates settings, rejects identical/active/depth-only targets, and requires color attachments on both targets.
+- Integrated post-processing into `ViewportRenderer`: when enabled in environment settings, viewport passes render into a reusable offscreen color target sized and resized to the output target, then a final pass writes to the requested viewport target. Shutdown destroys the offscreen target with the other viewport resources.
+- Updated the `DefaultLit` generated shader tests and added validation/render coverage: `Tests/RendererTests.cpp` checks post-process setting ranges and unready-device rejection; `Tests/EditorTests.cpp` checks new viewport environment validation and default shader shadow uniforms; `Tests/LightingGraphicsTests.cpp` verifies post-process pixel output and rejection paths, opaque/translucent pass ordering and statistics, default-lit shadow reception with bias/strength, and viewport post-processing target reuse/resize.
+- Updated `Docs/Architecture/Architecture.md` and `README.md` for the rendering pass, post-processing, statistics, and lighting contracts.
+
+### Verification
+
+- Full workspace build succeeded.
+- Offscreen CTest passed 4/4 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`) with `SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ALSOFT_DRIVERS=null`.
+- Offscreen `MofaiGraphicsTests` passed 21/22 cases (1 pre-existing skipped OrbitDemo fixture case) with 1372 assertions.
+
+### Known limitations
+
+- `RenderStatistics` provides draw counters only; there are no GPU timestamp queries or CPU frame-time breakdowns yet.
+- Post-processing is a single fullscreen pass; bloom, SSAO, depth-of-field, and anti-aliasing are not implemented.
+- Shadows come from one directional light with one camera-pivot-centered orthographic shadow map; cascaded shadow maps and multiple lights are not provided.
+- Transparency classification uses material tint alpha/opacity; arbitrary custom-shader blend modes are not auto-detected, and translucent meshes do not sort per triangle.
+- RenderGraph/declarative pass dependency management and additional graphics backends remain future work.
+
 ## Physics Authoring and Debugging — 2026-12-24
 
 - Extended `RigidBodyComponent` and its Bullet integration with restitution, linear/angular damping, and per-axis linear/angular motion factors. Colliding bodies combine restitution using the larger value so a bouncy body can rebound from a non-bouncy floor. `PhysicsWorld` exposes angular velocity get/set, body count and rigid-body validation while keeping the existing linear velocity, gravity, step and filtered contact APIs.

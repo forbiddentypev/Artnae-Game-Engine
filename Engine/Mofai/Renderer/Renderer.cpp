@@ -48,6 +48,10 @@ namespace Mofai
             return true;
         }
 
+        bool IsTransparentColor(const RenderColor& tint, float opacity) noexcept
+        {
+            return opacity < 0.999f || tint.A < 0.999f;
+        }
     }
 
     struct Renderer::Impl
@@ -65,12 +69,31 @@ namespace Mofai
             bool OwnsShader = false;
             bool OwnsTexture = false;
             bool OwnsNormalMap = false;
+
+            [[nodiscard]] bool IsTransparent() const noexcept
+            {
+                return Mofai::IsTransparentColor(Tint, Opacity);
+            }
         };
 
         GraphicsDevice Device;
         ShaderHandle ShadowShader;
         std::unordered_map<std::uint64_t, Material> Materials;
+        RenderStatistics Statistics;
     };
+
+    bool PostProcessSettings::IsValid() const noexcept
+    {
+        if (!std::isfinite(Exposure) || Exposure < 0.0f || Exposure > 16.0f ||
+            !std::isfinite(Gamma) || Gamma < 0.1f || Gamma > 5.0f ||
+            !std::isfinite(Saturation) || Saturation < 0.0f || Saturation > 4.0f ||
+            !std::isfinite(VignetteStrength) || VignetteStrength < 0.0f ||
+            VignetteStrength > 1.0f)
+            return false;
+        return ToneMapping == ToneMappingMode::None ||
+            ToneMapping == ToneMappingMode::Reinhard ||
+            ToneMapping == ToneMappingMode::ACES;
+    }
 
     Renderer::Renderer() = default;
     Renderer::~Renderer() { Destroy(); }
@@ -113,7 +136,10 @@ namespace Mofai
 
     bool Renderer::BeginFrame(RenderColor clearColor) noexcept
     {
-        return IsReady() && m_Impl->Device.BeginFrame(clearColor);
+        if (!IsReady())
+            return false;
+        m_Impl->Statistics = {};
+        return m_Impl->Device.BeginFrame(clearColor);
     }
 
     bool Renderer::CreateRenderTarget(
@@ -201,9 +227,17 @@ void main() {}
             [&](Entity entity, const Transform&, const MeshRenderer& mesh) {
                 if (!mesh.Visible || !mesh.CastShadows || !m_Impl->Device.HasMesh(mesh.Mesh))
                     return;
+                if (mesh.Material)
+                {
+                    const auto found = m_Impl->Materials.find(mesh.Material.Value);
+                    if (found != m_Impl->Materials.end() && found->second.IsTransparent())
+                        return;
+                }
                 if (!m_Impl->Device.DrawMesh(mesh.Mesh, m_Impl->ShadowShader, {}, {},
                         scene.GetWorldTransform(entity), lightView, lightProjection, DrawState{}))
                     succeeded = false;
+                else
+                    ++m_Impl->Statistics.ShadowCasters;
             });
         const bool ended = m_Impl->Device.EndRenderTarget();
         return succeeded && ended;
@@ -563,31 +597,130 @@ void main() {}
     {
         if (!IsReady())
             return 0;
-        std::size_t drawn = 0;
+        struct DrawEntry
+        {
+            const Impl::Material* Resource = nullptr;
+            MeshHandle Mesh;
+            Math::Matrix4 Model{1.0f};
+            float ViewDepth = 0.0f;
+        };
+        std::vector<DrawEntry> opaque;
+        std::vector<DrawEntry> transparent;
         const auto& registry = scene.GetRegistry();
-        registry.Each<Transform, MeshRenderer>(
-            [&](Entity entity, const Transform&, const MeshRenderer& renderer) {
-                if (!renderer.Visible || !m_Impl->Device.HasMesh(renderer.Mesh) || !renderer.Material)
-                    return;
-                const auto found = m_Impl->Materials.find(renderer.Material.Value);
-                if (found == m_Impl->Materials.end())
-                    return;
-                const auto& resource = found->second;
-                GraphicsMaterial materialState;
-                materialState.Tint = resource.Tint;
-                materialState.Texture = resource.Texture;
-                materialState.NormalMap = resource.NormalMap;
-                materialState.Emissive = resource.Emissive;
-                materialState.Metallic = resource.Metallic;
-                materialState.Roughness = resource.Roughness;
-                materialState.Opacity = resource.Opacity;
-                const Math::Matrix4 model = scene.GetWorldTransform(entity);
-                if (m_Impl->Device.DrawMesh(
-                        renderer.Mesh, resource.Shader, materialState,
-                        model, view, projection, DrawState{}, settings))
-                    ++drawn;
-            });
+        registry.Each<Transform, MeshRenderer>([&](Entity entity, const Transform&, const MeshRenderer& renderer) {
+            if (!renderer.Visible || !m_Impl->Device.HasMesh(renderer.Mesh) || !renderer.Material)
+            {
+                ++m_Impl->Statistics.SkippedDraws;
+                return;
+            }
+            const auto found = m_Impl->Materials.find(renderer.Material.Value);
+            if (found == m_Impl->Materials.end())
+            {
+                ++m_Impl->Statistics.SkippedDraws;
+                return;
+            }
+            const Math::Matrix4 model = scene.GetWorldTransform(entity);
+            const Math::Vector4 viewPosition = view * model * Math::Vector4{0.0f, 0.0f, 0.0f, 1.0f};
+            DrawEntry entry{&found->second, renderer.Mesh, model, viewPosition.z};
+            if (found->second.IsTransparent())
+                transparent.push_back(entry);
+            else
+                opaque.push_back(entry);
+        });
+
+        // Nearer view-space points have larger z values (camera looks down -Z).
+        std::sort(opaque.begin(), opaque.end(), [](const DrawEntry& left, const DrawEntry& right) {
+            return left.ViewDepth > right.ViewDepth;
+        });
+        std::sort(transparent.begin(), transparent.end(), [](const DrawEntry& left, const DrawEntry& right) {
+            return left.ViewDepth < right.ViewDepth;
+        });
+
+        auto draw = [&](const DrawEntry& entry, bool isTransparent) {
+            const auto& resource = *entry.Resource;
+            GraphicsMaterial materialState;
+            materialState.Tint = resource.Tint;
+            materialState.Texture = resource.Texture;
+            materialState.NormalMap = resource.NormalMap;
+            materialState.Emissive = resource.Emissive;
+            materialState.Metallic = resource.Metallic;
+            materialState.Roughness = resource.Roughness;
+            materialState.Opacity = resource.Opacity;
+            const DrawState state = isTransparent
+                ? DrawState{
+                    .DepthTest = true,
+                    .DepthWrite = false,
+                    .Blend = true,
+                    .CullBackFace = false,
+                    .PolygonOffset = false,
+                    .PolygonOffsetFactor = 0.0f,
+                    .PolygonOffsetUnits = 0.0f
+                }
+                : DrawState{};
+            if (m_Impl->Device.DrawMesh(
+                    entry.Mesh, resource.Shader, materialState, entry.Model, view, projection,
+                    state, settings))
+            {
+                if (isTransparent)
+                    ++m_Impl->Statistics.TransparentDraws;
+                else
+                    ++m_Impl->Statistics.OpaqueDraws;
+                return std::size_t{1};
+            }
+            ++m_Impl->Statistics.SkippedDraws;
+            return std::size_t{0};
+        };
+
+        std::size_t drawn = 0;
+        for (const DrawEntry& entry : opaque)
+            drawn += draw(entry, false);
+        for (const DrawEntry& entry : transparent)
+            drawn += draw(entry, true);
         return drawn;
+    }
+
+    bool Renderer::PostProcess(
+        RenderTargetHandle source,
+        RenderTargetHandle destination,
+        const PostProcessSettings& settings,
+        std::string* error) noexcept
+    {
+        if (error)
+            error->clear();
+        if (!IsReady())
+        {
+            if (error)
+                *error = "Renderer is not initialized.";
+            return false;
+        }
+        if (!settings.IsValid())
+        {
+            if (error)
+                *error = "Post-processing settings are invalid.";
+            return false;
+        }
+        GraphicsPostProcessSettings graphicsSettings;
+        graphicsSettings.Exposure = settings.Exposure;
+        graphicsSettings.Gamma = settings.Gamma;
+        graphicsSettings.ToneMapping = settings.ToneMapping == ToneMappingMode::None
+            ? GraphicsToneMapping::None
+            : settings.ToneMapping == ToneMappingMode::Reinhard
+                ? GraphicsToneMapping::Reinhard
+                : GraphicsToneMapping::ACES;
+        graphicsSettings.Saturation = settings.Saturation;
+        graphicsSettings.VignetteStrength = settings.VignetteStrength;
+        return m_Impl->Device.PostProcess(source, destination, graphicsSettings, error);
+    }
+
+    RenderStatistics Renderer::GetRenderStatistics() const noexcept
+    {
+        return m_Impl ? m_Impl->Statistics : RenderStatistics{};
+    }
+
+    void Renderer::ResetRenderStatistics() noexcept
+    {
+        if (m_Impl)
+            m_Impl->Statistics = {};
     }
 
     bool Renderer::EndFrame() noexcept

@@ -1311,6 +1311,29 @@ TEST_CASE("Viewport environment settings validate ranges and compute fade helper
     invalid = settings;
     invalid.ShadowExtent = std::numeric_limits<float>::infinity();
     REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.ShadowBias = -0.01f;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.ShadowBias = 0.6f;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.ShadowStrength = 1.1f;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.ShadowStrength = std::numeric_limits<float>::quiet_NaN();
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.PostProcess.Exposure = -1.0f;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.PostProcess.Gamma = 0.0f;
+    REQUIRE_FALSE(invalid.IsValid());
+    invalid = settings;
+    invalid.PostProcess = {};
+    invalid.PostProcess.Enabled = true;
+    invalid.PostProcess.VignetteStrength = 0.5f;
+    REQUIRE(invalid.IsValid());
 }
 
 TEST_CASE("Viewport renderer resource initialization failure is reported safely")
@@ -1583,6 +1606,9 @@ TEST_CASE("Primitive assets generate valid geometry, material, and shaders idemp
     REQUIRE(material->Texture == nullptr);
     REQUIRE(material->Shader.VertexSource.find("a_Position") != std::string::npos);
     REQUIRE(material->Shader.FragmentSource.find("u_DirectionalLightColor") != std::string::npos);
+    REQUIRE(material->Shader.FragmentSource.find("u_ShadowBias") != std::string::npos);
+    REQUIRE(material->Shader.FragmentSource.find("u_ShadowStrength") != std::string::npos);
+    REQUIRE(material->Shader.FragmentSource.find("SampleShadow") != std::string::npos);
     REQUIRE(resources.Release(materialHandle));
 
     for (std::size_t index = 0; index < Mofai::Editor::PrimitiveTypes.size(); ++index)

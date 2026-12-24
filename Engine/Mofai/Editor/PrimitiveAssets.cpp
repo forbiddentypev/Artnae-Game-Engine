@@ -82,8 +82,34 @@ uniform vec3 u_CameraPosition;
 uniform vec3 u_AmbientColor;
 uniform vec3 u_DirectionalLightDirection;
 uniform vec3 u_DirectionalLightColor;
+uniform mat4 u_ShadowMatrix;
+uniform sampler2D u_ShadowMap;
+uniform bool u_HasShadowMap;
+uniform float u_ShadowBias;
+uniform float u_ShadowStrength;
 
 out vec4 FragColor;
+
+float SampleShadow(vec3 worldPosition, vec3 normal, float NdotL)
+{
+    if (!u_HasShadowMap || u_ShadowStrength <= 0.0)
+        return 0.0;
+    vec3 biasedWorld = worldPosition + normal * u_ShadowBias * (2.0 - NdotL);
+    vec4 clip = u_ShadowMatrix * vec4(biasedWorld, 1.0);
+    if (abs(clip.w) < 1e-6)
+        return 0.0;
+    vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
+    if (p.z <= 0.0 || p.z >= 1.0 || any(lessThan(p.xy, vec2(0.0))) ||
+        any(greaterThan(p.xy, vec2(1.0))))
+        return 0.0;
+    vec2 texel = 1.0 / vec2(textureSize(u_ShadowMap, 0));
+    float bias = max(u_ShadowBias * (1.0 - NdotL), 0.0005);
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y)
+            shadow += p.z - bias > texture(u_ShadowMap, p.xy + vec2(x, y) * texel).r ? 1.0 : 0.0;
+    return shadow / 9.0 * clamp(u_ShadowStrength, 0.0, 1.0);
+}
 
 void main()
 {
@@ -147,7 +173,9 @@ void main()
     vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - max(dot(halfDirection, viewDirection), 0.0), 5.0);
     vec3 specular = distribution * geometry * fresnel / (4.0 * NdotL * NdotV + 1e-4);
     vec3 ambient = (diffuseColor + F0 * metallic) * u_AmbientColor;
-    vec3 color = ambient + light * NdotL + specular * u_DirectionalLightColor * NdotL + u_EmissiveColor;
+    float shadow = SampleShadow(v_WorldPosition, normal, NdotL);
+    vec3 direct = light * NdotL + specular * u_DirectionalLightColor * NdotL;
+    vec3 color = ambient + (1.0 - shadow) * direct + u_EmissiveColor;
     FragColor = vec4(color, clamp(base.a * u_Opacity, 0.0, 1.0));
 }
 )glsl";
