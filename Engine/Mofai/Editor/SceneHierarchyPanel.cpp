@@ -6,10 +6,200 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
 #include <string>
+#include <vector>
 
 namespace Mofai::Editor
 {
+    namespace
+    {
+        bool ContainsCaseInsensitive(const std::string& haystack, const char* needle)
+        {
+            if (!needle || !*needle)
+                return true;
+            const std::string loweredNeedle = [&]() {
+                std::string result(needle);
+                for (char& character : result)
+                    character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+                return result;
+            }();
+            if (loweredNeedle.empty())
+                return true;
+            std::string loweredHaystack(haystack);
+            for (char& character : loweredHaystack)
+                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+            return loweredHaystack.find(loweredNeedle) != std::string::npos;
+        }
+
+        bool IsSelected(const PanelContext& context, Entity entity)
+        {
+            if (context.SelectedEntities && !context.SelectedEntities->empty())
+            {
+                return std::find(context.SelectedEntities->begin(), context.SelectedEntities->end(), entity) !=
+                    context.SelectedEntities->end();
+            }
+            return context.Selection && *context.Selection == entity;
+        }
+
+        void SelectSingle(PanelContext& context, Entity entity)
+        {
+            if (context.Owner)
+            {
+                (void)context.Owner->SetSelection(entity);
+                return;
+            }
+            if (context.Selection)
+                *context.Selection = entity;
+            if (context.SelectedEntities)
+            {
+                context.SelectedEntities->clear();
+                if (entity)
+                    context.SelectedEntities->push_back(entity);
+            }
+        }
+
+        void ToggleSelected(PanelContext& context, Entity entity)
+        {
+            if (context.Owner)
+            {
+                (void)context.Owner->ToggleSelection(entity);
+                return;
+            }
+            if (!context.SelectedEntities)
+            {
+                SelectSingle(context, entity);
+                return;
+            }
+            const auto found = std::find(context.SelectedEntities->begin(), context.SelectedEntities->end(), entity);
+            if (found == context.SelectedEntities->end())
+                context.SelectedEntities->push_back(entity);
+            else
+                context.SelectedEntities->erase(found);
+            if (context.Selection)
+            {
+                if (context.SelectedEntities->empty())
+                    *context.Selection = {};
+                else if (!*context.Selection || !IsSelected(context, *context.Selection))
+                    *context.Selection = context.SelectedEntities->front();
+            }
+        }
+
+        void DeleteSelectedByContext(PanelContext& context)
+        {
+            if (context.Owner)
+            {
+                std::string error;
+                if (!context.Owner->DeleteSelected(&error) && context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back(error);
+                return;
+            }
+            if (!context.ActiveScene)
+                return;
+            std::vector<Entity> selected;
+            if (context.SelectedEntities && !context.SelectedEntities->empty())
+                selected = *context.SelectedEntities;
+            else if (context.Selection && *context.Selection)
+                selected.push_back(*context.Selection);
+            for (const Entity entity : selected)
+                (void)context.ActiveScene->DestroyEntity(entity);
+            if (context.Selection)
+                *context.Selection = {};
+            if (context.SelectedEntities)
+                context.SelectedEntities->clear();
+        }
+
+        void DuplicateSelectedByContext(PanelContext& context)
+        {
+            if (!context.Owner)
+                return;
+            std::string error;
+            if (!context.Owner->DuplicateSelected(&error) && context.ConsoleMessages && !error.empty())
+                context.ConsoleMessages->push_back(error);
+        }
+
+        std::uint64_t EntityPayloadKey(Entity entity) noexcept
+        {
+            return (static_cast<std::uint64_t>(entity.GetIndex()) << 32) | entity.GetGeneration();
+        }
+
+        Entity FindEntityByPayloadKey(const Scene& scene, std::uint64_t key)
+        {
+            for (const Entity entity : scene.GetEntities())
+            {
+                if (EntityPayloadKey(entity) == key)
+                    return entity;
+            }
+            return {};
+        }
+
+        void NotifyReparented(PanelContext& context)
+        {
+            if (context.Owner)
+                context.Owner->NotifySceneChanged("Reparent Entity");
+        }
+    }
+
+    bool SceneHierarchyPanel::MatchesFilter(const Scene& scene, Entity entity) const
+    {
+        if (!m_Filter[0])
+            return true;
+        return ContainsCaseInsensitive(GetEntityDisplayName(scene, entity), m_Filter);
+    }
+
+    bool SceneHierarchyPanel::HasMatchingDescendant(const Scene& scene, Entity entity) const
+    {
+        if (!m_Filter[0])
+            return true;
+        for (const Entity child : scene.GetChildren(entity))
+        {
+            if (MatchesFilter(scene, child) || HasMatchingDescendant(scene, child))
+                return true;
+        }
+        return false;
+    }
+
+    void SceneHierarchyPanel::DrawRenamePopup(PanelContext& context)
+    {
+        if (!context.ActiveScene)
+            return;
+        if (m_RequestRenamePopup)
+        {
+            ImGui::OpenPopup("Rename Entity##Hierarchy");
+            m_RequestRenamePopup = false;
+        }
+        if (!ImGui::BeginPopupModal("Rename Entity##Hierarchy", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            return;
+        if (ImGui::IsWindowAppearing())
+        {
+            const std::string currentName(context.ActiveScene->GetName(m_RenameEntity));
+            std::snprintf(m_RenameBuffer, sizeof(m_RenameBuffer), "%s", currentName.c_str());
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::InputText("Name", m_RenameBuffer, sizeof(m_RenameBuffer));
+        if (ImGui::Button("Rename"))
+        {
+            if (context.ActiveScene->GetRegistry().IsAlive(m_RenameEntity))
+            {
+                context.ActiveScene->SetName(m_RenameEntity, m_RenameBuffer);
+                if (context.Owner)
+                    context.Owner->NotifySceneChanged("Rename Entity");
+            }
+            m_RenameEntity = {};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        {
+            m_RenameEntity = {};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
     void SceneHierarchyPanel::Render(PanelContext& context)
     {
         if (!IsOpen())
@@ -26,28 +216,78 @@ namespace Mofai::Editor
             ImGui::End();
             return;
         }
+        Scene& scene = *context.ActiveScene;
+        if (m_SelectionAnchor && !scene.GetRegistry().IsAlive(m_SelectionAnchor))
+            m_SelectionAnchor = {};
+
+        const auto selectedCount = [&]() -> std::size_t {
+            if (context.SelectedEntities && !context.SelectedEntities->empty())
+                return context.SelectedEntities->size();
+            return context.Selection && *context.Selection ? 1u : 0u;
+        };
 
         if (ImGui::Button("Create Entity...") && context.Owner)
             context.Owner->ShowObjectCreationWindow();
         ImGui::SameLine();
-        if (ImGui::Button("Delete Selected") && *context.Selection)
+        const bool hasSelection = selectedCount() > 0;
+        if (ImGui::Button("Duplicate") && hasSelection && context.Owner)
+            DuplicateSelectedByContext(context);
+        ImGui::SetItemTooltip("Duplicate selected entities (Ctrl+D)");
+        ImGui::SameLine();
+        if (ImGui::Button("Delete") && hasSelection)
+            DeleteSelectedByContext(context);
+        ImGui::SetItemTooltip("Delete selected entities (Delete)");
+        if (hasSelection)
         {
-            if (context.ActiveScene->DestroyEntity(*context.Selection))
-                *context.Selection = {};
+            ImGui::SameLine();
+            ImGui::TextDisabled("%zu selected", selectedCount());
         }
+
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##HierarchyFilter", "Search entities...", m_Filter, sizeof(m_Filter));
         ImGui::Separator();
 
-        for (const Entity entity : context.ActiveScene->GetEntities())
+        std::vector<Entity> flattened;
+        flattened.reserve(scene.GetEntities().size());
+        const bool filterActive = m_Filter[0] != '\0';
+        const auto collect = [&](auto&& self, Entity entity) -> void {
+            if (!scene.GetRegistry().IsAlive(entity))
+                return;
+            if (filterActive && !MatchesFilter(scene, entity) && !HasMatchingDescendant(scene, entity))
+                return;
+            flattened.push_back(entity);
+            for (const Entity child : scene.GetChildren(entity))
+                self(self, child);
+        };
+        for (const Entity entity : scene.GetEntities())
         {
-            if (!context.ActiveScene->GetRegistry().IsAlive(entity))
+            if (!scene.GetRegistry().IsAlive(entity))
                 continue;
-            if (!context.ActiveScene->GetParent(entity))
-                DrawEntity(context, entity);
+            if (!scene.GetParent(entity))
+                collect(collect, entity);
         }
+
+        bool anyDrawn = false;
+        for (const Entity entity : scene.GetEntities())
+        {
+            if (!scene.GetRegistry().IsAlive(entity))
+                continue;
+            if (!scene.GetParent(entity))
+            {
+                if (filterActive && !MatchesFilter(scene, entity) && !HasMatchingDescendant(scene, entity))
+                    continue;
+                anyDrawn = true;
+                DrawEntity(context, entity, flattened);
+            }
+        }
+        if (!anyDrawn)
+            ImGui::TextDisabled(filterActive ? "No entities match the filter." : "Scene is empty.");
+
+        DrawRenamePopup(context);
         ImGui::End();
     }
 
-    void SceneHierarchyPanel::DrawEntity(PanelContext& context, Entity entity)
+    void SceneHierarchyPanel::DrawEntity(PanelContext& context, Entity entity, const std::vector<Entity>& flattened)
     {
         Scene& scene = *context.ActiveScene;
         if (!scene.GetRegistry().IsAlive(entity))
@@ -55,21 +295,106 @@ namespace Mofai::Editor
 
         const auto children = scene.GetChildren(entity);
         const bool leaf = children.empty();
+        const bool filterActive = m_Filter[0] != '\0';
+        if (filterActive && !MatchesFilter(scene, entity) && !HasMatchingDescendant(scene, entity))
+            return;
+
         const std::string label = GetEntityDisplayName(scene, entity);
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow;
         if (leaf)
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-        if (*context.Selection == entity)
+        if (IsSelected(context, entity))
             flags |= ImGuiTreeNodeFlags_Selected;
+        if (filterActive && HasMatchingDescendant(scene, entity) && !leaf)
+            flags |= ImGuiTreeNodeFlags_DefaultOpen;
 
         ImGui::PushID(static_cast<int>(entity.GetIndex()));
         const bool open = ImGui::TreeNodeEx("##entity", flags, "%s", label.c_str());
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s\nEntity %s", label.c_str(), GetEntityHandleLabel(entity).c_str());
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right))
-            *context.Selection = entity;
+
+        const bool leftClicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+        const bool rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+            !ImGui::IsKeyDown(ImGuiMod_Ctrl) && !ImGui::IsKeyDown(ImGuiMod_Shift))
+        {
+            m_RenameEntity = entity;
+            m_RequestRenamePopup = true;
+        }
+        if (leftClicked || rightClicked)
+        {
+            const ImGuiIO& io = ImGui::GetIO();
+            if (rightClicked)
+            {
+                if (!IsSelected(context, entity))
+                {
+                    SelectSingle(context, entity);
+                    m_SelectionAnchor = entity;
+                }
+            }
+            else if (io.KeyShift && m_SelectionAnchor && scene.GetRegistry().IsAlive(m_SelectionAnchor))
+            {
+                const auto anchor = std::find(flattened.begin(), flattened.end(), m_SelectionAnchor);
+                const auto target = std::find(flattened.begin(), flattened.end(), entity);
+                std::vector<Entity> range;
+                if (anchor != flattened.end() && target != flattened.end())
+                {
+                    const auto first = std::min(anchor, target);
+                    const auto last = std::max(anchor, target);
+                    range.assign(first, last + 1);
+                }
+                else
+                {
+                    range.push_back(entity);
+                }
+                if (context.Owner)
+                    (void)context.Owner->SetSelectedEntities(range);
+                else
+                {
+                    if (context.SelectedEntities)
+                        *context.SelectedEntities = range;
+                    if (context.Selection)
+                        *context.Selection = range.empty() ? Entity{} : range.front();
+                }
+            }
+            else if (io.KeyCtrl)
+            {
+                ToggleSelected(context, entity);
+                m_SelectionAnchor = entity;
+            }
+            else
+            {
+                SelectSingle(context, entity);
+                m_SelectionAnchor = entity;
+            }
+        }
+
+        // Drag/drop reparenting keeps transforms local and rejects cycles in Scene::SetParent.
+        if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
+        {
+            const std::uint64_t key = EntityPayloadKey(entity);
+            ImGui::SetDragDropPayload("MOFAI_HIERARCHY_ENTITY", &key, sizeof(key));
+            ImGui::TextUnformatted(label.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget())
+        {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MOFAI_HIERARCHY_ENTITY"))
+            {
+                if (payload->Data && payload->DataSize == static_cast<int>(sizeof(std::uint64_t)))
+                {
+                    std::uint64_t key = 0;
+                    std::memcpy(&key, payload->Data, sizeof(key));
+                    const Entity dragged = FindEntityByPayloadKey(scene, key);
+                    if (dragged && dragged != entity && scene.SetParent(dragged, entity))
+                        NotifyReparented(context);
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
 
         bool destroyed = false;
+        bool needsTreePop = !leaf && open;
         if (ImGui::BeginPopupContextItem("##hierarchy_context"))
         {
             if (ImGui::MenuItem("Focus in Viewport", nullptr, false, context.Viewport != nullptr))
@@ -77,27 +402,39 @@ namespace Mofai::Editor
                 context.Viewport->CancelInteraction();
                 context.Viewport->GetCamera().Focus(Math::Vector3(scene.GetWorldTransform(entity)[3]), 1.5f);
             }
-            ImGui::Separator();
-            if (ImGui::MenuItem("Delete"))
+            if (ImGui::MenuItem("Rename", "Double-click"))
             {
-                destroyed = scene.DestroyEntity(entity);
-                if (destroyed && *context.Selection == entity)
-                    *context.Selection = {};
+                m_RenameEntity = entity;
+                m_RequestRenamePopup = true;
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, context.Owner != nullptr))
+                DuplicateSelectedByContext(context);
+            if (ImGui::MenuItem("Detach from Parent", nullptr, false, scene.GetParent(entity) != Entity{}))
+            {
+                if (scene.Detach(entity))
+                    NotifyReparented(context);
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Delete", "Delete"))
+            {
+                DeleteSelectedByContext(context);
+                destroyed = !scene.GetRegistry().IsAlive(entity);
             }
             ImGui::EndPopup();
         }
 
         if (destroyed)
         {
-            if (!leaf && open)
+            if (needsTreePop && !leaf && open)
                 ImGui::TreePop();
             ImGui::PopID();
             return;
         }
-        if (!leaf && open)
+        if (needsTreePop)
         {
             for (const Entity child : children)
-                DrawEntity(context, child);
+                DrawEntity(context, child, flattened);
             ImGui::TreePop();
         }
         ImGui::PopID();

@@ -640,7 +640,7 @@ TEST_CASE("ModelLoader preserves FBX skeleton, vertex skinning, and animation")
     }
 }
 
-TEST_CASE("Asset classification and Asset Browser model recognize expanded model formats")
+TEST_CASE("Asset classification and Content Browser model recognize expanded model formats")
 {
     using Mofai::AssetType;
     const char* extensions[] = {
@@ -989,7 +989,7 @@ TEST_CASE("Editor spawns imported models with world transforms and reports failu
     resetScene();
 }
 
-TEST_CASE("Asset Browser double-click spawns recognized models and logs import failures")
+TEST_CASE("Content Browser double-click spawns recognized models and logs import failures")
 {
     TempRoot root("asset_browser_spawn");
     Mofai::Scene scene;
@@ -1071,7 +1071,12 @@ TEST_CASE("Asset Browser double-click spawns recognized models and logs import f
     REQUIRE(scene.GetName(rootEntity) == "Triangle");
     const Mofai::RenderableComponent& renderable =
         scene.GetRegistry().Get<Mofai::RenderableComponent>(rootEntity);
-    REQUIRE(renderable.Model == triangleRecord->Id);
+    // Spawning may rescan the asset registry to register imported materials, so re-fetch the
+    // model record by path instead of retaining a pointer into the database vector.
+    const Mofai::AssetRecord* spawnedModelRecord =
+        editor.GetAssetRegistry()->FindByPath("Triangle.STL");
+    REQUIRE(spawnedModelRecord != nullptr);
+    REQUIRE(renderable.Model == spawnedModelRecord->Id);
     REQUIRE(renderable.MeshIndex == 0);
     REQUIRE_FALSE(renderable.Skinned);
 }

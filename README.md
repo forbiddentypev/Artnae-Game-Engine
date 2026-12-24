@@ -74,7 +74,7 @@ for testing. Runtime scene formats and ownership are described in the
 ## Editor Play Mode
 
 Open a project in Sandbox. Its startup scene loads automatically, or double-click
-a scene in the Asset Browser. Use **Play**, **Pause**, **Resume** and **Stop**
+a scene in the Content Browser. Use **Play**, **Pause**, **Resume** and **Stop**
 on the workspace menu bar. Play simulates an isolated scene copy. Stop restores
 the edit scene and selection. Use **Scene → Save Scene** or **Ctrl+S** to
 save edits. Scene files are written through a temporary file and keep the
@@ -84,7 +84,7 @@ Use **Scene → Create Entity...** or **Hierarchy → Create Entity...** to open
 the object chooser. The **Objects** category offers Cube/Box, Sphere, Cylinder,
 Capsule, Plane, Quad, and Empty Entity. A primitive creates or reuses project
 assets under `assets/`, creates a renderable scene entity, and selects it for
-editing in the Inspector. Primitive creation requires an open project. Empty
+editing in the Properties panel. Primitive creation requires an open project. Empty
 entities can also be created without project assets. Lights, Cameras, and UI
 are visible chooser categories reserved for later object types.
 
@@ -92,19 +92,19 @@ The Game panel uses the primary camera in the scene. Editor Play Mode runs
 registered scene systems. Native C++ game hooks currently run in standalone
 game executables. See [the architecture guide](Docs/Architecture/Architecture.md#editor-play-mode).
 
-The Inspector edits Audio Source clips, volume, pitch, looping and spatial
+The Properties panel edits Audio Source clips, volume, pitch, looping and spatial
 settings, and provides playback controls. **Panels → Audio Mixer** edits the
 volume and pitch of all scene sources. Animator components can select an
 imported model clip and edit playback time, speed and looping. Add audio,
 listener, animator and particle emitter components through **Add Component**
-in the Inspector. **Panels → Particle Preview** shows the live CPU emitter
+in the Properties panel. **Panels → Particle Preview** shows the live CPU emitter
 simulation on an X/Y canvas. Particle emitters are stored in scene files.
 
 ## Editor Viewport 2.0
 
 The default editor workspace places the Viewport across the centre with the
-Game tab beside it, Hierarchy above Inspector in an even split down the right
-column, and Console with Asset Browser as bottom-centre tabs (Console selected
+Game tab beside it, Hierarchy above Properties in an even split down the right
+column, and Console with Content Browser as bottom-centre tabs (Console selected
 by default). Asset Tree and Project Settings are hidden by default and remain
 available from the **Panels** menu. Closing and reopening a panel returns it to
 its default dock, and **Panels → Reset Layout** restores the default workspace
@@ -112,7 +112,7 @@ panels without forcing hidden opt-in panels open. Persisted layouts from older
 schema versions are discarded once so the new default applies.
 
 The C++ Editor is created on demand when a supported source file is opened
-(for example by double-clicking a `.cpp` or `.h` file in the Asset Browser, or
+(for example by double-clicking a `.cpp` or `.h` file in the Content Browser, or
 by clicking a Console diagnostic); further files reuse the same editor and
 closing it with no open documents releases it. The Game Panel is created on
 demand from the **Panels** menu, **Play**, or **Build**, docks beside the
@@ -122,10 +122,14 @@ on shutdown.
 The Viewport tab provides an editor camera, procedural sky and grid, lit ground,
 scene picking and transform gizmos. The Game tab displays the application camera
 in its own render target. Select an object in the Viewport or Hierarchy to
-inspect it: the Hierarchy shows entity names with Focus in Viewport and Delete
-actions, and the Inspector edits the name and Transform (including reset and
-parent selection), shows world position and component details, and can focus
-the Viewport camera on the selection.
+inspect it: the Hierarchy shows entity names with Focus in Viewport, Rename,
+Duplicate, Detach, and Delete actions plus drag-and-drop reparenting, and the
+Properties panel edits the name and Transform (including reset and parent
+selection), shows world position and component details, and can focus the
+Viewport camera on the selection. Ctrl/Shift selection in the Hierarchy and the
+Viewport builds a multi-entity selection; the Properties panel summarizes it
+and exposes Duplicate/Delete/Clear actions while the shared gizmo transforms all
+selected entities about their average pivot.
 
 | Control | Action |
 |---|---|
@@ -137,14 +141,23 @@ the Viewport camera on the selection.
 | Shift while flying | Boost |
 | W / E / R | Translate / rotate / scale |
 | X | Toggle world and local space |
+| Ctrl / Shift + click | Toggle entities into the multi-selection |
+| Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo scene edits |
+| Ctrl+D / Delete | Duplicate / delete selected entities |
 | Escape during a drag | Cancel and restore the initial transform |
+
+The Viewport toolbar exposes snapping with editable translation, rotation and
+scale steps; Properties transform fields apply the same snapping. Undo/redo
+uses bounded serialized scene snapshots with selection snapshots for editor
+operations (create, spawn, duplicate, delete, transform, rename, reparent,
+component edits and material assignment).
 
 Tool shortcuts apply when the Viewport is focused and input is available.
 Picking uses transformed mesh bounds, which can include empty space within a
 mesh. Transform storage is TRS, so operations requiring shear or singular
 transforms are rejected. World rotation under a nonuniformly scaled parent is
 unsupported. Scene files persist runtime asset references through registered components;
-transient `MeshRenderer` handles are not serialized. Per-instance picking bounds, undo/redo, multi-selection and snapping
+transient `MeshRenderer` handles are not serialized. Per-instance picking bounds
 remain future work.
 
 The editor ground receives directional shadows. Custom material shaders must
@@ -161,11 +174,11 @@ Mofai projects store human-readable settings in a `.mofai` file at the project r
 - **Open:** Choose an existing `.mofai` file (or a legacy `.art` project file). Its containing folder is the project root. The asset registry reconciles the database with files on disk. Corrupt databases are backed up and rebuilt with a warning; unsupported database versions fail without overwriting the file.
 - **Import:** Choose an existing folder. If it already contains one project file (`.mofai`, or a legacy `.art` file), that project is opened. Otherwise Mofai adds only a `.mofai` file and `.mofai/` metadata folder, scans existing files without moving, overwriting, or deleting them, and preserves their bytes. An optional project name can be supplied; otherwise a valid name is derived from the folder name.
 
-Project settings persist in the `.mofai` file (GUID, name, version, asset database path, optional startup scene) using the `mofai_project 1` format. New asset databases default to `.mofai/assets.artdb` with the `mofai_assets 1` header and store GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Assets Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
+Project settings persist in the `.mofai` file (GUID, name, version, asset database path, optional startup scene) using the `mofai_project 1` format. New asset databases default to `.mofai/assets.artdb` with the `mofai_assets 1` header and store GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Content Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
 
 **Legacy project compatibility:** Existing `.art` projects remain usable. Mofai recognizes `artnae_project 1` project files, `.artnae/` metadata directories, `artnae_assets 1` asset databases, `.artnae/navigation.artnav` navigation grids, and `ARTNAE_SCENE` scene files. Opening or importing an existing legacy project does not overwrite its project file, metadata, or assets; saving a legacy `.art` project keeps its legacy `.art`/`artnae_project 1` identity so older data is not silently replaced.
 
-The Asset Browser presents the registry as a folder-based icon grid with breadcrumbs, parent navigation, recursive case-insensitive search, type/path/size/GUID tooltips, descriptions of the empty and no-results states, and compact asset details. Its category icons are the checked-in SVGs embedded at build time and rasterized with NanoSVG, while texture assets display cached GPU thumbnails decoded through the existing renderer and fall back to the texture icon when no real preview is available. The Asset Tree remains a separate panel.
+The Content Browser presents the registry as a folder-based icon grid with breadcrumbs, parent navigation, recursive case-insensitive search, type/path/size/GUID tooltips, descriptions of the empty and no-results states, and compact asset details. Its category icons are the checked-in SVGs embedded at build time and rasterized with NanoSVG, while texture assets display cached GPU thumbnails decoded through the existing renderer and fall back to the texture icon when no real preview is available. The Asset Tree remains a separate panel.
 
 Single-clicking an asset selects it for inspection. Double-clicking a scene
 opens it, double-clicking C/C++ source opens it in the C++ Editor, and
@@ -185,9 +198,9 @@ or raw RGBA) to PNG files under `assets/textures/imported/`, references
 existing project textures in place, and falls back to the default lit material
 when no usable imported material exists. The default lit shader supports normal
 maps, metallic/roughness, emissive output, and opacity. The selected renderable's
-material can be edited in the Inspector (tint, opacity, emissive, metallic,
+material can be edited in the Properties panel (tint, opacity, emissive, metallic,
 roughness, base texture, normal map, live preview, Apply/Revert/Reload), and
-new materials can be created from the Inspector or Content/Asset Browser.
+new materials can be created from the Properties panel or Content Browser.
 Failed model imports leave the scene unchanged and write a useful message to
 Console.
 
@@ -219,7 +232,7 @@ A legacy `.art` project path is also accepted. The project path can also come fr
 - Project system: `.mofai` project files (`mofai_project 1`), `ProjectSettings`, `ProjectFile`, `Project`, and headless `ProjectManager` create/open/import flows with rollback and active-project preservation, plus read/write compatibility for existing `.art`/`.artnae/` projects.
 - Project Hub and Project menu for Create/Open/Import, native SDL3 dialogs with headless text-field fallback, Project Settings displaying real persisted settings and database state, and project/registry warnings surfaced in the Console. The hub is the first-launch interface and is destroyed after a successful project operation; failed or cancelled operations keep it alive.
 - ImGui docking UI infrastructure in the separate `MofaiUI` target, with SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and input-capture queries.
-- A separate `MofaiEditor` target with a default Unreal-inspired docking layout: centre Viewport over bottom-centre Console/Asset Browser tabs, right-column Hierarchy over Inspector, and hidden-but-toggleable Asset Tree and Project Settings in those docks. It includes Viewport, on-demand Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project Settings, on-demand Code Editor, and lazy Project Hub panels. Its centralized Mofai theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox starts with an empty scene.
+- A separate `MofaiEditor` target with a default Unreal-inspired docking layout: centre Viewport over bottom-centre Console/Content Browser tabs, right-column Hierarchy over Properties, and hidden-but-toggleable Asset Tree and Project Settings in those docks. It includes Viewport, on-demand Game, Scene Hierarchy, Properties, Content Browser, Asset Tree, Console, Project Settings, on-demand Code Editor, and lazy Project Hub panels. Its centralized Mofai theme styles ImGui surfaces, docking, tabs, controls, tables, and interaction states in a restrained charcoal-and-copper palette. The Sandbox starts with an empty scene.
 - Code Editor re-keys open documents after asset rename/move while preserving unsaved edits, and warns about externally rewritten or removed files with an explicit reload action.
 - Scripting build guard: `ScriptEngine::BuildCurrentProject` refuses a project without a root `CMakeLists.txt` instead of walking up to build the Mofai workspace.
 - Perspective and orthographic cameras with transform-based view matrices.
@@ -227,7 +240,7 @@ A legacy `.art` project path is also accepted. The project path can also come fr
 - OpenGL shader compilation, depth-tested indexed mesh rendering, and scene transform/camera matrix submission.
 - Sandbox starts with an empty scene and displays the editor environment.
 - Renderer-managed persistent mesh, shader, and texture resources. Shaders load from GLSL files, and `.artmat` files describe shader paths, optional texture paths, and tint; materials keep their dependencies alive.
-- Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor and lazy panel lifecycle integration, Asset Browser folder/search/icon/browser interaction behavior, default layout placement, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
+- Catch2 tests for Core timing/events/memory, ECS entity/component behavior, Math/Transform/Camera behavior, asset identity/import/database/registry behavior, ProjectManager lifecycle, Editor project/registry/ProjectHub/CodeEditor and lazy panel lifecycle integration, Content Browser folder/search/icon/browser interaction behavior, default layout placement, and an OpenGL resource/offscreen UI smoke test. GitHub Actions runs the graphics smoke test with Xvfb and Mesa software rendering.
 - Core logging through spdlog.
 - A bounded Core JobSystem with futures, exception propagation, idle waits, and drain-on-shutdown semantics.
 - Runtime Audio Source and Animator controls, per-source mixer controls, deterministic CPU particle simulation and an editor preview; current audio mixing and particle rendering do not include DSP buses or a 3D GPU particle path.
@@ -240,6 +253,7 @@ Current limitations:
 - Renaming/moving a dependency asset can leave relative `.artmat` paths broken. Dependency tracking reports affected assets as warnings but does not rewrite source files.
 - External file rewrite detection is refresh/frame-based (no background file watcher).
 - Building a user project requires a root `CMakeLists.txt`; Mofai does not generate project build configuration.
+- Undo/redo tracks editor-originated scene mutations through serialized snapshots; it does not capture arbitrary game-code or external scene changes, and selection restoration after snapshot reload is best-effort by entity index.
 - Native dialogs require a real windowed video driver; headless modes use text fields.
 - No recent-project list, project templates, multi-project editing, or OS file-association installer is provided.
 - New material assets are created under the project's existing `assets/materials/` convention; configurable project resource locations are not yet implemented.

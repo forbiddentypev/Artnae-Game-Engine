@@ -572,7 +572,7 @@ Provides visual development and engine management tools.
 
 -   **Panels:** Editor panels.
 -   **Viewport:** Scene visualization.
--   **Inspector:** Object and component inspection.
+-   **Properties:** Object and component inspection.
 -   **Hierarchy:** Scene hierarchy management.
 -   **AssetBrowser:** Asset navigation.
 -   **Gizmos:** Visual transformation tools.
@@ -583,7 +583,7 @@ rather than owning engine implementations.
 
 `MofaiEditor` is a separate target layered on `MofaiUI` and the
 engine's public Scene, Project, and Assets APIs. Its Viewport, Scene
-Hierarchy, Inspector, Assets Browser, Asset Tree, Console, Project
+Hierarchy, Properties, Content Browser, Asset Tree, Console, Project
 Settings, Code Editor, Game, and Project Hub are separate classes.
 `Editor` owns a `ProjectManager` and exposes the active `Project` and
 `AssetRegistry` to panels through `PanelContext`; `SetProjectRoot`
@@ -599,9 +599,9 @@ off-screen targets; the panels report their content sizes and the
 application resizes, releases, or recreates those targets through
 `Renderer` without introducing an Editor-specific rendering system. The
 default dock layout places the Viewport across the centre with Game
-as an alternate tab, Hierarchy above Inspector in an even right column
+as an alternate tab, Hierarchy above Properties in an even right column
 with Asset Tree and Project Settings as alternate tabs in those docks,
-and Asset Browser with Console as bottom-centre tabs (Console selected
+and Content Browser with Console as bottom-centre tabs (Console selected
 by default). Asset Tree and Project Settings are hidden by default but
 stay registered and toggleable from the Panels menu. Game and C++ Editor
 are created on demand when first shown from the Panels menu (or by
@@ -616,19 +616,46 @@ persisted layouts from older schema versions once so the new default
 applies.
 
 `EditorSelection.h` provides the display-name, handle, and ancestry
-helpers shared by the Hierarchy and Inspector: named entities show their
-NameComponent, unnamed entities use `Entity <index>`, and handles render
-as `index:generation`. The Hierarchy lists live entities under their
-display names with per-entity ImGui IDs, tooltip handles, selection, and
-a context menu for Focus in Viewport and Delete (clearing selection when
-the selected entity is deleted). The Inspector follows
-`PanelContext::Selection`: it shows an editable entity name and handle,
-Transform editing with degree-based rotation cached to the quaternion
-and resynchronized on external changes, per-field reset context menus
-and Reset Transform, a parent picker excluding the entity and its
-descendants, world position, Focus in Viewport, and Renderable/Camera
-component summaries. Panels return to their dock through a pending
-`EditorPanel` redock request applied before `ImGui::Begin`.
+helpers shared by the Hierarchy and Properties panel: named entities show
+their NameComponent, unnamed entities use `Entity <index>`, and handles
+render as `index:generation`. `PanelContext` carries both the primary
+`Selection` pointer and an optional `SelectedEntities` vector; `Editor`
+keeps the underlying multi-selection normalized, deduplicated and filtered
+against the active scene. The Hierarchy lists live entities under their
+display names with per-entity ImGui IDs, tooltip handles, Ctrl/Shift
+multi-selection with range anchors, selection synchronization and a context
+menu for Focus in Viewport, Rename, Duplicate, Detach from Parent, and
+Delete. Drag-and-drop reparenting uses a hierarchy payload and relies on
+`Scene::SetParent` to reject cycles. Duplicate and Delete operate through
+`Editor` APIs so they are recorded as undoable transactions rather than
+mutating the scene directly. The Properties panel follows the selection: for
+one entity it shows an editable entity name and handle, Transform editing
+with degree-based rotation cached to the quaternion and resynchronized on
+external changes, per-field reset context menus and Reset Transform, a parent
+picker excluding the entity and its descendants, world position, Focus in
+Viewport, and Renderable/Camera/Audio/Animator/Particle/Navigation component
+editors. For a multi-selection it lists the selected entities and exposes
+Duplicate, Delete and Clear actions. Transform fields apply the active
+snapping steps when snapping is enabled, and property edits commit history
+entries as deferred transactions once the active widget releases. Panels
+return to their dock through a pending `EditorPanel` redock request applied
+before `ImGui::Begin`.
+
+`UndoHistory` stores bounded before/after serialized scene snapshots with
+their selected entity indices. `Editor` wraps create, spawn, duplicate, delete
+and property mutations in transactions or `NotifySceneChanged` calls, while
+`UndoHistory` itself provides the linear cursor, labels, redo truncation and
+capacity trimming. Applying a snapshot reloads the edit scene through the
+normal `Scene::Load` path and restores selection by entity index; registered
+scene components round-trip through the existing serializers. Ctrl+Z/Ctrl+Y
+(Ctrl+Shift+Z) and the Edit menu invoke undo/redo, and Ctrl+D/Delete invoke
+selection operations. Editor viewport clicks honor Ctrl/Shift additive
+selection, and `ViewportController` applies the same transform delta to every
+snapshot in the selection. `TransformGizmo` builds its frame around the
+average world position of the selected roots, uses the first entity's
+orientation for Local space, supports `TransformSnapSettings` for translation,
+rotation and scale steps, and reports one commit after a drag releases so the
+Editor can record a single transform history entry.
 
 `Editor` owns the Project Hub, Game Panel, and Code Editor through
 `std::unique_ptr` and creates them lazily. At normal launch the Project
@@ -644,34 +671,34 @@ TriggerProjectBuild; its instance is reused, it docks as a tab beside
 the Viewport, and its render target is released when the panel size
 becomes zero or on shutdown. The C++ Editor is absent until a
 supported source file is opened; `PanelContext::Owner` resolves it
-through `Editor::OpenSourceFile`/`OpenSourceAtLocation` (Asset Browser
+through `Editor::OpenSourceFile`/`OpenSourceAtLocation` (Content Browser
 double-click and Console diagnostic jumps), one instance is reused
 across files, and it is destroyed once closed with no open documents.
 Rename/move re-keying applies only when a C++ Editor instance exists.
 `PanelContext` stores `Owner` rather than a raw Code Editor pointer,
 avoiding dangling references as lazily owned panels are released.
 
-The Inspector includes a material editor for the selected renderable's
+The Properties panel includes a material editor for the selected renderable's
 bound material asset: base/albedo tint, opacity, emissive color, metallic,
 roughness, base texture and normal-map references, a generated preview
 swatch/thumbnail, Apply/Revert/Reload controls, and an asset creation
-dialog for new `.artmat` files. The Content/Asset Browser also exposes
+dialog for new `.artmat` files. The Content Browser also exposes
 New Material and Assign to Selected Entity actions. `MaterialAuthoring`
 helpers create, read, validate, and save material assets relative to the
 project registry, and material changes reset runtime bindings so the
 viewport renderer reflects edits.
 
-The Inspector exposes the persistent Audio Source fields and transient
+The Properties panel exposes the persistent Audio Source fields and transient
 Play/Pause/Stop controls. Its audio-clip list comes from registered audio
 assets. The Audio Mixer panel edits volume and pitch and controls playback
 for all sources in the active scene. `AudioSystem` applies those values to
-OpenAL during runtime updates. The Inspector also selects animation clips
+OpenAL during runtime updates. The Properties panel also selects animation clips
 from the selected model's imported clips and edits speed, time, loop and
 playing state. The Animator and its renderable must reference the same model.
 
 `MofaiParticles` provides a deterministic CPU emitter simulation and a
 versioned `ParticleEmitterComponent`. Runtime scenes update it alongside
-animation and audio. The Inspector edits emission rate, lifetime, velocity,
+animation and audio. The Properties panel edits emission rate, lifetime, velocity,
 acceleration, size, count, and start/end colors. The optional Particle Preview
 panel advances a preview simulation and draws the live particle state in a
 2D X/Y canvas. This is an authoring preview and is not a 3D particle renderer.
@@ -689,14 +716,14 @@ preserved. The asset registry scans and saves the generated assets, and
 `ResourceManager` validates their model and material data before the
 Editor creates an entity with a `RenderableComponent` referencing their
 persistent asset IDs. Repeated creations reuse the same asset records.
-Created entities are selected immediately, so the Hierarchy and Inspector
+Created entities are selected immediately, so the Hierarchy and Properties
 show the new object and its transform/renderable data. Empty entities do
 not require a project. Primitive creation requires an initialized project
 asset registry. Deleting a scene entity does not delete its shared files.
 
 #### Model asset spawning
 
-The Asset Browser keeps single-click selection as inspection/navigation and
+The Content Browser keeps single-click selection as inspection/navigation and
 uses double-click by type: scenes open, supported source files open in the
 C++ Editor, and model assets spawn into the active edit scene. Models are
 loaded through the project's `ResourceManager` and the existing Assimp
@@ -757,22 +784,24 @@ the draw. Environment initialization failure leaves a clear and scene
 fallback and reports the error to the Editor Console.
 
 `ViewportPanel` owns ImGui input capture and supplies a UI-independent
-input snapshot to `ViewportController`. The controller owns camera
-navigation, selection requests, gizmo modes and drag state. Selection is
-shared with the Hierarchy and Inspector. Picking intersects transformed
-mesh bounds, so it approximates the visible triangles. `TransformGizmo`
-and `TransformMath` evaluate drags from an initial local transform.
-Release commits the last valid result. Escape, focus loss, a hidden
-panel or a scene change cancels the drag. The renderer draws normal
-handles with depth testing and highlighted handles as an overlay.
+input snapshot to `ViewportController`, including additive selection state
+and toolbar snapping controls. The controller owns camera navigation,
+selection requests, gizmo modes and drag state. Selection is shared with the
+Hierarchy and Properties panel. Picking intersects transformed mesh bounds, so
+it approximates the visible triangles. `TransformGizmo` and `TransformMath`
+evaluate drags from an initial local transform for one or many selected
+entities. Release commits the last valid result and reports a single commit
+flag; Escape, focus loss, a hidden panel or a scene change cancels the drag
+and restores every snapshot. The renderer draws normal handles with depth
+testing and highlighted handles as an overlay. The toolbar exposes editable
+translation, rotation and scale snap steps.
 
 Transform storage remains TRS. World rotation requires a rigid or
 uniformly scaled parent, and operations requiring shear or singular
 transforms are rejected. Scene files do not serialize `MeshRenderer`
-handles or settings. Per-instance picking bounds, undo/redo,
-multi-selection and snapping remain future work. Lighting and shadow
-reception require shaders to implement the optional uniform contract in
-the Renderer section. The editor ground supports it by default.
+handles or settings. Per-instance picking bounds remain future work. Lighting
+and shadow reception require shaders to implement the optional uniform
+contract in the Renderer section. The editor ground supports it by default.
 
 ### 2.24 Engine
 
@@ -1029,11 +1058,11 @@ A directory's existence does not mean its subsystem is implemented.
     SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and
     input-capture queries.
 -   **Editor:** Separate `MofaiEditor` target with Viewport, on-demand
-    Game, Scene Hierarchy, Inspector, Assets Browser, Asset Tree,
+    Game, Scene Hierarchy, Properties, Content Browser, Asset Tree,
     Console, Project Settings, on-demand Code Editor, and lazy Project
     Hub; renderer-owned off-screen targets (released when Game closes),
     centralized theme, default/resettable dock layout (centre Viewport,
-    right Hierarchy/Inspector split, bottom Asset Browser/Console tabs,
+    right Hierarchy/Properties split, bottom Content Browser/Console tabs,
     Asset Tree hidden by default), versioned layout migration,
     project/registry-backed panels, warnings, rename/move with
     code-editor re-keying, external file rewrite warnings/reload, and
@@ -1127,7 +1156,7 @@ graphics backends, profiling and a complete scripting language are deferred.
 
 The Editor uses the shared `SceneRuntime` for simulation and renderer bindings.
 Opening a project loads its startup scene when configured. Scene assets can
-also be opened from the Asset Browser. The editable scene owns its preview
+also be opened from the Content Browser. The editable scene owns its preview
 bindings, which are refreshed without advancing physics or audio.
 
 Play serializes the registered scene components into an in-memory snapshot and

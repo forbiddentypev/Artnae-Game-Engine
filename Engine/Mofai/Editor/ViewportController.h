@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace Mofai
 {
@@ -75,6 +76,7 @@ namespace Mofai::Editor
         bool PopupOpen = false;
         bool OtherItemActive = false;
         bool AltDown = false;
+        bool AdditiveSelection = false;
 
         float ViewportWidth = 0.0f;
         float ViewportHeight = 0.0f;
@@ -118,6 +120,13 @@ namespace Mofai::Editor
             Scene* activeScene,
             Entity* selection,
             const Renderer* renderer = nullptr);
+        // Multi-selection overload: selectionSet and primarySelection stay synchronized.
+        void Update(
+            const ViewportInput& input,
+            Scene* activeScene,
+            std::vector<Entity>* selectionSet,
+            Entity* primarySelection,
+            const Renderer* renderer = nullptr);
         void CancelInteraction() noexcept;
 
         [[nodiscard]] ViewportInteractionState GetInteractionState() const noexcept { return m_State; }
@@ -138,8 +147,20 @@ namespace Mofai::Editor
         [[nodiscard]] GizmoSpace GetGizmoSpace() const noexcept { return m_GizmoSpace; }
         [[nodiscard]] GizmoHandle GetHoveredHandle() const noexcept { return m_HoveredHandle; }
         [[nodiscard]] GizmoHandle GetActiveHandle() const noexcept { return m_ActiveHandle; }
+        void SetSnapEnabled(bool enabled) noexcept;
+        [[nodiscard]] bool IsSnapEnabled() const noexcept { return m_SnapSettings.Enabled; }
+        void SetSnapSettings(const TransformSnapSettings& settings) noexcept;
+        [[nodiscard]] const TransformSnapSettings& GetSnapSettings() const noexcept { return m_SnapSettings; }
+        // True once after a gizmo drag releases and commits transforms.
+        [[nodiscard]] bool ConsumeGizmoCommit() noexcept;
 
     private:
+        void UpdateImpl(
+            const ViewportInput& input,
+            Scene* activeScene,
+            std::vector<Entity>* selectionSet,
+            Entity* primarySelection,
+            const Renderer* renderer);
         void BeginGesture(ViewportInteractionState state, ViewportMouseButton button) noexcept;
         void EndGesture() noexcept;
         void UpdateHeldStates(const ViewportInput& input) noexcept;
@@ -162,7 +183,10 @@ namespace Mofai::Editor
         GizmoHandle m_HoveredHandle = GizmoHandle::None;
         GizmoHandle m_ActiveHandle = GizmoHandle::None;
         GizmoDrag m_GizmoDrag;
+        std::vector<Entity> m_GizmoEntities;
         Scene* m_GizmoScene = nullptr;
+        TransformSnapSettings m_SnapSettings;
+        bool m_GizmoCommitPending = false;
         std::array<bool, static_cast<std::size_t>(ViewportMouseButton::Count)> m_ButtonHeld{};
         std::array<bool, static_cast<std::size_t>(ViewportNavigationKey::Count)> m_KeyHeld{};
     };

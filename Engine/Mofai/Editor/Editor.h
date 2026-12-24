@@ -14,6 +14,7 @@
 #include "TerrainPanel.h"
 #include "PrimitiveAssets.h"
 #include "ProjectHub.h"
+#include "UndoHistory.h"
 #include "ProjectSettingsPanel.h"
 #include "SceneHierarchyPanel.h"
 #include "ViewportPanel.h"
@@ -110,8 +111,36 @@ namespace Mofai::Editor
             std::string* error = nullptr);
 
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
+        [[nodiscard]] const std::vector<Entity>& GetSelectedEntities() const noexcept
+        {
+            return m_SelectedEntities;
+        }
+        [[nodiscard]] bool IsSelected(Entity entity) const noexcept;
         // An empty entity clears selection. Invalid entities leave it unchanged.
         [[nodiscard]] bool SetSelection(Entity entity) noexcept;
+        // Replaces the multi-selection; invalid entities are ignored and order is preserved.
+        [[nodiscard]] bool SetSelectedEntities(std::vector<Entity> entities) noexcept;
+        [[nodiscard]] bool AddToSelection(Entity entity, bool makePrimary = false) noexcept;
+        [[nodiscard]] bool ToggleSelection(Entity entity) noexcept;
+        void ClearSelection() noexcept;
+        // Deletes every selected entity (children are promoted to roots by Scene semantics).
+        [[nodiscard]] bool DeleteSelected(std::string* error = nullptr);
+        // Duplicates selected roots and their children; duplicated roots become selected.
+        [[nodiscard]] bool DuplicateSelected(std::string* error = nullptr);
+        [[nodiscard]] bool DuplicateEntity(Entity entity, Entity& duplicate, std::string* error = nullptr);
+
+        [[nodiscard]] bool CanUndo() const noexcept { return m_History.CanUndo(); }
+        [[nodiscard]] bool CanRedo() const noexcept { return m_History.CanRedo(); }
+        [[nodiscard]] const std::string& GetUndoLabel() const noexcept { return m_History.GetUndoLabel(); }
+        [[nodiscard]] const std::string& GetRedoLabel() const noexcept { return m_History.GetRedoLabel(); }
+        [[nodiscard]] bool Undo(std::string* error = nullptr);
+        [[nodiscard]] bool Redo(std::string* error = nullptr);
+        void ClearUndoHistory() noexcept;
+        // Records an already-applied change relative to the last history baseline.
+        void NotifySceneChanged(std::string label);
+        // Marks an in-progress edit; the history entry is committed once widgets release.
+        void NotifySceneChangedDeferred(std::string label);
+        [[nodiscard]] std::string CaptureSceneSnapshot() const;
         // Creates a primitive-backed entity in Edit Mode, generating and registering project assets on demand.
         [[nodiscard]] bool CreatePrimitive(PrimitiveType type, std::string* error = nullptr);
         // Creates a scene object or hierarchy for every mesh in a registered model asset and selects the root.
@@ -200,6 +229,17 @@ namespace Mofai::Editor
         void RenderDockspace();
         void PollBuildCompletion();
         void BuildDockLayout(bool reset);
+        void NormalizeSelection() noexcept;
+        [[nodiscard]] std::vector<std::uint32_t> CollectSelectionIndices() const;
+        void RestoreSelectionFromIndices(const std::vector<std::uint32_t>& indices) noexcept;
+        void SyncHistoryBaseline() noexcept;
+        void FlushPendingSceneChange();
+        [[nodiscard]] bool ApplySceneSnapshot(const std::string& snapshot, std::string* error);
+        void BeginUndoTransaction() noexcept;
+        void CommitUndoTransaction(std::string label);
+        void CancelUndoTransaction() noexcept;
+        [[nodiscard]] Entity DuplicateEntitySubtree(Scene& scene, Entity source, Entity parent);
+        [[nodiscard]] bool IsDescendantOfAnySelected(Entity entity) const;
         GamePanel& EnsureGamePanel();
         [[nodiscard]] EditorPanel* FindPanel(std::string_view panelName) noexcept;
         [[nodiscard]] const EditorPanel* FindPanel(std::string_view panelName) const noexcept;
@@ -216,9 +256,18 @@ namespace Mofai::Editor
         bool m_PreviewErrorReported = false;
         PlayState m_PlayState = PlayState::Editing;
         Entity m_EditSelection;
+        std::vector<Entity> m_EditSelectedEntities;
         float m_PlayAccumulator = 0;
         std::filesystem::path m_SceneFile;
         Entity m_Selection;
+        std::vector<Entity> m_SelectedEntities;
+        UndoHistory m_History;
+        std::string m_HistoryBaseline;
+        std::vector<std::uint32_t> m_HistoryBaselineSelection;
+        bool m_UndoTransactionActive = false;
+        std::string m_UndoTransactionBefore;
+        std::vector<std::uint32_t> m_UndoTransactionSelection;
+        std::string m_PendingHistoryLabel;
         std::filesystem::path m_LayoutFile;
         std::string m_LayoutFileUtf8;
         ProjectManager m_ProjectManager;

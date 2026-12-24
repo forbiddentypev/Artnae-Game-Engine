@@ -22,14 +22,36 @@ namespace Mofai::Editor
 {
     namespace
     {
-        void DrawResetContextItem(Math::Vector3& value, const Math::Vector3& reset)
+        bool DrawResetContextItem(Math::Vector3& value, const Math::Vector3& reset)
         {
+            bool changed = false;
             if (ImGui::BeginPopupContextItem())
             {
                 if (ImGui::MenuItem("Reset"))
+                {
                     value = reset;
+                    changed = true;
+                }
                 ImGui::EndPopup();
             }
+            return changed;
+        }
+
+        float SnapToStep(float value, float step, float fallback) noexcept
+        {
+            if (!std::isfinite(value))
+                return value;
+            const float resolved = std::isfinite(step) && step > 0.0f ? step : fallback;
+            return std::round(value / resolved) * resolved;
+        }
+
+        Math::Vector3 SnapVectorToStep(const Math::Vector3& value, float step, float fallback) noexcept
+        {
+            return {
+                SnapToStep(value.x, step, fallback),
+                SnapToStep(value.y, step, fallback),
+                SnapToStep(value.z, step, fallback)
+            };
         }
 
         ImU32 MaterialColorToImU32(const MaterialColor4& color)
@@ -263,6 +285,43 @@ namespace Mofai::Editor
             LoadMaterialEditor(registry, materialId);
     }
 
+    void InspectorPanel::DrawMultiSelection(PanelContext& context, const std::vector<Entity>& selected)
+    {
+        Scene& scene = *context.ActiveScene;
+        ImGui::Text("%zu entities selected", selected.size());
+        ImGui::Separator();
+        constexpr std::size_t MaximumListed = 16;
+        for (std::size_t index = 0; index < selected.size() && index < MaximumListed; ++index)
+        {
+            const std::string name = GetEntityDisplayName(scene, selected[index]);
+            ImGui::BulletText("%s (%s)", name.c_str(), GetEntityHandleLabel(selected[index]).c_str());
+        }
+        if (selected.size() > MaximumListed)
+            ImGui::TextDisabled("... and %zu more", selected.size() - MaximumListed);
+        ImGui::Separator();
+        if (context.Owner)
+        {
+            if (ImGui::Button("Duplicate Selected"))
+            {
+                std::string error;
+                if (!context.Owner->DuplicateSelected(&error) && context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back(error);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Delete Selected"))
+            {
+                std::string error;
+                if (!context.Owner->DeleteSelected(&error) && context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back(error);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Clear Selection"))
+                context.Owner->ClearSelection();
+        }
+        ImGui::TextDisabled("Use the viewport gizmo to transform the selection together.");
+        ImGui::TextDisabled("Select a single entity to edit its components.");
+    }
+
     void InspectorPanel::DrawRenderableInspector(PanelContext& context, Entity entity)
     {
         auto& registry = context.ActiveScene->GetRegistry();
@@ -305,7 +364,10 @@ namespace Mofai::Editor
                         renderable.Material = record.Id;
                         LoadMaterialEditor(*context.Assets, record.Id);
                         if (context.Owner)
+                        {
                             context.Owner->NotifyMaterialChanged();
+                            context.Owner->NotifySceneChanged("Assign Material");
+                        }
                     }
                 }
                 ImGui::EndCombo();
@@ -314,10 +376,10 @@ namespace Mofai::Editor
                 m_RequestNewMaterialPopup = true;
             if (m_RequestNewMaterialPopup)
             {
-                ImGui::OpenPopup("Create Material##Inspector");
+                ImGui::OpenPopup("Create Material##Properties");
                 m_RequestNewMaterialPopup = false;
             }
-            if (ImGui::BeginPopupModal("Create Material##Inspector", nullptr,
+            if (ImGui::BeginPopupModal("Create Material##Properties", nullptr,
                     ImGuiWindowFlags_AlwaysAutoResize))
             {
                 ImGui::TextUnformatted("Create a new material asset and assign it to this entity.");
@@ -333,7 +395,10 @@ namespace Mofai::Editor
                         renderable.Material = created;
                         LoadMaterialEditor(*context.Assets, created);
                         if (context.Owner)
+                        {
                             context.Owner->NotifyMaterialChanged();
+                            context.Owner->NotifySceneChanged("Assign Material");
+                        }
                         if (context.ConsoleMessages)
                             context.ConsoleMessages->push_back("Created material: " + std::string{m_NewMaterialPath});
                         ImGui::CloseCurrentPopup();
@@ -353,9 +418,13 @@ namespace Mofai::Editor
                 ImGui::EndPopup();
             }
         }
-        ImGui::DragScalar("Mesh index", ImGuiDataType_U32, &renderable.MeshIndex, 0.1f, nullptr, nullptr, "%u");
-        ImGui::Checkbox("Visible", &renderable.Visible);
-        ImGui::Checkbox("Cast shadows", &renderable.CastShadows);
+        if (ImGui::DragScalar("Mesh index", ImGuiDataType_U32, &renderable.MeshIndex, 0.1f, nullptr, nullptr, "%u") &&
+            context.Owner)
+            context.Owner->NotifySceneChangedDeferred("Edit Renderable");
+        if (ImGui::Checkbox("Visible", &renderable.Visible) && context.Owner)
+            context.Owner->NotifySceneChanged("Edit Renderable");
+        if (ImGui::Checkbox("Cast shadows", &renderable.CastShadows) && context.Owner)
+            context.Owner->NotifySceneChanged("Edit Renderable");
         ImGui::BeginDisabled();
         bool skinned = renderable.Skinned;
         ImGui::Checkbox("Skinned", &skinned);
@@ -374,12 +443,15 @@ namespace Mofai::Editor
                 return;
 
             CameraComponent& camera = registry.Get<CameraComponent>(entity);
-            ImGui::Checkbox("Orthographic", &camera.Orthographic);
-            ImGui::Checkbox("Primary", &camera.Primary);
-            ImGui::DragFloat("Vertical FOV", &camera.VerticalFovDegrees, 0.5f, 1.0f, 179.0f, "%.1f deg");
-            ImGui::DragFloat("Ortho height", &camera.OrthographicHeight, 0.1f, 0.01f, 10000.0f, "%.2f");
-            ImGui::DragFloat("Near plane", &camera.NearPlane, 0.01f, 0.001f, 1000.0f, "%.3f");
-            ImGui::DragFloat("Far plane", &camera.FarPlane, 1.0f, 0.01f, 100000.0f, "%.2f");
+            bool changed = false;
+            changed = ImGui::Checkbox("Orthographic", &camera.Orthographic) || changed;
+            changed = ImGui::Checkbox("Primary", &camera.Primary) || changed;
+            changed = ImGui::DragFloat("Vertical FOV", &camera.VerticalFovDegrees, 0.5f, 1.0f, 179.0f, "%.1f deg") || changed;
+            changed = ImGui::DragFloat("Ortho height", &camera.OrthographicHeight, 0.1f, 0.01f, 10000.0f, "%.2f") || changed;
+            changed = ImGui::DragFloat("Near plane", &camera.NearPlane, 0.01f, 0.001f, 1000.0f, "%.3f") || changed;
+            changed = ImGui::DragFloat("Far plane", &camera.FarPlane, 1.0f, 0.01f, 100000.0f, "%.2f") || changed;
+            if (changed && context.Owner)
+                context.Owner->NotifySceneChangedDeferred("Edit Camera");
         }
 
         void DrawAudioSourceInspector(PanelContext& context, Entity entity)
@@ -411,16 +483,19 @@ namespace Mofai::Editor
                 }
                 ImGui::EndCombo();
             }
-            ImGui::SliderFloat("Volume", &source.Volume, 0.0f, 2.0f);
-            ImGui::SliderFloat("Pitch", &source.Pitch, 0.1f, 3.0f);
-            ImGui::Checkbox("Loop", &source.Loop);
-            ImGui::Checkbox("Spatial", &source.Spatial);
+            bool changed = false;
+            changed = ImGui::SliderFloat("Volume", &source.Volume, 0.0f, 2.0f) || changed;
+            changed = ImGui::SliderFloat("Pitch", &source.Pitch, 0.1f, 3.0f) || changed;
+            changed = ImGui::Checkbox("Loop", &source.Loop) || changed;
+            changed = ImGui::Checkbox("Spatial", &source.Spatial) || changed;
             if (source.Spatial)
             {
-                ImGui::DragFloat("Reference distance", &source.ReferenceDistance, 0.05f, 0.01f, 10000.0f);
-                ImGui::DragFloat("Maximum distance", &source.MaxDistance, 0.5f, source.ReferenceDistance, 100000.0f);
-                ImGui::DragFloat("Rolloff", &source.Rolloff, 0.05f, 0.0f, 20.0f);
+                changed = ImGui::DragFloat("Reference distance", &source.ReferenceDistance, 0.05f, 0.01f, 10000.0f) || changed;
+                changed = ImGui::DragFloat("Maximum distance", &source.MaxDistance, 0.5f, source.ReferenceDistance, 100000.0f) || changed;
+                changed = ImGui::DragFloat("Rolloff", &source.Rolloff, 0.05f, 0.0f, 20.0f) || changed;
             }
+            if (changed && context.Owner)
+                context.Owner->NotifySceneChangedDeferred("Edit Audio Source");
             ImGui::BeginDisabled(!source.Clip.IsValid());
             if (ImGui::Button("Play")) source.Play();
             ImGui::SameLine();
@@ -450,6 +525,8 @@ namespace Mofai::Editor
                         animator.Model = renderableModel;
                         animator.ClipName.clear();
                         animator.Time = 0.0f;
+                        if (context.Owner)
+                            context.Owner->NotifySceneChanged("Edit Animator");
                     }
                 }
             }
@@ -477,6 +554,8 @@ namespace Mofai::Editor
                             {
                                 animator.ClipName = clip.Name;
                                 animator.Time = 0.0f;
+                                if (context.Owner)
+                                    context.Owner->NotifySceneChanged("Edit Animator");
                             }
                         }
                         if (model->Animations.empty())
@@ -495,10 +574,13 @@ namespace Mofai::Editor
                 }
                 ImGui::EndCombo();
             }
-            ImGui::SliderFloat("Speed", &animator.Speed, -4.0f, 4.0f);
-            ImGui::Checkbox("Loop animation", &animator.Loop);
-            ImGui::Checkbox("Playing", &animator.Playing);
-            ImGui::DragFloat("Time", &animator.Time, 0.01f, 0.0f, 100000.0f);
+            bool changed = false;
+            changed = ImGui::SliderFloat("Speed", &animator.Speed, -4.0f, 4.0f) || changed;
+            changed = ImGui::Checkbox("Loop animation", &animator.Loop) || changed;
+            changed = ImGui::Checkbox("Playing", &animator.Playing) || changed;
+            changed = ImGui::DragFloat("Time", &animator.Time, 0.01f, 0.0f, 100000.0f) || changed;
+            if (changed && context.Owner)
+                context.Owner->NotifySceneChangedDeferred("Edit Animator");
             if (!animator.RuntimeClip && animator.Model.IsValid())
                 ImGui::TextDisabled("Clip binding is resolved when the scene runtime starts.");
         }
@@ -510,17 +592,23 @@ namespace Mofai::Editor
                 !ImGui::CollapsingHeader("Particle Emitter", ImGuiTreeNodeFlags_DefaultOpen))
                 return;
             ParticleEmitterComponent& emitter = registry.Get<ParticleEmitterComponent>(entity);
-            ImGui::Checkbox("Emitting", &emitter.Playing);
-            ImGui::SliderFloat("Emission rate", &emitter.EmissionRate, 0.0f, 200.0f, "%.1f / s");
-            ImGui::SliderFloat("Lifetime", &emitter.Lifetime, 0.05f, 30.0f, "%.2f s");
-            ImGui::SliderFloat("Particle size", &emitter.Size, 0.01f, 2.0f);
+            bool changed = false;
+            changed = ImGui::Checkbox("Emitting", &emitter.Playing) || changed;
+            changed = ImGui::SliderFloat("Emission rate", &emitter.EmissionRate, 0.0f, 200.0f, "%.1f / s") || changed;
+            changed = ImGui::SliderFloat("Lifetime", &emitter.Lifetime, 0.05f, 30.0f, "%.2f s") || changed;
+            changed = ImGui::SliderFloat("Particle size", &emitter.Size, 0.01f, 2.0f) || changed;
             int maximum = static_cast<int>(emitter.MaxParticles);
             if (ImGui::SliderInt("Maximum particles", &maximum, 1, 4096))
+            {
                 emitter.MaxParticles = static_cast<std::uint32_t>(maximum);
-            ImGui::DragFloat3("Velocity", &emitter.Velocity.x, 0.05f);
-            ImGui::DragFloat3("Acceleration", &emitter.Acceleration.x, 0.05f);
-            ImGui::ColorEdit4("Start color", &emitter.StartColor.x);
-            ImGui::ColorEdit4("End color", &emitter.EndColor.x);
+                changed = true;
+            }
+            changed = ImGui::DragFloat3("Velocity", &emitter.Velocity.x, 0.05f) || changed;
+            changed = ImGui::DragFloat3("Acceleration", &emitter.Acceleration.x, 0.05f) || changed;
+            changed = ImGui::ColorEdit4("Start color", &emitter.StartColor.x) || changed;
+            changed = ImGui::ColorEdit4("End color", &emitter.EndColor.x) || changed;
+            if (changed && context.Owner)
+                context.Owner->NotifySceneChangedDeferred("Edit Particle Emitter");
         }
 
         void DrawAddComponentMenu(PanelContext& context, Entity entity)
@@ -530,23 +618,42 @@ namespace Mofai::Editor
                 ImGui::OpenPopup("Add Component Menu");
             if (!ImGui::BeginPopup("Add Component Menu"))
                 return;
+            bool added = false;
             if (!registry.Has<CameraComponent>(entity) && ImGui::MenuItem("Camera"))
+            {
                 registry.Emplace<CameraComponent>(entity);
+                added = true;
+            }
             if (!registry.Has<AudioSourceComponent>(entity) && ImGui::MenuItem("Audio Source"))
+            {
                 registry.Emplace<AudioSourceComponent>(entity);
+                added = true;
+            }
             if (!registry.Has<AudioListenerComponent>(entity) && ImGui::MenuItem("Audio Listener"))
+            {
                 registry.Emplace<AudioListenerComponent>(entity);
+                added = true;
+            }
             if (registry.Has<RenderableComponent>(entity) && !registry.Has<AnimatorComponent>(entity) &&
                 ImGui::MenuItem("Animator"))
             {
                 AnimatorComponent animator;
                 animator.Model = registry.Get<RenderableComponent>(entity).Model;
                 registry.Emplace<AnimatorComponent>(entity, std::move(animator));
+                added = true;
             }
             if (!registry.Has<ParticleEmitterComponent>(entity) && ImGui::MenuItem("Particle Emitter"))
+            {
                 registry.Emplace<ParticleEmitterComponent>(entity);
+                added = true;
+            }
             if (!registry.Has<NavigationAgentComponent>(entity) && ImGui::MenuItem("Navigation Agent"))
+            {
                 registry.Emplace<NavigationAgentComponent>(entity);
+                added = true;
+            }
+            if (added && context.Owner)
+                context.Owner->NotifySceneChanged("Add Component");
             ImGui::EndPopup();
         }
     }
@@ -579,24 +686,50 @@ namespace Mofai::Editor
             ImGui::End();
             return;
         }
-        if (!context.ActiveScene || !context.Selection || !*context.Selection ||
-            !context.ActiveScene->GetRegistry().IsAlive(*context.Selection))
+        if (!context.ActiveScene || (!context.Selection && !context.SelectedEntities))
         {
-            ImGui::TextUnformatted("Select an entity to inspect it.");
+            ImGui::TextUnformatted("Select an entity to inspect its properties.");
+            ImGui::End();
+            return;
+        }
+        Scene& scene = *context.ActiveScene;
+        auto& registry = scene.GetRegistry();
+
+        std::vector<Entity> selected;
+        if (context.SelectedEntities)
+        {
+            for (const Entity candidate : *context.SelectedEntities)
+            {
+                if (candidate && registry.IsAlive(candidate) &&
+                    std::find(selected.begin(), selected.end(), candidate) == selected.end())
+                    selected.push_back(candidate);
+            }
+        }
+        if (selected.empty() && context.Selection && *context.Selection &&
+            registry.IsAlive(*context.Selection))
+            selected.push_back(*context.Selection);
+        if (selected.empty())
+        {
+            ImGui::TextUnformatted("Select an entity to inspect its properties.");
+            ImGui::End();
+            return;
+        }
+        if (selected.size() > 1)
+        {
+            DrawMultiSelection(context, selected);
             ImGui::End();
             return;
         }
 
-        const Entity entity = *context.Selection;
-        Scene& scene = *context.ActiveScene;
-        auto& registry = scene.GetRegistry();
-
+        const Entity entity = selected.front();
         char nameBuffer[128] = {};
         const std::string currentName(scene.GetName(entity));
         std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", currentName.c_str());
         const std::string fallbackName = GetEntityDisplayName(scene, entity);
         if (ImGui::InputTextWithHint("Name", fallbackName.c_str(), nameBuffer, sizeof(nameBuffer)))
             scene.SetName(entity, nameBuffer);
+        if (ImGui::IsItemDeactivatedAfterEdit() && context.Owner)
+            context.Owner->NotifySceneChanged("Rename Entity");
         ImGui::TextDisabled("Entity %s", GetEntityHandleLabel(entity).c_str());
 
         if (!registry.Has<Transform>(entity))
@@ -606,21 +739,33 @@ namespace Mofai::Editor
             return;
         }
 
+        const TransformSnapSettings snap = context.Viewport
+            ? context.Viewport->GetSnapSettings()
+            : TransformSnapSettings{};
         ImGui::Separator();
         if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen))
         {
             Transform& transform = registry.Get<Transform>(entity);
-            ImGui::DragFloat3("Position", &transform.Position.x, 0.05f);
-            DrawResetContextItem(transform.Position, Math::Vector3{0.0f, 0.0f, 0.0f});
+            if (ImGui::DragFloat3("Position", &transform.Position.x, 0.05f) && snap.Enabled)
+                transform.Position = SnapVectorToStep(transform.Position, snap.TranslationStep, 1.0f);
+            if (ImGui::IsItemDeactivatedAfterEdit() && context.Owner)
+                context.Owner->NotifySceneChanged("Transform");
+            if (DrawResetContextItem(transform.Position, Math::Vector3{0.0f, 0.0f, 0.0f}) && context.Owner)
+                context.Owner->NotifySceneChanged("Reset Position");
 
             SyncRotationCache(entity, transform.Rotation);
             if (ImGui::DragFloat3("Rotation (deg)", &m_RotationEulerDegrees.x, 0.5f, -360.0f, 360.0f))
             {
+                if (snap.Enabled)
+                    m_RotationEulerDegrees = SnapVectorToStep(
+                        m_RotationEulerDegrees, snap.RotationStepDegrees, 15.0f);
                 const Math::Quaternion rotation = Math::Quaternion(glm::radians(m_RotationEulerDegrees));
                 if (glm::dot(rotation, rotation) > 1e-8f)
                     transform.Rotation = glm::normalize(rotation);
                 m_RotationEntity = entity;
             }
+            if (ImGui::IsItemDeactivatedAfterEdit() && context.Owner)
+                context.Owner->NotifySceneChanged("Transform");
             if (ImGui::BeginPopupContextItem())
             {
                 if (ImGui::MenuItem("Reset"))
@@ -628,12 +773,26 @@ namespace Mofai::Editor
                     transform.Rotation = Math::Quaternion(1.0f, 0.0f, 0.0f, 0.0f);
                     m_RotationEntity = entity;
                     m_RotationEulerDegrees = {};
+                    if (context.Owner)
+                        context.Owner->NotifySceneChanged("Reset Rotation");
                 }
                 ImGui::EndPopup();
             }
 
-            ImGui::DragFloat3("Scale", &transform.Scale.x, 0.05f);
-            DrawResetContextItem(transform.Scale, Math::Vector3{1.0f, 1.0f, 1.0f});
+            if (ImGui::DragFloat3("Scale", &transform.Scale.x, 0.05f) && snap.Enabled)
+            {
+                transform.Scale = SnapVectorToStep(transform.Scale, snap.ScaleStep, 0.25f);
+                if (std::abs(transform.Scale.x) < 1e-4f)
+                    transform.Scale.x = transform.Scale.x < 0.0f ? -0.001f : 0.001f;
+                if (std::abs(transform.Scale.y) < 1e-4f)
+                    transform.Scale.y = transform.Scale.y < 0.0f ? -0.001f : 0.001f;
+                if (std::abs(transform.Scale.z) < 1e-4f)
+                    transform.Scale.z = transform.Scale.z < 0.0f ? -0.001f : 0.001f;
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit() && context.Owner)
+                context.Owner->NotifySceneChanged("Transform");
+            if (DrawResetContextItem(transform.Scale, Math::Vector3{1.0f, 1.0f, 1.0f}) && context.Owner)
+                context.Owner->NotifySceneChanged("Reset Scale");
 
             if (ImGui::SmallButton("Reset Transform"))
             {
@@ -642,6 +801,8 @@ namespace Mofai::Editor
                 transform.Scale = Math::Vector3{1.0f, 1.0f, 1.0f};
                 m_RotationEntity = entity;
                 m_RotationEulerDegrees = {};
+                if (context.Owner)
+                    context.Owner->NotifySceneChanged("Reset Transform");
             }
             ImGui::SetItemTooltip("Reset position, rotation and scale to defaults.");
         }
@@ -651,8 +812,9 @@ namespace Mofai::Editor
         const std::string parentLabel = parent ? GetEntityDisplayName(scene, parent) : "None";
         if (ImGui::BeginCombo("Parent", parentLabel.c_str()))
         {
+            bool reparented = false;
             if (ImGui::Selectable("None", !parent))
-                (void)scene.Detach(entity);
+                reparented = scene.Detach(entity);
             for (const Entity candidate : scene.GetEntities())
             {
                 // Skip self and descendants; Scene::SetParent would reject those parentings.
@@ -662,10 +824,12 @@ namespace Mofai::Editor
                 const std::string label = GetEntityDisplayName(scene, candidate) + " (" +
                     GetEntityHandleLabel(candidate) + ")";
                 if (ImGui::Selectable(label.c_str(), candidate == parent))
-                    (void)scene.SetParent(entity, candidate);
+                    reparented = scene.SetParent(entity, candidate) || reparented;
                 ImGui::PopID();
             }
             ImGui::EndCombo();
+            if (reparented && context.Owner)
+                context.Owner->NotifySceneChanged("Reparent Entity");
         }
 
         const Math::Vector3 worldPosition(scene.GetWorldTransform(entity)[3]);
@@ -691,9 +855,12 @@ namespace Mofai::Editor
         {
             auto& agent = registry.Get<NavigationAgentComponent>(entity);
             ImGui::SeparatorText("Navigation Agent");
-            ImGui::DragFloat3("Destination", &agent.Destination.x, 0.1f);
-            ImGui::DragFloat("Move Speed", &agent.Speed, 0.1f, 0.0f, 100.0f);
-            ImGui::Checkbox("Navigation Enabled", &agent.Enabled);
+            bool changed = false;
+            changed = ImGui::DragFloat3("Destination", &agent.Destination.x, 0.1f) || changed;
+            changed = ImGui::DragFloat("Move Speed", &agent.Speed, 0.1f, 0.0f, 100.0f) || changed;
+            changed = ImGui::Checkbox("Navigation Enabled", &agent.Enabled) || changed;
+            if (changed && context.Owner)
+                context.Owner->NotifySceneChangedDeferred("Edit Navigation Agent");
         }
         ImGui::Separator();
         DrawAddComponentMenu(context, entity);

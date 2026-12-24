@@ -40,6 +40,7 @@ namespace Mofai
         public:
             virtual ~IStorage() = default;
             virtual void Erase(Entity entity) noexcept = 0;
+            virtual void Clear() noexcept = 0;
         };
 
         template<typename T>
@@ -118,6 +119,13 @@ namespace Mofai
 
             void Erase(Entity entity) noexcept override { (void)Remove(entity); }
 
+            void Clear() noexcept override
+            {
+                m_Entities.clear();
+                m_Components.clear();
+                m_Sparse.clear();
+            }
+
             template<typename TFunction>
             void Each(TFunction& function)
             {
@@ -176,6 +184,20 @@ namespace Mofai
                 entry.second->Erase(entity);
             m_FreeIndices.push_back(entity.GetIndex());
             return true;
+        }
+
+        // Destroys every entity while invalidating all prior handles. New entities are
+        // allocated from index 0 upward in deterministic order after the clear.
+        void Clear() noexcept
+        {
+            for (auto& entry : m_Storages)
+                entry.second->Clear();
+            for (auto& generation : m_Generations)
+                ++generation;
+            m_FreeIndices.clear();
+            m_FreeIndices.reserve(m_Generations.size());
+            for (std::size_t index = m_Generations.size(); index > 0; --index)
+                m_FreeIndices.push_back(static_cast<std::uint32_t>(index - 1));
         }
 
         template<typename T, typename... TArgs>
