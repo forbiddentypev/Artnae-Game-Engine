@@ -9,16 +9,41 @@
 
 namespace Mofai
 {
+    // Optional project creation choices. Empty resource locations keep automatic detection/defaults;
+    // no resource folders are pre-created. GenerateCppCMakeProject additionally writes CMakeLists.txt
+    // and a minimal source entry point using the resolved script/build locations.
+    struct ProjectCreationOptions
+    {
+        std::filesystem::path MaterialsDirectory;
+        std::filesystem::path ShadersDirectory;
+        std::filesystem::path TexturesDirectory;
+        std::filesystem::path ModelsDirectory;
+        std::filesystem::path ScenesDirectory;
+        std::filesystem::path ScriptsDirectory;
+        std::filesystem::path TerrainDirectory;
+        std::filesystem::path BuildDirectory;
+        bool GenerateCppCMakeProject = false;
+
+        bool operator==(const ProjectCreationOptions&) const = default;
+    };
+
     // Headless project lifecycle: create, open, and import folders with an active project and asset registry.
     class ProjectManager
     {
     public:
         ProjectManager() = default;
 
-        // Creates the project structure, .mofai file, and empty asset database in an existing empty directory.
+        // Creates the .mofai file, metadata folder, and empty asset database in an existing empty
+        // directory. Resource directories are not created automatically.
         [[nodiscard]] bool CreateProject(
             const std::filesystem::path& location,
             std::string_view projectName,
+            std::string* error = nullptr);
+
+        [[nodiscard]] bool CreateProject(
+            const std::filesystem::path& location,
+            std::string_view projectName,
+            const ProjectCreationOptions& options,
             std::string* error = nullptr);
 
         // Loads a .mofai project, reconciles its asset registry with disk, and saves when changed.
@@ -35,6 +60,11 @@ namespace Mofai
 
         [[nodiscard]] bool ImportFolder(
             const std::filesystem::path& folder,
+            std::string* error = nullptr);
+
+        // Validates and persists updated settings for the active project without recreating its registry.
+        [[nodiscard]] bool UpdateProjectSettings(
+            const ProjectSettings& settings,
             std::string* error = nullptr);
 
         void CloseProject() noexcept { m_ActiveProject.reset(); }

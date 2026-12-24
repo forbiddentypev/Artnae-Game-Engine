@@ -1859,7 +1859,20 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         renderFrame();
         ImGui::GetIO().AddKeyEvent(ImGuiKey_S, false);
         ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
-        REQUIRE(std::filesystem::is_regular_file(projectDir / "scenes/Untitled.scene"));
+        // Untitled scenes open the save dialog at the project root instead of creating a scenes folder.
+        REQUIRE(editor.GetSceneSaveDialog().IsOpen());
+        REQUIRE_FALSE(std::filesystem::exists(projectDir / "scenes"));
+        REQUIRE_FALSE(std::filesystem::exists(projectDir / "assets"));
+        REQUIRE_FALSE(std::filesystem::exists(projectDir / "scripts"));
+        REQUIRE(editor.GetSceneSaveDialog().GetBrowser().GetCurrentFolder().empty());
+        renderFrame();
+        REQUIRE(ImGui::FindWindowByName("Save Scene##SceneSaveDialog") != nullptr);
+        std::string saveError;
+        REQUIRE(editor.SaveSceneAs("CustomScene.scene", &saveError));
+        editor.CloseSceneSaveDialog();
+        renderFrame();
+        REQUIRE(std::filesystem::is_regular_file(projectDir / "CustomScene.scene"));
+        REQUIRE_FALSE(std::filesystem::exists(projectDir / "scenes"));
 
         ImGuiWindow* hierarchy = ImGui::FindWindowByName("Hierarchy");
         ImGuiWindow* inspector = ImGui::FindWindowByName("Properties");

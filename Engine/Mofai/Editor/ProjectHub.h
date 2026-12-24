@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Project/ProjectManager.h>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -40,6 +41,10 @@ namespace Mofai::Editor
 
         void SetCreateName(std::string_view name);
         void SetCreateLocation(const std::filesystem::path& location);
+        // Optional resource directory configuration and C++ CMake template generation.
+        void SetCreateOptions(const ProjectCreationOptions& options);
+        [[nodiscard]] ProjectCreationOptions GetCreateOptions() const;
+        void SetCreateGenerateCppProject(bool generate) noexcept { m_CreateGenerateCpp = generate; }
         void SetOpenProjectPath(const std::filesystem::path& projectPath);
         void SetImportFolder(const std::filesystem::path& folder);
         void SetImportName(std::string_view name);
@@ -82,6 +87,15 @@ namespace Mofai::Editor
 
         char m_CreateName[128]{};
         char m_CreateLocation[512]{};
+        char m_CreateMaterials[256]{};
+        char m_CreateShaders[256]{};
+        char m_CreateTextures[256]{};
+        char m_CreateModels[256]{};
+        char m_CreateScenes[256]{};
+        char m_CreateScripts[256]{};
+        char m_CreateTerrain[256]{};
+        char m_CreateBuild[256]{};
+        bool m_CreateGenerateCpp = false;
         char m_OpenProjectFile[512]{};
         char m_ImportFolder[512]{};
         char m_ImportName[128]{};

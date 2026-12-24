@@ -46,7 +46,7 @@ namespace Mofai::Editor
         bool m_MaterialEditorErrorReported = false;
         std::string m_MaterialEditorError;
         AssetIconCache m_PreviewIcons;
-        char m_NewMaterialPath[160] = "assets/materials/Material.artmat";
+        char m_NewMaterialPath[160] = "Material.artmat";
         bool m_RequestNewMaterialPopup = false;
     };
 }

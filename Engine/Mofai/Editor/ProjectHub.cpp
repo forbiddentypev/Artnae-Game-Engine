@@ -62,6 +62,43 @@ namespace Mofai::Editor
         m_CreateError.clear();
     }
 
+    void ProjectHub::SetCreateOptions(const ProjectCreationOptions& options)
+    {
+        CopyToBuffer(m_CreateMaterials, sizeof(m_CreateMaterials), options.MaterialsDirectory.generic_string());
+        CopyToBuffer(m_CreateShaders, sizeof(m_CreateShaders), options.ShadersDirectory.generic_string());
+        CopyToBuffer(m_CreateTextures, sizeof(m_CreateTextures), options.TexturesDirectory.generic_string());
+        CopyToBuffer(m_CreateModels, sizeof(m_CreateModels), options.ModelsDirectory.generic_string());
+        CopyToBuffer(m_CreateScenes, sizeof(m_CreateScenes), options.ScenesDirectory.generic_string());
+        CopyToBuffer(m_CreateScripts, sizeof(m_CreateScripts), options.ScriptsDirectory.generic_string());
+        CopyToBuffer(m_CreateTerrain, sizeof(m_CreateTerrain), options.TerrainDirectory.generic_string());
+        CopyToBuffer(m_CreateBuild, sizeof(m_CreateBuild), options.BuildDirectory.generic_string());
+        m_CreateGenerateCpp = options.GenerateCppCMakeProject;
+        m_CreateError.clear();
+    }
+
+    ProjectCreationOptions ProjectHub::GetCreateOptions() const
+    {
+        const auto pathFrom = [](const char* buffer) {
+            const std::string text = buffer ? buffer : "";
+            const auto first = text.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos)
+                return std::filesystem::path{};
+            const auto last = text.find_last_not_of(" \t\r\n");
+            return std::filesystem::path{text.substr(first, last - first + 1)};
+        };
+        ProjectCreationOptions options;
+        options.MaterialsDirectory = pathFrom(m_CreateMaterials);
+        options.ShadersDirectory = pathFrom(m_CreateShaders);
+        options.TexturesDirectory = pathFrom(m_CreateTextures);
+        options.ModelsDirectory = pathFrom(m_CreateModels);
+        options.ScenesDirectory = pathFrom(m_CreateScenes);
+        options.ScriptsDirectory = pathFrom(m_CreateScripts);
+        options.TerrainDirectory = pathFrom(m_CreateTerrain);
+        options.BuildDirectory = pathFrom(m_CreateBuild);
+        options.GenerateCppCMakeProject = m_CreateGenerateCpp;
+        return options;
+    }
+
     void ProjectHub::SetOpenProjectPath(const std::filesystem::path& projectPath)
     {
         CopyToBuffer(m_OpenProjectFile, sizeof(m_OpenProjectFile), projectPath.string());
@@ -83,7 +120,8 @@ namespace Mofai::Editor
     bool ProjectHub::SubmitCreate(Editor& editor, std::string* error)
     {
         std::string message;
-        if (!editor.CreateProject(std::filesystem::path{m_CreateLocation}, m_CreateName, &message))
+        if (!editor.CreateProject(std::filesystem::path{m_CreateLocation}, m_CreateName,
+                GetCreateOptions(), &message))
         {
             m_CreateError = message;
             m_Visible = true;
@@ -315,6 +353,22 @@ namespace Mofai::Editor
         const std::string preview = DeriveProjectFilePreview(m_CreateName);
         if (!preview.empty())
             ImGui::TextDisabled("Project file: %s", preview.c_str());
+        if (ImGui::CollapsingHeader("Resource Locations (optional)"))
+        {
+            ImGui::TextDisabled("Leave empty to detect existing folders or use defaults when assets are created.");
+            ImGui::TextDisabled("No resource folders are created unless assets or the C++ template need them.");
+            ImGui::InputTextWithHint("Materials", "materials", m_CreateMaterials, sizeof(m_CreateMaterials));
+            ImGui::InputTextWithHint("Shaders", "shaders", m_CreateShaders, sizeof(m_CreateShaders));
+            ImGui::InputTextWithHint("Textures", "textures", m_CreateTextures, sizeof(m_CreateTextures));
+            ImGui::InputTextWithHint("Models", "models", m_CreateModels, sizeof(m_CreateModels));
+            ImGui::InputTextWithHint("Scenes", "scenes (empty = project root)", m_CreateScenes, sizeof(m_CreateScenes));
+            ImGui::InputTextWithHint("Scripts", "src", m_CreateScripts, sizeof(m_CreateScripts));
+            ImGui::InputTextWithHint("Terrain", "terrain", m_CreateTerrain, sizeof(m_CreateTerrain));
+            ImGui::InputTextWithHint("Build", "build", m_CreateBuild, sizeof(m_CreateBuild));
+        }
+        ImGui::Checkbox("Generate C++ CMake project", &m_CreateGenerateCpp);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Writes CMakeLists.txt at the project root and a minimal main source in the Scripts location.");
         ImGui::Spacing();
         if (ImGui::Button("Create Project") || ImGui::IsKeyPressed(ImGuiKey_Enter))
             (void)SubmitCreate(editor);

@@ -48,6 +48,7 @@ namespace Mofai::Editor
         void NavigateToFolder(const std::filesystem::path& folder);
         void RenderDetails(PanelContext& context, AssetRegistry& registry, const AssetRecord*& selected);
         void RenderCreateMaterialPopup(PanelContext& context, AssetRegistry& registry);
+        void RenderCreateShaderPopup(PanelContext& context, AssetRegistry& registry);
 
         char m_Filter[128]{};
         AssetId m_SelectedAsset;
@@ -66,9 +67,12 @@ namespace Mofai::Editor
         std::string m_SelectedDisplayPath;
         std::string m_SelectedDisplayGuid;
         bool m_BrowsingDataValid = false;
-        char m_NewMaterialPath[160] = "assets/materials/NewMaterial.artmat";
+        char m_NewMaterialPath[160] = "NewMaterial.artmat";
         bool m_RequestNewMaterialPopup = false;
         std::string m_CreateMaterialError;
+        char m_NewShaderPath[160] = "NewShader";
+        bool m_RequestNewShaderPopup = false;
+        std::string m_CreateShaderError;
         AssetIconCache m_IconCache;
     };
 }

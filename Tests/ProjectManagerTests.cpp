@@ -103,7 +103,7 @@ namespace
     }
 }
 
-TEST_CASE("ProjectManager creates a project structure, database, and active project")
+TEST_CASE("ProjectManager creates only project metadata without imposing resource directories")
 {
     const auto root = ManagerTestRoot("create");
     ResetDirectory(root);
@@ -129,8 +129,11 @@ TEST_CASE("ProjectManager creates a project structure, database, and active proj
     REQUIRE(project->GetProjectFilePath() == expectedProjectFile);
     REQUIRE(project->GetDatabasePath() == std::filesystem::canonical(root) / ".mofai/assets.artdb");
 
-    for (const char* directory : {"assets", "scenes", "scripts", ".mofai"})
-        REQUIRE(std::filesystem::is_directory(root / directory));
+    REQUIRE(std::filesystem::is_directory(root / ".mofai"));
+    REQUIRE_FALSE(std::filesystem::exists(root / "assets"));
+    REQUIRE_FALSE(std::filesystem::exists(root / "scenes"));
+    REQUIRE_FALSE(std::filesystem::exists(root / "scripts"));
+    REQUIRE(RootEntryNames(root) == std::vector<std::string>{".mofai", "Infernal-Halo.mofai"});
     REQUIRE(std::filesystem::is_regular_file(expectedProjectFile));
     REQUIRE(std::filesystem::is_regular_file(project->GetDatabasePath()));
     REQUIRE(project->GetAssetRegistry().GetRecords().empty());

@@ -1,0 +1,260 @@
+#include <Assets/Assets.h>
+#include <Editor/Editor.h>
+#include <Editor/MaterialAuthoring.h>
+#include <Editor/PrimitiveAssets.h>
+#include <Editor/ProjectFolderBrowser.h>
+#include <Editor/ProjectHub.h>
+#include <Editor/SceneSaveDialog.h>
+#include <Editor/ShaderAuthoring.h>
+#include <Project/Project.h>
+#include <Project/ProjectLayout.h>
+#include <Project/ProjectManager.h>
+#include <Resources/Resources.h>
+#include <Scene/Scene.h>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace
+{
+    struct EditorWorkflowTempDir
+    {
+        explicit EditorWorkflowTempDir(const char* name)
+            : Path(std::filesystem::temp_directory_path() /
+                (std::string{"mofai_project_workflow_editor_"} + name))
+        {
+            std::error_code error;
+            std::filesystem::remove_all(Path, error);
+            std::filesystem::create_directories(Path, error);
+        }
+
+        ~EditorWorkflowTempDir()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(Path, error);
+        }
+
+        std::filesystem::path Path;
+    };
+
+    void WriteEditorFixture(const std::filesystem::path& path, std::string_view text)
+    {
+        if (!path.parent_path().empty())
+            std::filesystem::create_directories(path.parent_path());
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output.write(text.data(), static_cast<std::streamsize>(text.size()));
+    }
+}
+
+TEST_CASE("Project folder browser and scene save dialog navigate and validate destinations")
+{
+    EditorWorkflowTempDir root{"folder_browser"};
+    std::filesystem::create_directories(root.Path / "Levels/Act1");
+    std::filesystem::create_directories(root.Path / ".mofai");
+    std::filesystem::create_directories(root.Path / "Content");
+    WriteEditorFixture(root.Path / "Levels/readme.txt", "data");
+
+    Mofai::Editor::ProjectFolderBrowser browser;
+    std::string error;
+    REQUIRE(browser.SetRootAndFolder(root.Path, "", &error));
+    REQUIRE(error.empty());
+    REQUIRE(browser.GetCurrentFolder().empty());
+    REQUIRE(browser.GetChildFolders() ==
+        std::vector<std::filesystem::path>{"Content", "Levels"});
+    REQUIRE(browser.NavigateInto("Levels", &error));
+    REQUIRE(browser.GetCurrentFolder() == "Levels");
+    REQUIRE(browser.GetBreadcrumbs() == std::vector<std::filesystem::path>{"Levels"});
+    REQUIRE(browser.CreateFolder("New Area", &error));
+    REQUIRE(std::filesystem::is_directory(root.Path / "Levels/New Area"));
+    REQUIRE(browser.CreateFolder("New Area", &error));
+    REQUIRE_FALSE(browser.CreateFolder("Bad/Name", &error));
+    REQUIRE_FALSE(browser.CreateFolder("..", &error));
+    REQUIRE_FALSE(browser.NavigateInto("..", &error));
+    REQUIRE(browser.NavigateInto("New Area", &error));
+    REQUIRE(browser.GetCurrentFolder() == "Levels/New Area");
+    REQUIRE(browser.NavigateUp(&error));
+    REQUIRE(browser.GetCurrentFolder() == "Levels");
+    REQUIRE_FALSE(browser.SetCurrentFolder("../outside", &error));
+    REQUIRE_FALSE(browser.SetCurrentFolder(root.Path.parent_path(), &error));
+
+    Mofai::Editor::SceneSaveDialog dialog;
+    REQUIRE(dialog.Open(root.Path, "", "Untitled.scene", &error));
+    REQUIRE(dialog.IsOpen());
+    REQUIRE(dialog.GetBrowser().GetCurrentFolder().empty());
+    REQUIRE(dialog.GetBrowser().NavigateInto("Levels", &error));
+    REQUIRE(dialog.GetBrowser().NavigateInto("New Area", &error));
+    dialog.SetFilename("Intro");
+    std::filesystem::path relative;
+    REQUIRE(dialog.BuildDestination(relative, &error));
+    REQUIRE(relative == "Levels/New Area/Intro.scene");
+    dialog.SetFilename("Bad/Name.scene");
+    REQUIRE_FALSE(dialog.BuildDestination(relative, &error));
+    REQUIRE_FALSE(error.empty());
+
+    REQUIRE(Mofai::Editor::NormalizeSceneDestination(
+        root.Path, "Levels/Act1/Final", relative, &error));
+    REQUIRE(relative == "Levels/Act1/Final.scene");
+    REQUIRE(Mofai::Editor::NormalizeSceneDestination(
+        root.Path, root.Path / "Content/Absolute.scene", relative, &error));
+    REQUIRE(relative == "Content/Absolute.scene");
+    REQUIRE_FALSE(Mofai::Editor::NormalizeSceneDestination(
+        root.Path, "../Outside.scene", relative, &error));
+    REQUIRE_FALSE(Mofai::Editor::NormalizeSceneDestination(
+        root.Path, root.Path.parent_path() / "Outside.scene", relative, &error));
+    REQUIRE_FALSE(Mofai::Editor::NormalizeSceneDestination(
+        root.Path, "Content/Wrong.txt", relative, &error));
+    dialog.Close();
+    REQUIRE_FALSE(dialog.IsOpen());
+}
+
+TEST_CASE("Editor saves scenes to explicit custom project locations and restores them on reopen")
+{
+    EditorWorkflowTempDir root{"editor_scene_save"};
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+
+    Mofai::ProjectCreationOptions options;
+    options.ScenesDirectory = "story/levels";
+    options.MaterialsDirectory = "content/materials";
+    options.ShadersDirectory = "content/shaders";
+    std::string error;
+    REQUIRE(editor.CreateProject(root.Path, "Story Project", options, &error));
+    REQUIRE(error.empty());
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "story"));
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "assets"));
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "scenes"));
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "scripts"));
+
+    REQUIRE(editor.CreateEmptyEntity(&error));
+    const Mofai::Entity marker = editor.GetSelection();
+    REQUIRE(marker);
+    scene.SetName(marker, "Marker");
+
+    // Untitled scenes open the dialog instead of writing a hard-coded scenes/Untitled.scene file.
+    REQUIRE_FALSE(editor.SaveScene(&error));
+    REQUIRE(editor.GetSceneSaveDialog().IsOpen());
+    // The configured scenes folder does not exist yet, so the dialog starts at the project root.
+    REQUIRE(editor.GetSceneSaveDialog().GetBrowser().GetCurrentFolder().empty());
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "scenes/Untitled.scene"));
+    editor.CloseSceneSaveDialog();
+    error.clear();
+
+    REQUIRE_FALSE(editor.SaveSceneAs("../Outside.scene", &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(std::filesystem::exists(root.Path.parent_path() / "Outside.scene"));
+
+    REQUIRE(editor.SaveSceneAs("story/levels/Intro", &error));
+    REQUIRE(error.empty());
+    const auto sceneFile = root.Path / "story/levels/Intro.scene";
+    REQUIRE(std::filesystem::is_regular_file(sceneFile));
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "scenes"));
+    REQUIRE(editor.GetActiveProject()->GetSettings().StartupScene == "story/levels/Intro.scene");
+
+    REQUIRE(editor.GetAssetRegistry()->FindByPath("story/levels/Intro.scene") != nullptr);
+    REQUIRE(editor.GetAssetRegistry()->FindByPath("story/levels/Intro.scene")->Type ==
+        Mofai::AssetType::Scene);
+
+    // Subsequent Save Scene uses the selected scene file directly.
+    scene.SetName(marker, "Marker Renamed");
+    REQUIRE(editor.SaveScene(&error));
+    REQUIRE(error.empty());
+
+    // A fresh editor restores the persisted resource locations and startup scene.
+    Mofai::Scene reopenedScene;
+    Mofai::Editor::Editor reopened;
+    reopened.SetActiveScene(&reopenedScene);
+    REQUIRE(reopened.OpenProject(editor.GetActiveProject()->GetProjectFilePath(), &error));
+    REQUIRE(error.empty());
+    REQUIRE(reopened.GetProjectLocations().Scenes == "story/levels");
+    REQUIRE(reopened.GetProjectLocations().Materials == "content/materials");
+    REQUIRE(reopenedScene.FindEntityByName("Marker Renamed").has_value());
+    REQUIRE(std::filesystem::is_regular_file(sceneFile));
+}
+
+TEST_CASE("Material, shader, and primitive authoring honors configured project locations")
+{
+    EditorWorkflowTempDir root{"authoring_locations"};
+    Mofai::ProjectSettings settings;
+    settings.Id = Mofai::AssetId::Generate();
+    settings.Name = "Located Assets";
+    settings.MaterialsDirectory = "content/materials";
+    settings.ShadersDirectory = "content/shaders";
+    settings.TexturesDirectory = "content/textures";
+    settings.ModelsDirectory = "content/models";
+    const Mofai::ProjectResourceLocations locations =
+        Mofai::ResolveProjectLocations(settings, root.Path);
+
+    Mofai::AssetRegistry registry;
+    std::string error;
+    REQUIRE(registry.Initialize(root.Path, ".mofai/assets.artdb", &error));
+    REQUIRE(registry.Scan(&error));
+
+    Mofai::MaterialFileData material;
+    material.Tint = {0.8f, 0.2f, 0.1f, 1.0f};
+    Mofai::AssetId materialId;
+    REQUIRE(Mofai::Editor::CreateMaterialAsset(
+        registry, locations, "content/materials/Skin", material, materialId, &error));
+    REQUIRE(error.empty());
+    REQUIRE(materialId.IsValid());
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "content/materials/Skin.artmat"));
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "content/materials/DefaultLit.artmat"));
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "content/shaders/DefaultLit.vert"));
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "content/shaders/DefaultLit.frag"));
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "assets"));
+    REQUIRE(registry.FindByPath("content/materials/Skin.artmat") != nullptr);
+    REQUIRE(registry.FindByPath("content/shaders/DefaultLit.vert") != nullptr);
+
+    Mofai::MaterialFileData loadedMaterial;
+    REQUIRE(Mofai::Editor::ReadMaterialAsset(registry, materialId, loadedMaterial, &error));
+    REQUIRE(loadedMaterial.Metallic == material.Metallic);
+    REQUIRE(loadedMaterial.Roughness == material.Roughness);
+
+    Mofai::AssetId glowVertex;
+    Mofai::AssetId glowFragment;
+    REQUIRE(Mofai::Editor::CreateShaderPairAsset(
+        registry, locations, "content/shaders/Glow", glowVertex, glowFragment, &error));
+    REQUIRE(error.empty());
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "content/shaders/Glow.vert"));
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "content/shaders/Glow.frag"));
+    REQUIRE(registry.Find(glowVertex) != nullptr);
+    REQUIRE(registry.Find(glowVertex)->Type == Mofai::AssetType::Shader);
+    REQUIRE(registry.Find(glowFragment)->Type == Mofai::AssetType::Shader);
+    REQUIRE_FALSE(Mofai::Editor::CreateShaderPairAsset(
+        registry, locations, "content/shaders/Glow", glowVertex, glowFragment, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(Mofai::Editor::CreateShaderPairAsset(
+        registry, locations, "../escape", glowVertex, glowFragment, &error));
+
+    Mofai::Editor::PrimitiveAssetIds primitive;
+    REQUIRE(Mofai::Editor::EnsurePrimitiveAssets(
+        registry, Mofai::Editor::PrimitiveType::Cube, locations, primitive, &error));
+    REQUIRE(error.empty());
+    REQUIRE(primitive.Model.IsValid());
+    REQUIRE(primitive.Material.IsValid());
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "content/models/primitives/Cube.obj"));
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "assets/models"));
+}
+
+TEST_CASE("Project hub carries optional resource locations and C++ generation settings")
+{
+    Mofai::Editor::ProjectHub hub;
+    Mofai::ProjectCreationOptions options;
+    options.MaterialsDirectory = "content/materials";
+    options.ShadersDirectory = "content/shaders";
+    options.TexturesDirectory = "content/textures";
+    options.ModelsDirectory = "content/models";
+    options.ScenesDirectory = "story";
+    options.ScriptsDirectory = "game";
+    options.TerrainDirectory = "world";
+    options.BuildDirectory = "out/build";
+    options.GenerateCppCMakeProject = true;
+    hub.SetCreateOptions(options);
+    REQUIRE(hub.GetCreateOptions() == options);
+    REQUIRE(hub.GetCreateOptions().GenerateCppCMakeProject);
+}

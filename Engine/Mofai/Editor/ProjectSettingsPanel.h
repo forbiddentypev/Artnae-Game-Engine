@@ -2,6 +2,10 @@
 
 #include "EditorPanel.h"
 
+#include <Project/ProjectSettings.h>
+
+#include <string>
+
 namespace Mofai::Editor
 {
     class ProjectSettingsPanel final : public EditorPanel
@@ -9,5 +13,21 @@ namespace Mofai::Editor
     public:
         ProjectSettingsPanel() : EditorPanel("Project Settings") {}
         void Render(PanelContext& context) override;
+
+    private:
+        void SyncBuffers(const ProjectSettings& settings);
+        void CopyToBuffer(char* buffer, std::size_t size, const std::filesystem::path& value);
+
+        std::string m_LoadedProjectFile;
+        ProjectSettings m_LoadedSettings;
+        char m_MaterialsDirectory[256]{};
+        char m_ShadersDirectory[256]{};
+        char m_TexturesDirectory[256]{};
+        char m_ModelsDirectory[256]{};
+        char m_ScenesDirectory[256]{};
+        char m_ScriptsDirectory[256]{};
+        char m_TerrainDirectory[256]{};
+        char m_BuildDirectory[256]{};
+        std::string m_SettingsError;
     };
 }

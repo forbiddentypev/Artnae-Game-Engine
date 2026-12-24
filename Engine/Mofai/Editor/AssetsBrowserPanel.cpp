@@ -5,6 +5,7 @@
 #include "CodeEditorPanel.h"
 #include "Editor.h"
 #include "MaterialAuthoring.h"
+#include "ShaderAuthoring.h"
 
 #include <Runtime/RuntimeComponents.h>
 #include <imgui.h>
@@ -359,10 +360,13 @@ namespace Mofai::Editor
         PanelContext& context,
         AssetRegistry& registry)
     {
+        const ProjectResourceLocations locations = context.Owner
+            ? context.Owner->GetProjectLocations()
+            : ResolveProjectLocations(ProjectSettings{}, registry.GetRoot());
         if (m_RequestNewMaterialPopup)
         {
             const std::filesystem::path suggestion = m_CurrentFolder.empty()
-                ? std::filesystem::path{"assets/materials/NewMaterial.artmat"}
+                ? (locations.Materials / "NewMaterial.artmat")
                 : (m_CurrentFolder / "NewMaterial.artmat");
             CopyToBuffer(m_NewMaterialPath, sizeof(m_NewMaterialPath),
                 suggestion.generic_string());
@@ -381,7 +385,7 @@ namespace Mofai::Editor
             MaterialFileData data;
             AssetId created;
             std::string error;
-            if (CreateMaterialAsset(registry, m_NewMaterialPath, data, created, &error))
+            if (CreateMaterialAsset(registry, locations, m_NewMaterialPath, data, created, &error))
             {
                 const AssetRecord* record = registry.Find(created);
                 if (record)
@@ -409,6 +413,65 @@ namespace Mofai::Editor
         {
             ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s",
                 m_CreateMaterialError.c_str());
+        }
+        ImGui::EndPopup();
+    }
+
+    void AssetsBrowserPanel::RenderCreateShaderPopup(
+        PanelContext& context,
+        AssetRegistry& registry)
+    {
+        const ProjectResourceLocations locations = context.Owner
+            ? context.Owner->GetProjectLocations()
+            : ResolveProjectLocations(ProjectSettings{}, registry.GetRoot());
+        if (m_RequestNewShaderPopup)
+        {
+            const std::filesystem::path suggestion = m_CurrentFolder.empty()
+                ? (locations.Shaders / "NewShader")
+                : (m_CurrentFolder / "NewShader");
+            CopyToBuffer(m_NewShaderPath, sizeof(m_NewShaderPath), suggestion.generic_string());
+            m_CreateShaderError.clear();
+            ImGui::OpenPopup("Create Shader##ContentBrowser");
+            m_RequestNewShaderPopup = false;
+        }
+        if (!ImGui::BeginPopupModal("Create Shader##ContentBrowser", nullptr,
+                ImGuiWindowFlags_AlwaysAutoResize))
+            return;
+        ImGui::TextUnformatted("Create a vertex/fragment shader pair (.vert and .frag).");
+        ImGui::InputText("Shader path", m_NewShaderPath, sizeof(m_NewShaderPath));
+        ImGui::TextDisabled("Path is relative to the project root; .vert and .frag are appended.");
+        if (ImGui::Button("Create"))
+        {
+            AssetId vertex;
+            AssetId fragment;
+            std::string error;
+            if (CreateShaderPairAsset(registry, locations, m_NewShaderPath, vertex, fragment, &error))
+            {
+                if (const AssetRecord* record = registry.Find(vertex))
+                {
+                    SelectAsset(*record);
+                    m_CurrentFolder = record->RelativePath.parent_path();
+                    ClearBrowsingCache();
+                    if (context.ConsoleMessages)
+                        context.ConsoleMessages->push_back(
+                            "Created shader: " + record->RelativePath.generic_string());
+                    if (context.Owner)
+                        context.Owner->NotifyMaterialChanged();
+                }
+                ImGui::CloseCurrentPopup();
+            }
+            else
+            {
+                m_CreateShaderError = error;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel"))
+            ImGui::CloseCurrentPopup();
+        if (!m_CreateShaderError.empty())
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s",
+                m_CreateShaderError.c_str());
         }
         ImGui::EndPopup();
     }
@@ -744,7 +807,11 @@ namespace Mofai::Editor
         }
         if (ImGui::Button("New Material"))
             m_RequestNewMaterialPopup = true;
+        ImGui::SameLine();
+        if (ImGui::Button("New Shader"))
+            m_RequestNewShaderPopup = true;
         RenderCreateMaterialPopup(context, registry);
+        RenderCreateShaderPopup(context, registry);
         if (!context.ActiveProject)
         {
             ImGui::TextColored(ImVec4(0.902f, 0.706f, 0.314f, 1.0f), "Transient asset root: rename and move are disabled.");

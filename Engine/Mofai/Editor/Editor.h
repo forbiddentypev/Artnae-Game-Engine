@@ -16,6 +16,7 @@
 #include "ProjectHub.h"
 #include "UndoHistory.h"
 #include "ProjectSettingsPanel.h"
+#include "SceneSaveDialog.h"
 #include "SceneHierarchyPanel.h"
 #include "ViewportPanel.h"
 #include "ViewportRenderer.h"
@@ -55,13 +56,33 @@ namespace Mofai::Editor
         void TickPlay(float seconds);
         void DrawPlayScene(int width, int height);
         [[nodiscard]] bool OpenScene(const std::filesystem::path& file, std::string* error = nullptr);
+        // Saves to the current scene file. Untitled scenes require SaveSceneAs or the save dialog.
         [[nodiscard]] bool SaveScene(std::string* error = nullptr);
+        // Saves to an explicit project-contained destination (relative to project root or absolute).
+        // Missing parent directories are created on demand and the .scene extension is added if omitted.
+        [[nodiscard]] bool SaveSceneAs(
+            const std::filesystem::path& destination,
+            std::string* error = nullptr);
+        void RequestSaveSceneDialog();
+        void CloseSceneSaveDialog() noexcept;
+        [[nodiscard]] SceneSaveDialog& GetSceneSaveDialog() noexcept { return m_SceneSaveDialog; }
+        [[nodiscard]] const SceneSaveDialog& GetSceneSaveDialog() const noexcept { return m_SceneSaveDialog; }
         // Transient no-.mofai asset root mode for tests and tools.
         [[nodiscard]] bool SetProjectRoot(const std::filesystem::path& root, std::string* error = nullptr);
         [[nodiscard]] bool CreateProject(
             const std::filesystem::path& location,
             std::string_view projectName,
             std::string* error = nullptr);
+        [[nodiscard]] bool CreateProject(
+            const std::filesystem::path& location,
+            std::string_view projectName,
+            const ProjectCreationOptions& options,
+            std::string* error = nullptr);
+        [[nodiscard]] bool UpdateProjectSettings(
+            const ProjectSettings& settings,
+            std::string* error = nullptr);
+        // Resolves configured/detected resource locations for the active project (or transient root).
+        [[nodiscard]] ProjectResourceLocations GetProjectLocations() const;
         [[nodiscard]] bool OpenProject(
             const std::filesystem::path& projectFile,
             std::string* error = nullptr);
@@ -228,6 +249,8 @@ namespace Mofai::Editor
 
     private:
         void LoadProjectScene();
+        [[nodiscard]] bool SaveSceneToFile(const std::filesystem::path& file, std::string* error);
+        void RenderSceneSaveDialog();
         void RenderDockspace();
         void PollBuildCompletion();
         void BuildDockLayout(bool reset);
@@ -261,6 +284,9 @@ namespace Mofai::Editor
         std::vector<Entity> m_EditSelectedEntities;
         float m_PlayAccumulator = 0;
         std::filesystem::path m_SceneFile;
+        SceneSaveDialog m_SceneSaveDialog;
+        std::string m_SceneSaveDialogError;
+        char m_NewSceneFolderName[128]{};
         Entity m_Selection;
         std::vector<Entity> m_SelectedEntities;
         UndoHistory m_History;

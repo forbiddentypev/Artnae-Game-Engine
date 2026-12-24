@@ -9,6 +9,7 @@ add_executable(MofaiTests
     ParticleTests.cpp
     ProjectFileTests.cpp
     ProjectManagerTests.cpp
+    ProjectWorkflowTests.cpp
     RendererTests.cpp
     SceneTests.cpp
     TerrainTests.cpp
@@ -45,7 +46,7 @@ target_compile_definitions(MofaiTests PRIVATE
 )
 add_test(NAME MofaiTests COMMAND MofaiTests)
 
-add_executable(MofaiEditorTests EditorTests.cpp MaterialPipelineTests.cpp ModelImportTests.cpp SceneEditingTests.cpp TransformMathTests.cpp ViewportPickingTests.cpp TransformGizmoTests.cpp)
+add_executable(MofaiEditorTests EditorTests.cpp MaterialPipelineTests.cpp ModelImportTests.cpp ProjectWorkflowEditorTests.cpp SceneEditingTests.cpp TransformMathTests.cpp ViewportPickingTests.cpp TransformGizmoTests.cpp)
 target_link_libraries(MofaiEditorTests PRIVATE MofaiEditor Catch2::Catch2WithMain)
 target_include_directories(MofaiEditorTests PRIVATE ${CMAKE_SOURCE_DIR}/Engine/Mofai)
 target_compile_definitions(MofaiEditorTests PRIVATE

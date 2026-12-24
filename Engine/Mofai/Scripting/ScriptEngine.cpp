@@ -27,8 +27,21 @@ namespace Mofai::Scripting
     }
 
     ScriptEngine::ScriptEngine(std::filesystem::path projectDirectory)
+        : ScriptEngine(std::move(projectDirectory), {})
+    {
+    }
+
+    ScriptEngine::ScriptEngine(
+        std::filesystem::path projectDirectory,
+        std::filesystem::path buildDirectory)
         : m_ProjectDirectory(std::move(projectDirectory))
     {
+        if (buildDirectory.empty())
+            m_BuildDirectory = m_ProjectDirectory / "build";
+        else if (buildDirectory.is_relative())
+            m_BuildDirectory = (m_ProjectDirectory / buildDirectory).lexically_normal();
+        else
+            m_BuildDirectory = buildDirectory.lexically_normal();
     }
 
     std::filesystem::path ScriptEngine::ResolveCMakeProjectRoot() const
@@ -162,7 +175,10 @@ namespace Mofai::Scripting
             return reflectionResult;
 
         const std::filesystem::path root = ResolveCMakeProjectRoot();
-        BuildResult buildResult = m_BuildSystem.Build(root / "build", root);
+        const std::filesystem::path buildDirectory = m_BuildDirectory.empty()
+            ? (m_ProjectDirectory / "build")
+            : m_BuildDirectory;
+        BuildResult buildResult = m_BuildSystem.Build(buildDirectory, root);
         if (!reflectionResult.Output.empty())
         {
             std::string combined = reflectionResult.Output;
@@ -183,9 +199,10 @@ namespace Mofai::Scripting
 
     std::future<BuildResult> ScriptEngine::BuildCurrentProjectAsync()
     {
-        return std::async(std::launch::async, [projectDir = m_ProjectDirectory]() {
-            ScriptEngine engine(projectDir);
-            return engine.BuildCurrentProject();
-        });
+        return std::async(std::launch::async,
+            [projectDir = m_ProjectDirectory, buildDir = m_BuildDirectory]() {
+                ScriptEngine engine(projectDir, buildDir);
+                return engine.BuildCurrentProject();
+            });
     }
 }
