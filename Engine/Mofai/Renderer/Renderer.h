@@ -89,6 +89,12 @@ namespace Mofai
             std::span<const std::uint32_t> indices,
             MeshHandle& mesh,
             std::string* error = nullptr);
+        [[nodiscard]] bool CreateMesh(
+            std::span<const RenderVertex> vertices,
+            std::span<const std::uint32_t> indices,
+            MeshHandle& mesh,
+            MeshPrimitive primitive,
+            std::string* error = nullptr);
         void DestroyMesh(MeshHandle mesh) noexcept;
         [[nodiscard]] bool UpdateMeshVertices(MeshHandle mesh, std::span<const RenderVertex> vertices) noexcept;
         [[nodiscard]] bool GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept;

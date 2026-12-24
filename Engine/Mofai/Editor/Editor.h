@@ -109,6 +109,8 @@ namespace Mofai::Editor
             Renderer& renderer,
             RenderTargetHandle target,
             std::string* error = nullptr);
+        [[nodiscard]] bool IsPhysicsDebugVisible() const noexcept { return m_ShowPhysicsDebug; }
+        void SetPhysicsDebugVisible(bool visible) noexcept { m_ShowPhysicsDebug = visible; }
 
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
         [[nodiscard]] const std::vector<Entity>& GetSelectedEntities() const noexcept
@@ -305,5 +307,6 @@ namespace Mofai::Editor
         float m_FramebufferScaleX = 1.0f;
         float m_FramebufferScaleY = 1.0f;
         bool m_ResetLayoutRequested = false;
+        bool m_ShowPhysicsDebug = false;
     };
 }

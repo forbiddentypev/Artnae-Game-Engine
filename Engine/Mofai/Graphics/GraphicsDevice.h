@@ -47,6 +47,12 @@ namespace Mofai
         Math::Vector3 Max{0.0f};
     };
 
+    enum class MeshPrimitive : std::uint8_t
+    {
+        Triangles,
+        Lines
+    };
+
     struct MeshHandle
     {
         std::uint64_t Value = 0;
@@ -150,6 +156,12 @@ namespace Mofai
             std::span<const GraphicsVertex> vertices,
             std::span<const std::uint32_t> indices,
             MeshHandle& mesh,
+            std::string* error = nullptr);
+        [[nodiscard]] bool CreateMesh(
+            std::span<const GraphicsVertex> vertices,
+            std::span<const std::uint32_t> indices,
+            MeshHandle& mesh,
+            MeshPrimitive primitive,
             std::string* error = nullptr);
         void DestroyMesh(MeshHandle mesh) noexcept;
         [[nodiscard]] bool HasMesh(MeshHandle mesh) const noexcept;

@@ -410,14 +410,30 @@ Provides audio playback and processing.
 
 ### 2.14 Physics
 
-Provides physical simulation and collision functionality.
+Provides physical simulation and collision functionality through Bullet.
 
--   **World:** Physics world management.
--   **Bodies:** Rigid-body representation.
--   **Colliders:** Collision shapes.
--   **Collision:** Collision detection and response.
--   **Constraints:** Physical constraints.
--   **Queries:** Raycasts and other physics queries.
+-   **World:** `PhysicsWorld` owns Bullet configuration, dispatcher, broadphase,
+    solver and bodies. It initializes gravity, validates bodies and steps
+    simulation; body creation/removal tracks live scene entities.
+-   **Bodies:** `RigidBodyComponent` stores box half extents, sphere radius,
+    capsule radius/height, mass, friction, restitution, linear/angular damping,
+    collision group/mask, kinematic flag and per-axis linear/angular factors.
+    Mass 0 is static, kinematics follow their Transform and push dynamic bodies.
+    Colliding bodies combine restitution with the larger of the two values.
+-   **Colliders:** Box, sphere and capsule shapes honour Transform scale.
+    `PhysicsDebug` builds world-space wireframe segments for each shape and
+    collects them scene-wide for viewport visualization.
+-   **Collision:** `PhysicsWorld::Step` emits `Began`/`Ended` transitions with
+    stable First/Second entity ordering. Events include the average world-space
+    contact point and a unit normal pointing from First toward Second. Contacts
+    are filtered by bullets group/mask. Games receive them through
+    `RuntimeApplication::OnCollision` or `PhysicsWorld::GetCollisionEvents`.
+-   **Runtime API:** Linear and angular velocity get/set, gravity get/set,
+    body count and static validation are available; locked axes mask assigned
+    velocities.
+-   **Serialization:** The registered `RigidBody` version 1 component format is
+    backward compatible; appended restitution, damping and factor keys are
+    optional when loading older scenes.
 
 ### 2.15 Animation
 
@@ -633,8 +649,12 @@ one entity it shows an editable entity name and handle, Transform editing
 with degree-based rotation cached to the quaternion and resynchronized on
 external changes, per-field reset context menus and Reset Transform, a parent
 picker excluding the entity and its descendants, world position, Focus in
-Viewport, and Renderable/Camera/Audio/Animator/Particle/Navigation component
-editors. For a multi-selection it lists the selected entities and exposes
+Viewport, and Renderable/Camera/Physics Rigid Body/Audio/Animator/Particle/
+Navigation component editors. Add Component offers Rigid Body for entities
+without one; the Rigid Body section edits shape and dimensions, kinematic/
+static/dynamic state, mass, friction, restitution, damping, collision group/
+mask and axis locks, and can remove the component. Physics edits use deferred
+undoable scene-change notifications. For a multi-selection it lists the selected entities and exposes
 Duplicate, Delete and Clear actions. Transform fields apply the active
 snapping steps when snapping is enabled, and property edits commit history
 entries as deferred transactions once the active widget releases. Panels
@@ -778,7 +798,8 @@ and directional shadow passes. A shadow target contains a depth texture
 and is rendered before the color target because render targets cannot be
 nested. The viewport owns its environment resources and shadow map,
 releasing them before Renderer shutdown. The pass order is directional
-shadows, sky, scene, lit ground, grid and gizmo. Each draw supplies its
+shadows, sky, scene, lit ground, grid, optional physics debug wireframes and
+gizmo. Each draw supplies its
 depth, blend and polygon-offset state, which the device restores after
 the draw. Environment initialization failure leaves a clear and scene
 fallback and reports the error to the Editor Console.
@@ -794,7 +815,11 @@ entities. Release commits the last valid result and reports a single commit
 flag; Escape, focus loss, a hidden panel or a scene change cancels the drag
 and restores every snapshot. The renderer draws normal handles with depth
 testing and highlighted handles as an overlay. The toolbar exposes editable
-translation, rotation and scale snap steps.
+translation, rotation and scale snap steps plus a Physics Debug toggle. When
+enabled, the viewport uploads `BuildColliderDebugLines` output into a reusable
+line-topology mesh and draws depth-tested, colour-coded wireframes (static,
+dynamic and kinematic) before the gizmo pass. `MeshPrimitive::Lines` is
+supported by `GraphicsDevice`/`Renderer` mesh creation alongside triangles.
 
 Transform storage remains TRS. World rotation requires a rigid or
 uniformly scaled parent, and operations requiring shear or singular
@@ -1104,10 +1129,10 @@ A directory's existence does not mean its subsystem is implemented.
     implementations. Introducing the shared Serialization subsystem is
     an architectural consolidation, not a claim that those systems
     already use a common serialization framework.
--   Imported `ModelData` material entries and texture references are not
-    yet bound by the renderer/spawner, which use the project default lit
-    material. Tangents/bitangents are preserved but normal mapping and a
-    compiled/binary model asset format remain future work.
+-   Imported `ModelData` materials and textures are bound by the editor
+    spawner through `.artmat` assets and the default lit shader. A compiled/
+    binary model asset format and a shader-graph/material-instance system
+    remain future work.
 -   Current third-party dependencies are SDL3, GLM, Bullet, OpenAL Soft,
     Assimp, stb, ImGui, spdlog, glad, and Catch2; no additional
     third-party libraries were introduced for the project/asset system.
@@ -1133,15 +1158,19 @@ hierarchy/world transforms, normals, UVs, tangents/bitangents, material
 descriptions/texture references, skeletons, and animation clips. Runtime
 renderer bindings own GPU meshes, shaders, textures and materials. Static
 meshes and materials are shared, while skinned meshes have per-instance
-vertex storage updated from sampled poses. Imported material assignment and
-texture binding/normal mapping remain future renderer work; spawned models
-currently use the project default lit material.
+vertex storage updated from sampled poses. Editor model spawning resolves
+imported per-mesh materials into project `.artmat` assets, copies or extracts
+textures (including embedded Assimp textures), and binds base/normal textures
+and material properties through the default lit shader.
 
 Scenes persist names, hierarchy, transforms and registered versioned component
 records. Call `RegisterRuntimeComponents` before reading or writing runtime
 components outside the application. Unsupported component versions and unknown
 components produce load warnings. Camera data is registered by Scene.
-Bullet owns rigid bodies and emits contact transitions during fixed steps.
+Bullet owns rigid bodies and emits contact transitions during fixed steps;
+each `CollisionEvent` carries the contact point and First-to-Second normal in
+addition to the entity pair and Began/Ended flag. Rigid-body restitution,
+damping and axis factors integrate through the same fixed-step path.
 OpenAL owns its device, context, sources and shared buffers. Shutdown releases
 audio and physics before resource data, and GPU bindings before the renderer
 and window.

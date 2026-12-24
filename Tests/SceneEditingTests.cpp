@@ -6,6 +6,7 @@
 #include <Editor/UndoHistory.h>
 #include <Editor/ViewportController.h>
 #include <Math/Math.h>
+#include <Physics/Physics.h>
 #include <Runtime/RuntimeComponents.h>
 #include <Scene/Scene.h>
 
@@ -496,4 +497,71 @@ TEST_CASE("Renamed Properties and Content Browser panels render headlessly with 
     REQUIRE_FALSE(hierarchyWindow->Hidden);
     REQUIRE(properties->ContentSize.y > 0.0f);
     REQUIRE(hierarchyWindow->ContentSize.y > 0.0f);
+}
+
+TEST_CASE("Rigid body authoring renders in Properties and supports editor undo")
+{
+    ScopedHeadlessImGui imguiContext;
+    REQUIRE(imguiContext.Context != nullptr);
+    Mofai::RegisterRuntimeComponents();
+
+    Ed::Editor editor;
+    Scene scene;
+    const Entity entity = scene.CreateEntity("Physics Body");
+    editor.SetActiveScene(&scene);
+    REQUIRE_FALSE(editor.IsPhysicsDebugVisible());
+    editor.SetPhysicsDebugVisible(true);
+    REQUIRE(editor.IsPhysicsDebugVisible());
+    editor.SetPhysicsDebugVisible(false);
+
+    Entity selection = entity;
+    Ed::PanelContext context;
+    context.Owner = &editor;
+    context.ActiveScene = &scene;
+    context.Selection = &selection;
+    Ed::InspectorPanel inspector;
+    const auto renderFrame = [&]() {
+        ImGui::NewFrame();
+        inspector.Render(context);
+        ImGui::Render();
+    };
+    renderFrame();
+    renderFrame();
+    const float withoutBody = ImGui::FindWindowByName("Properties")->ContentSize.y;
+    REQUIRE(withoutBody > 0.0f);
+
+    auto& body = scene.GetRegistry().Emplace<RigidBodyComponent>(entity);
+    body.Shape = ColliderShape::Capsule;
+    body.Radius = 0.4f;
+    body.Height = 1.6f;
+    body.Mass = 2.0f;
+    body.Restitution = 0.65f;
+    body.LinearDamping = 0.2f;
+    body.AngularDamping = 0.3f;
+    body.LinearFactor = {1.0f, 0.0f, 1.0f};
+    body.AngularFactor = {0.0f, 1.0f, 0.0f};
+    renderFrame();
+    renderFrame();
+    REQUIRE(ImGui::FindWindowByName("Properties")->ContentSize.y > withoutBody + 20.0f);
+
+    // Physics edits participate in editor undo/redo through scene snapshots.
+    editor.NotifySceneChanged("Add Rigid Body");
+    editor.ClearUndoHistory();
+    const RigidBodyComponent original = body;
+    body.Restitution = 0.1f;
+    body.Height = 3.0f;
+    editor.NotifySceneChanged("Edit Rigid Body");
+    REQUIRE(editor.GetUndoLabel() == "Edit Rigid Body");
+    REQUIRE(editor.Undo());
+    REQUIRE(scene.GetEntities().size() == 1);
+    auto& restoredRegistry = scene.GetRegistry();
+    const Entity restoredEntity = scene.GetEntities().front();
+    REQUIRE(restoredRegistry.Get<RigidBodyComponent>(restoredEntity) == original);
+    REQUIRE(editor.Redo());
+    REQUIRE(scene.GetEntities().size() == 1);
+    const Entity redoneEntity = scene.GetEntities().front();
+    REQUIRE(scene.GetRegistry().Get<RigidBodyComponent>(redoneEntity).Restitution ==
+        Catch::Approx(0.1f));
+    REQUIRE(scene.GetRegistry().Get<RigidBodyComponent>(redoneEntity).Height ==
+        Catch::Approx(3.0f));
 }

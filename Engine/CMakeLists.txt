@@ -259,6 +259,7 @@ target_include_directories(MofaiResources PRIVATE
 # Bullet-backed physics.
 add_library(MofaiPhysics STATIC
     Mofai/Physics/PhysicsWorld.cpp
+    Mofai/Physics/PhysicsDebug.cpp
 )
 mofai_configure_target(MofaiPhysics)
 target_link_libraries(MofaiPhysics PUBLIC MofaiScene)
