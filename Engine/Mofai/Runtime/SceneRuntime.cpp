@@ -61,10 +61,12 @@ namespace Mofai
             MaterialHandle Handle;
             ShaderHandle Shader;
             TextureHandle Texture;
+            TextureHandle NormalTexture;
             ~GpuMaterial()
             {
                 if (!Device) return;
                 if (Handle) Device->DestroyMaterial(Handle);
+                if (NormalTexture) (void)Device->DestroyTexture(NormalTexture);
                 if (Texture) (void)Device->DestroyTexture(Texture);
                 if (Shader) (void)Device->DestroyShader(Shader);
             }
@@ -282,8 +284,20 @@ namespace Mofai
                 { fail(); return; }
                 if (material->Texture && !s.RendererPtr->CreateTexture(material->Texture->Width, material->Texture->Height,
                     material->Texture->Rgba, gpu.Texture, &error)) { fail(); return; }
-                const auto& t = material->Tint;
-                if (!s.RendererPtr->CreateMaterial({gpu.Shader, {t.x,t.y,t.z,t.w}, gpu.Texture}, gpu.Handle, &error)) { fail(); return; }
+                if (material->NormalMap && !s.RendererPtr->CreateTexture(
+                    material->NormalMap->Width, material->NormalMap->Height,
+                    material->NormalMap->Rgba, gpu.NormalTexture, &error)) { fail(); return; }
+                MaterialDescription description;
+                description.Shader = gpu.Shader;
+                description.Tint = {material->Tint.x, material->Tint.y, material->Tint.z, material->Tint.w};
+                description.Texture = gpu.Texture;
+                description.NormalMap = gpu.NormalTexture;
+                description.Emissive = {material->Emissive.x, material->Emissive.y,
+                    material->Emissive.z, material->Emissive.w};
+                description.Metallic = material->Metallic;
+                description.Roughness = material->Roughness;
+                description.Opacity = material->Opacity;
+                if (!s.RendererPtr->CreateMaterial(description, gpu.Handle, &error)) { fail(); return; }
                 s.Materials[b.Material.Id] = b.Surface;
             }
             if (r.Has<MeshRenderer>(entity)) { error = "Renderable already has a renderer binding."; fail(); return; }

@@ -26,6 +26,8 @@ layout (location = 0) in vec3 a_Position;
 layout (location = 1) in vec4 a_Color;
 layout (location = 2) in vec2 a_TexCoord;
 layout (location = 3) in vec3 a_Normal;
+layout (location = 4) in vec3 a_Tangent;
+layout (location = 5) in vec3 a_Bitangent;
 
 uniform mat4 u_Model;
 uniform mat4 u_View;
@@ -35,14 +37,21 @@ out vec4 v_Color;
 out vec2 v_TexCoord;
 out vec3 v_WorldPosition;
 out vec3 v_WorldNormal;
+out vec3 v_WorldTangent;
+out vec3 v_WorldBitangent;
 out float v_HasNormal;
+out float v_HasTangent;
 
 void main()
 {
     vec4 world = u_Model * vec4(a_Position, 1.0);
+    mat3 normalMatrix = mat3(transpose(inverse(u_Model)));
     v_WorldPosition = world.xyz;
-    v_WorldNormal = mat3(transpose(inverse(u_Model))) * a_Normal;
+    v_WorldNormal = normalMatrix * a_Normal;
+    v_WorldTangent = normalMatrix * a_Tangent;
+    v_WorldBitangent = normalMatrix * a_Bitangent;
     v_HasNormal = dot(a_Normal, a_Normal) > 1e-8 ? 1.0 : 0.0;
+    v_HasTangent = dot(a_Tangent, a_Tangent) > 1e-8 && dot(a_Bitangent, a_Bitangent) > 1e-8 ? 1.0 : 0.0;
     v_Color = a_Color;
     v_TexCoord = a_TexCoord;
     gl_Position = u_Projection * u_View * world;
@@ -54,11 +63,21 @@ in vec4 v_Color;
 in vec2 v_TexCoord;
 in vec3 v_WorldPosition;
 in vec3 v_WorldNormal;
+in vec3 v_WorldTangent;
+in vec3 v_WorldBitangent;
 in float v_HasNormal;
+in float v_HasTangent;
 
 uniform vec4 u_Tint;
 uniform sampler2D u_Texture;
 uniform int u_HasTexture;
+uniform sampler2D u_NormalMap;
+uniform int u_HasNormalMap;
+uniform vec3 u_EmissiveColor;
+uniform float u_Metallic;
+uniform float u_Roughness;
+uniform float u_Opacity;
+uniform vec3 u_CameraPosition;
 uniform vec3 u_AmbientColor;
 uniform vec3 u_DirectionalLightDirection;
 uniform vec3 u_DirectionalLightColor;
@@ -71,19 +90,64 @@ void main()
     if (u_HasTexture != 0)
         base *= texture(u_Texture, v_TexCoord);
 
-    vec3 normal = normalize(v_WorldNormal);
-    if (v_HasNormal < 0.5)
+    vec3 normal;
+    if (v_HasNormal >= 0.5)
+    {
+        normal = normalize(v_WorldNormal);
+    }
+    else
     {
         normal = normalize(cross(dFdx(v_WorldPosition), dFdy(v_WorldPosition)));
         if (!gl_FrontFacing)
             normal = -normal;
     }
+
+    if (u_HasNormalMap != 0)
+    {
+        vec3 mapNormal = texture(u_NormalMap, v_TexCoord).xyz * 2.0 - 1.0;
+        if (v_HasTangent >= 0.5)
+        {
+            vec3 tangent = normalize(v_WorldTangent - normal * dot(normal, v_WorldTangent));
+            vec3 bitangent = normalize(v_WorldBitangent);
+            normal = normalize(tangent * mapNormal.x + bitangent * mapNormal.y + normal * mapNormal.z);
+        }
+        else
+        {
+            vec3 helper = abs(normal.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+            vec3 tangent = normalize(cross(helper, normal));
+            vec3 bitangent = cross(normal, tangent);
+            normal = normalize(tangent * mapNormal.x + bitangent * mapNormal.y + normal * mapNormal.z);
+        }
+    }
+
     vec3 lightDirection = length(u_DirectionalLightDirection) > 1e-5
         ? normalize(-u_DirectionalLightDirection)
         : vec3(0.0, 1.0, 0.0);
-    float diffuse = max(dot(normal, lightDirection), 0.0);
-    vec3 light = u_AmbientColor + diffuse * u_DirectionalLightColor;
-    FragColor = vec4(base.rgb * light, base.a);
+    vec3 toCamera = u_CameraPosition - v_WorldPosition;
+    vec3 viewDirection = length(toCamera) > 1e-5 ? normalize(toCamera) : vec3(0.0, 0.0, 1.0);
+    vec3 halfDirection = normalize(lightDirection + viewDirection);
+
+    float metallic = clamp(u_Metallic, 0.0, 1.0);
+    float roughness = clamp(u_Roughness, 0.04, 1.0);
+    float NdotL = max(dot(normal, lightDirection), 0.0);
+    float NdotV = max(dot(normal, viewDirection), 1e-4);
+    float NdotH = max(dot(normal, halfDirection), 0.0);
+
+    vec3 diffuseColor = base.rgb * (1.0 - metallic);
+    vec3 F0 = mix(vec3(0.04), base.rgb, metallic);
+    vec3 light = diffuseColor * u_DirectionalLightColor;
+    float alpha = roughness * roughness;
+    float alphaSquared = alpha * alpha;
+    float denominator = NdotH * NdotH * (alphaSquared - 1.0) + 1.0;
+    float distribution = alphaSquared / (3.14159265 * denominator * denominator + 1e-5);
+    float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+    float geometry = (NdotL / (NdotL * (1.0 - k) + k + 1e-5)) *
+        (NdotV / (NdotV * (1.0 - k) + k + 1e-5));
+    vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - max(dot(halfDirection, viewDirection), 0.0), 5.0);
+    vec3 specular = distribution * geometry * fresnel / (4.0 * NdotL * NdotV + 1e-4);
+    vec3 ambient = (diffuseColor + F0 * metallic) * u_AmbientColor;
+    vec3 color = ambient + light * NdotL + specular * u_DirectionalLightColor * NdotL + u_EmissiveColor;
+    FragColor = vec4(color, clamp(base.a * u_Opacity, 0.0, 1.0));
 }
 )glsl";
 
@@ -91,6 +155,10 @@ void main()
 vertex = ../shaders/DefaultLit.vert
 fragment = ../shaders/DefaultLit.frag
 tint = 0.82, 0.84, 0.88, 1.0
+emissive = 0.0, 0.0, 0.0, 1.0
+metallic = 0.0
+roughness = 0.65
+opacity = 1.0
 )";
 
         constexpr float Pi = 3.14159265358979323846f;

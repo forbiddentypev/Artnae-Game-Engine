@@ -1,6 +1,20 @@
 # Mofai Development Progress
 
-Updated: 2026-12-22
+Updated: 2026-12-24
+
+## Material and Texture Pipeline — 2026-12-24
+
+- Unified `.artmat` parsing, validation, and serialization in shared header-only `Engine/Mofai/Resources/MaterialFile.h`, preserving legacy `vertex`/`fragment`/`texture`/`tint` documents and extending the format with `normal`, `emissive`, `metallic`, `roughness`, and `opacity`.
+- Extended `TextureReference` and `MaterialData` for embedded texture metadata/data, normal maps, emissive, metallic, roughness, opacity, and source paths. `AssetImporter` and `ResourceManager` share the parser and resolve normal-map dependencies.
+- Captured Assimp embedded textures in `ModelLoader` (compressed PNG/JPG/BMP/TGA and raw RGBA8) and preserved per-mesh material indices.
+- Extended `Renderer`/`GraphicsDevice` with `GraphicsMaterial`, normal-map texture binding (unit 2), emissive/metallic/roughness/opacity uniforms, and normal-map ownership/destruction checks. Upgraded the built-in `DefaultLit` shaders to support these properties while keeping legacy uniform compatibility.
+- Added `Editor/MaterialAuthoring` helpers that create/read/validate/save materials, extract embedded model textures to PNG, preserve project texture references in place, copy external textures into the project, and generate reusable per-material imported `.artmat` assets. `Editor::SpawnModel` now assigns imported materials per mesh instead of forcing the default material.
+- Added Inspector material editing (albedo/tint, opacity, emissive, metallic, roughness, base texture, normal map, preview, Apply/Revert/Reload), New Material creation, and Content/Asset Browser "New Material" and "Assign to Selected Entity" actions. Material edits invalidate runtime bindings so the viewport updates.
+- Added `Tests/MaterialPipelineTests.cpp` and `Tests/MaterialPipelineGraphicsTests.cpp` covering parser validation/round-trip, importer/resource loading, embedded texture extraction, imported material assignment/reuse/external texture handling, default material editing, and GPU binding/uniform/ownership behavior.
+- Verified full build and all four CTest suites pass (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`) with offscreen SDL and required graphics tests.
+
+Known limitations: new material assets still use the existing `assets/` project convention (configurable resource locations are planned for Sub-task 4); there is no shader-graph editor or material-instance override system.
+
 
 ## Rename to Mofai — 2026-12-22
 

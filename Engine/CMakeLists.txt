@@ -367,6 +367,7 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/InspectorPanel.cpp
     Mofai/Editor/ObjectCreationWindow.cpp
     Mofai/Editor/PrimitiveAssets.cpp
+    Mofai/Editor/MaterialAuthoring.cpp
     Mofai/Editor/AssetsBrowserPanel.cpp
     Mofai/Editor/ConsolePanel.cpp
     Mofai/Editor/CodeEditorPanel.cpp
@@ -381,7 +382,10 @@ mofai_configure_target(MofaiEditor)
 # PCH is worthwhile for the larger editor translation-unit set. The small
 # subsystem libraries avoid regenerating the same precompiled header per module.
 mofai_enable_pch(MofaiEditor)
-target_include_directories(MofaiEditor PRIVATE ${MF_EXTERNAL_DIR}/nanosvg)
+target_include_directories(MofaiEditor PRIVATE
+    ${MF_EXTERNAL_DIR}/nanosvg
+    ${MF_EXTERNAL_DIR}/stb
+)
 target_link_libraries(MofaiEditor PUBLIC
     MofaiAssets
     MofaiCore
@@ -395,6 +399,7 @@ target_link_libraries(MofaiEditor PUBLIC
     MofaiScripting
     MofaiUI
 )
+target_link_libraries(MofaiEditor PRIVATE MofaiStbImage)
 
 # Monolithic compatibility target. It aggregates every non-UI/non-editor engine
 # subsystem for consumers of the original aggregate library, while modular

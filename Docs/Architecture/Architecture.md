@@ -165,13 +165,23 @@ Coordinates rendering operations using the current OpenGL
 -   **Lighting:** Lights and shadow management.
 
 The current Renderer loads vertex/fragment GLSL files and image files,
-and reads a small line-oriented `.artmat` description. Material paths
-are relative to the material file; `vertex` and `fragment` are required,
-while `texture` and four-component `tint` are optional. Materials
-created from files own their loaded shader and texture dependencies.
-Manually assembled materials borrow these handles, and the Renderer
-prevents referenced shaders or textures from being destroyed. Render
-graphs and queues are future work. Runtime resource caching is provided by `ResourceManager`.
+and reads a small line-oriented `.artmat` description through the shared
+`Resources/MaterialFile.h` parser/serializer. Material paths are relative
+to the material file; `vertex` and `fragment` are required, while
+`texture` (base color), `normal` (normal map), four-component `tint`,
+`emissive`, `metallic`, `roughness`, and `opacity` are optional. Legacy
+`tint`-only files remain valid. Materials created from files own their
+loaded shader, base texture, and normal-map dependencies. Manually
+assembled materials borrow these handles, and the Renderer prevents
+referenced shaders or textures (including normal maps) from being
+destroyed. `GraphicsMaterial` draws bind base color to texture unit 0,
+the shadow depth map to unit 1, and the normal map to unit 2 while
+supplying `u_NormalMap`, `u_HasNormalMap`, `u_EmissiveColor`,
+`u_Metallic`, `u_Roughness`, and `u_Opacity` when the shader declares
+them. The built-in `DefaultLit` shaders implement normal mapping,
+metallic/roughness shading, emissive output, and opacity. Render graphs
+and queues are future work. Runtime resource caching is provided by
+`ResourceManager`.
 
 Graphics handles low-level GPU infrastructure; Renderer handles how the
 scene is rendered.
@@ -258,10 +268,11 @@ must not depend on the Editor, UI, ImGui, or OpenGL.
     traversal, and preserves its previous index when a scan fails.
 -   **AssetImporter:** Extracts metadata and dependency references from
     source files without touching the database or GPU. For `.artmat`
-    material files it validates `vertex`/`fragment`/`texture`/`tint`
-    entries and resolves shader and texture paths relative to the
-    material file. Unresolved references are reported as warnings rather
-    than silently rewritten.
+    material files it uses the shared `MaterialFile` parser to validate
+    `vertex`/`fragment`/`texture`/`normal`/`tint`/`emissive`/`metallic`/
+    `roughness`/`opacity` entries and resolves shader, base texture, and
+    normal-map paths relative to the material file. Unresolved references
+    are reported as warnings rather than silently rewritten.
 -   **AssetDatabase:** Versioned (format 1), line-oriented persistent
     metadata stored at the project's database path (default
     `.mofai/assets.artdb`) with the `mofai_assets 1` header; existing
@@ -348,7 +359,11 @@ Manages resources loaded and used during engine execution.
     `ResourceManager` caches typed CPU payloads by persistent AssetId (or
     normalized path), resolves repeated loads to one shared payload with
     reference counting, and loads single-mesh `MeshData`, complete
-    `ModelData`, material, texture, shader, and audio resources. The
+    `ModelData`, material, texture, shader, and audio resources.
+    `MaterialData` retains base texture, normal map, tint, emissive,
+    metallic, roughness, opacity, and source path. `ModelLoader` captures
+    Assimp embedded textures (PNG/JPG/BMP/TGA and raw RGBA data) as
+    `TextureReference` payloads alongside external references. The
     renderer owns the corresponding GPU handles.
 
 ### 2.11 ECS
@@ -636,6 +651,16 @@ Rename/move re-keying applies only when a C++ Editor instance exists.
 `PanelContext` stores `Owner` rather than a raw Code Editor pointer,
 avoiding dangling references as lazily owned panels are released.
 
+The Inspector includes a material editor for the selected renderable's
+bound material asset: base/albedo tint, opacity, emissive color, metallic,
+roughness, base texture and normal-map references, a generated preview
+swatch/thumbnail, Apply/Revert/Reload controls, and an asset creation
+dialog for new `.artmat` files. The Content/Asset Browser also exposes
+New Material and Assign to Selected Entity actions. `MaterialAuthoring`
+helpers create, read, validate, and save material assets relative to the
+project registry, and material changes reset runtime bindings so the
+viewport renderer reflects edits.
+
 The Inspector exposes the persistent Audio Source fields and transient
 Play/Pause/Stop controls. Its audio-clip list comes from registered audio
 assets. The Audio Mixer panel edits volume and pitch and controls playback
@@ -699,13 +724,18 @@ meshes. Every component keeps the registered model asset GUID and the
 selected mesh index. The root receives the first mesh's accumulated imported
 node transform, and additional child entities receive transforms relative to
 that root, preserving each mesh's imported world placement. The root becomes
-the current selection. The project default lit material is used because the
-material/renderer pipeline does not yet bind imported `ModelMaterial`
-assignments or automatically decode referenced textures. Vertex normals are
-uploaded and used by the default lit shader when present; tangents and
-bitangents are preserved in CPU/GPU vertex data but normal mapping is not
-implemented yet. Invalid assets leave the scene unchanged and report the
-import error in Console.
+the current selection. Spawning a model calls `PrepareImportedModelMaterials`,
+which creates or reuses per-material `.artmat` assets under
+`assets/materials/imported/`, preserves imported colors, opacity,
+metallic/roughness, and texture assignments per mesh's `MaterialIndex`,
+extracts embedded textures to PNG under `assets/textures/imported/`,
+references project textures in place, copies textures outside the project
+root under the project's imported texture folder, and falls back to the
+default lit material when an imported material has no usable source.
+Imported material assets are reused on subsequent spawns. Vertex normals
+and tangents/bitangents are uploaded, and the default lit shader performs
+normal mapping when a normal map is assigned. Invalid assets leave the
+scene unchanged and report the import error in Console.
 
 #### Editor Viewport 2.0
 
@@ -974,15 +1004,18 @@ A directory's existence does not mean its subsystem is implemented.
 -   **Graphics/Renderer:** SDL-managed OpenGL 3.3 core context, GLAD
     loading, depth-tested indexed mesh rendering, shader compilation,
     and persistent Renderer-owned mesh/shader/texture handles. Materials
-    load from `.artmat` descriptions with relative shader/texture paths,
-    optional texture, and tint. The runtime resource layer provides caching.
-    Cross-API rendering and RenderGraph remain deferred.
+    load from `.artmat` descriptions with relative shader/texture/normal
+    paths and tint, emissive, metallic, roughness, and opacity properties;
+    the default lit shader supports normal mapping and these PBR-style
+    inputs. The runtime resource layer provides caching. Cross-API
+    rendering and RenderGraph remain deferred.
 -   **Assets:** Persistent GUID identity, extension classification,
     content hashing, versioned asset database with atomic
     save/`.bak`/`.corrupt` recovery, dependency extraction for `.artmat`
     files, transactional registry scanning and reconciliation,
     dependency-referencing move/rename operations with warnings, and the
-    legacy read-only `AssetCatalog`.
+    legacy read-only `AssetCatalog`. Imported model materials and embedded
+    textures are preserved through the editor authoring/import helpers.
 -   **Project:** `.mofai` settings files (`mofai_project 1`), plus
     read/write compatibility for existing `.art`/`.artnae/` projects,
     `ProjectSettings`, `ProjectFile`, `Project`, and `ProjectManager`

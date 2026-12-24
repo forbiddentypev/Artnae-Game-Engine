@@ -34,6 +34,11 @@ namespace Mofai
         ShaderHandle Shader;
         RenderColor Tint{1.0f, 1.0f, 1.0f, 1.0f};
         TextureHandle Texture;
+        TextureHandle NormalMap;
+        RenderColor Emissive{0.0f, 0.0f, 0.0f, 1.0f};
+        float Metallic = 0.0f;
+        float Roughness = 1.0f;
+        float Opacity = 1.0f;
     };
 
     // Runtime ECS component linking an entity to renderer GPU handles.

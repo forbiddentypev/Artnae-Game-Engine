@@ -65,6 +65,19 @@ namespace Mofai
         std::string Semantic;
         std::string Path;
         std::uint32_t UVIndex = 0;
+        // Embedded model textures are captured during import so the asset pipeline does not
+        // depend on the source tool leaving extracted files on disk. EmbeddedData holds either
+        // the original encoded image bytes (EmbeddedFormat = png/jpg/...) or tightly packed
+        // RGBA8 pixels (EmbeddedFormat = raw_rgba8) when EmbeddedWidth/Height are set.
+        std::string EmbeddedFormat;
+        int EmbeddedWidth = 0;
+        int EmbeddedHeight = 0;
+        std::vector<std::uint8_t> EmbeddedData;
+
+        [[nodiscard]] bool IsEmbedded() const noexcept
+        {
+            return !EmbeddedFormat.empty() || !EmbeddedData.empty();
+        }
     };
 
     // Format-independent material description imported from a source model.
@@ -128,8 +141,13 @@ namespace Mofai
     struct MaterialData
     {
         Math::Vector4 Tint{1.0f, 1.0f, 1.0f, 1.0f};
+        Math::Vector4 Emissive{0.0f, 0.0f, 0.0f, 1.0f};
         ShaderData Shader;
         std::shared_ptr<TextureData> Texture;
+        std::shared_ptr<TextureData> NormalMap;
+        float Metallic = 0.0f;
+        float Roughness = 1.0f;
+        float Opacity = 1.0f;
         std::filesystem::path SourcePath;
 
         [[nodiscard]] bool IsValid() const noexcept { return Shader.IsValid(); }

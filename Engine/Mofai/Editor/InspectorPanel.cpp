@@ -1,6 +1,8 @@
 #include "InspectorPanel.h"
 #include "EditorDock.h"
+#include "Editor.h"
 #include "EditorSelection.h"
+#include "MaterialAuthoring.h"
 #include "ViewportController.h"
 
 #include <Runtime/RuntimeComponents.h>
@@ -13,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <system_error>
 #include <string>
 
 namespace Mofai::Editor
@@ -29,42 +32,339 @@ namespace Mofai::Editor
             }
         }
 
-        void DrawRenderableInspector(PanelContext& context, Entity entity)
+        ImU32 MaterialColorToImU32(const MaterialColor4& color)
         {
-            auto& registry = context.ActiveScene->GetRegistry();
-            if (!registry.Has<RenderableComponent>(entity))
-                return;
-            if (!ImGui::CollapsingHeader("Renderable", ImGuiTreeNodeFlags_DefaultOpen))
-                return;
-
-            RenderableComponent& renderable = registry.Get<RenderableComponent>(entity);
-            const auto resolveAsset = [&context](const AssetId& id) -> std::string {
-                if (!id.IsValid())
-                    return "Unassigned";
-                if (context.Assets && context.Assets->IsInitialized())
-                {
-                    if (const AssetRecord* record = context.Assets->Find(id))
-                        return record->RelativePath.generic_string();
-                }
-                return id.ToString();
-            };
-            const std::string model = resolveAsset(renderable.Model);
-            const std::string material = resolveAsset(renderable.Material);
-            ImGui::TextDisabled("Model: %s", model.c_str());
-            if (renderable.Model.IsValid())
-                ImGui::SetItemTooltip("%s", renderable.Model.ToString().c_str());
-            ImGui::TextDisabled("Material: %s", material.c_str());
-            if (renderable.Material.IsValid())
-                ImGui::SetItemTooltip("%s", renderable.Material.ToString().c_str());
-            ImGui::DragScalar("Mesh index", ImGuiDataType_U32, &renderable.MeshIndex, 0.1f, nullptr, nullptr, "%u");
-            ImGui::Checkbox("Visible", &renderable.Visible);
-            ImGui::Checkbox("Cast shadows", &renderable.CastShadows);
-            ImGui::BeginDisabled();
-            bool skinned = renderable.Skinned;
-            ImGui::Checkbox("Skinned", &skinned);
-            ImGui::EndDisabled();
+            return IM_COL32(
+                static_cast<int>(std::clamp(color.x, 0.0f, 1.0f) * 255.0f + 0.5f),
+                static_cast<int>(std::clamp(color.y, 0.0f, 1.0f) * 255.0f + 0.5f),
+                static_cast<int>(std::clamp(color.z, 0.0f, 1.0f) * 255.0f + 0.5f),
+                static_cast<int>(std::clamp(color.w, 0.0f, 1.0f) * 255.0f + 0.5f));
         }
 
+        std::filesystem::path TextureReferenceFor(
+            const std::filesystem::path& root,
+            const std::filesystem::path& materialRelativePath,
+            const std::filesystem::path& targetRelativePath)
+        {
+            std::error_code error;
+            auto relative = std::filesystem::relative(
+                root / targetRelativePath,
+                root / materialRelativePath.parent_path(), error);
+            if (error || relative.empty())
+                relative = targetRelativePath;
+            return relative.lexically_normal();
+        }
+    }
+
+    InspectorPanel::~InspectorPanel()
+    {
+        ReleaseGraphicsResources();
+    }
+
+    void InspectorPanel::ReleaseGraphicsResources(Renderer& renderer) noexcept
+    {
+        m_PreviewIcons.Release(renderer);
+    }
+
+    void InspectorPanel::ReleaseGraphicsResources() noexcept
+    {
+        m_PreviewIcons.Release();
+    }
+
+    void InspectorPanel::LoadMaterialEditor(
+        const AssetRegistry& registry,
+        const AssetId& materialAsset)
+    {
+        m_MaterialEditorAsset = materialAsset;
+        m_MaterialEditorLoaded = false;
+        m_MaterialEditorDirty = false;
+        m_MaterialEditorErrorReported = false;
+        m_MaterialEditorError.clear();
+        m_MaterialEditorSourcePath.clear();
+        m_MaterialEditorData = {};
+        const AssetRecord* record = registry.Find(materialAsset);
+        if (!record || record->Type != AssetType::Material)
+        {
+            m_MaterialEditorError = "Material asset is not registered.";
+            m_MaterialEditorErrorReported = true;
+            return;
+        }
+        m_MaterialEditorSourcePath = registry.GetRoot() / record->RelativePath;
+        if (!ReadMaterialAsset(registry, materialAsset, m_MaterialEditorData, &m_MaterialEditorError))
+        {
+            m_MaterialEditorErrorReported = true;
+            return;
+        }
+        m_MaterialEditorLoaded = true;
+    }
+
+    void InspectorPanel::DrawMaterialPreview(
+        PanelContext& context,
+        const std::filesystem::path& materialRelativePath)
+    {
+        const ImVec2 size(168.0f, 92.0f);
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const ImVec2 max(min.x + size.x, min.y + size.y);
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(min, max, IM_COL32(28, 24, 21, 255), 6.0f);
+        const MaterialColor4 previewColor{
+            m_MaterialEditorData.Tint.x,
+            m_MaterialEditorData.Tint.y,
+            m_MaterialEditorData.Tint.z,
+            m_MaterialEditorData.Opacity};
+        drawList->AddRectFilled(
+            ImVec2(min.x + 4.0f, min.y + 4.0f),
+            ImVec2(max.x - 4.0f, max.y - 4.0f),
+            MaterialColorToImU32(previewColor), 4.0f);
+
+        AssetRegistry* registry = context.Assets;
+        Renderer* renderer = context.ActiveRenderer && context.ActiveRenderer->IsReady()
+            ? context.ActiveRenderer
+            : nullptr;
+        const std::filesystem::path texturePath = ResolveProjectTexturePath(
+            materialRelativePath, m_MaterialEditorData.Texture,
+            registry ? registry->GetRoot() : std::filesystem::path{});
+        const AssetRecord* textureRecord = registry && !texturePath.empty()
+            ? registry->FindByPath(texturePath)
+            : nullptr;
+        TextureView view;
+        if (renderer && textureRecord &&
+            m_PreviewIcons.GetThumbnailView(*renderer, registry->GetRoot(), *textureRecord, view))
+        {
+            drawList->AddImage(
+                ImTextureRef{static_cast<ImTextureID>(view.Texture)},
+                ImVec2(min.x + 4.0f, min.y + 4.0f),
+                ImVec2(max.x - 4.0f, max.y - 4.0f),
+                ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f),
+                MaterialColorToImU32(previewColor));
+        }
+        // A soft highlight suggests the metallic/roughness response of the edited material.
+        const float gloss = 1.0f - std::clamp(m_MaterialEditorData.Roughness, 0.0f, 1.0f);
+        const float metal = std::clamp(m_MaterialEditorData.Metallic, 0.0f, 1.0f);
+        const ImU32 highlight = IM_COL32(
+            255, 250, 235,
+            static_cast<int>((0.08f + 0.45f * gloss * (0.4f + 0.6f * metal)) * 255.0f));
+        drawList->AddCircleFilled(
+            ImVec2(min.x + size.x * 0.72f, min.y + size.y * 0.32f),
+            size.y * 0.16f, highlight, 20);
+        drawList->AddRect(min, max, IM_COL32(128, 80, 46, 200), 6.0f);
+        ImGui::Dummy(size);
+        ImGui::TextDisabled("Material preview (base color, texture, gloss)");
+    }
+
+    void InspectorPanel::DrawMaterialEditor(PanelContext& context, RenderableComponent& renderable)
+    {
+        if (!context.Assets || !context.Assets->IsInitialized() ||
+            !renderable.Material.IsValid())
+            return;
+        AssetRegistry& registry = *context.Assets;
+        const AssetRecord* record = registry.Find(renderable.Material);
+        if (!record || record->Type != AssetType::Material)
+            return;
+        const std::filesystem::path sourcePath = registry.GetRoot() / record->RelativePath;
+        if (!m_MaterialEditorLoaded || m_MaterialEditorAsset != record->Id ||
+            m_MaterialEditorSourcePath != sourcePath)
+            LoadMaterialEditor(registry, record->Id);
+        if (!ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen))
+            return;
+
+        const AssetId materialId = record->Id;
+        const std::filesystem::path materialRelativePath = record->RelativePath;
+        ImGui::TextDisabled("%s", materialRelativePath.generic_string().c_str());
+        if (!m_MaterialEditorLoaded)
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "Could not load material: %s",
+                m_MaterialEditorError.c_str());
+            if (ImGui::Button("Retry"))
+                LoadMaterialEditor(registry, materialId);
+            return;
+        }
+
+        bool changed = false;
+        DrawMaterialPreview(context, materialRelativePath);
+        changed = ImGui::ColorEdit3("Base color", &m_MaterialEditorData.Tint.x) || changed;
+        changed = ImGui::SliderFloat("Opacity", &m_MaterialEditorData.Opacity, 0.0f, 1.0f) || changed;
+        changed = ImGui::ColorEdit3("Emissive", &m_MaterialEditorData.Emissive.x) || changed;
+        changed = ImGui::SliderFloat("Metallic", &m_MaterialEditorData.Metallic, 0.0f, 1.0f) || changed;
+        changed = ImGui::SliderFloat("Roughness", &m_MaterialEditorData.Roughness, 0.0f, 1.0f) || changed;
+
+        const auto drawTextureCombo = [&](const char* label, std::filesystem::path& reference) {
+            const std::filesystem::path currentPath = reference.empty() ? std::filesystem::path{}
+                : ResolveProjectTexturePath(materialRelativePath, reference, registry.GetRoot());
+            const std::string current = reference.empty() ? "None"
+                : (currentPath.empty() ? reference.generic_string() : currentPath.generic_string());
+            bool comboChanged = false;
+            if (ImGui::BeginCombo(label, current.c_str()))
+            {
+                if (ImGui::Selectable("None", reference.empty()))
+                {
+                    if (!reference.empty())
+                    {
+                        reference.clear();
+                        comboChanged = true;
+                    }
+                }
+                for (const AssetRecord& asset : registry.GetRecords())
+                {
+                    if (asset.Type != AssetType::Texture)
+                        continue;
+                    const bool selected = asset.RelativePath == currentPath;
+                    const std::string itemLabel = asset.RelativePath.generic_string();
+                    if (ImGui::Selectable(itemLabel.c_str(), selected) && !selected)
+                    {
+                        reference = TextureReferenceFor(
+                            registry.GetRoot(), materialRelativePath, asset.RelativePath);
+                        comboChanged = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            return comboChanged;
+        };
+        changed = drawTextureCombo("Base color texture", m_MaterialEditorData.Texture) || changed;
+        changed = drawTextureCombo("Normal map", m_MaterialEditorData.NormalMap) || changed;
+        if (changed)
+            m_MaterialEditorDirty = true;
+
+        if (m_MaterialEditorDirty)
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.71f, 0.31f, 1.0f), "Unsaved material changes");
+            if (ImGui::Button("Apply Material"))
+            {
+                std::string error;
+                if (SaveMaterialAsset(registry, materialId, m_MaterialEditorData, &error))
+                {
+                    m_MaterialEditorDirty = false;
+                    m_MaterialEditorError.clear();
+                    m_MaterialEditorErrorReported = false;
+                    if (context.Owner)
+                        context.Owner->NotifyMaterialChanged();
+                    if (context.ConsoleMessages)
+                        context.ConsoleMessages->push_back(
+                            "Applied material: " + materialRelativePath.generic_string());
+                }
+                else
+                {
+                    m_MaterialEditorError = error;
+                    m_MaterialEditorErrorReported = true;
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Revert Material"))
+                LoadMaterialEditor(registry, materialId);
+        }
+        else
+        {
+            ImGui::TextDisabled("Material is saved.");
+        }
+        if (m_MaterialEditorErrorReported && !m_MaterialEditorError.empty())
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", m_MaterialEditorError.c_str());
+        if (ImGui::Button("Reload Material File"))
+            LoadMaterialEditor(registry, materialId);
+    }
+
+    void InspectorPanel::DrawRenderableInspector(PanelContext& context, Entity entity)
+    {
+        auto& registry = context.ActiveScene->GetRegistry();
+        if (!registry.Has<RenderableComponent>(entity))
+            return;
+        if (!ImGui::CollapsingHeader("Renderable", ImGuiTreeNodeFlags_DefaultOpen))
+            return;
+
+        RenderableComponent& renderable = registry.Get<RenderableComponent>(entity);
+        const auto resolveAsset = [&context](const AssetId& id) -> std::string {
+            if (!id.IsValid())
+                return "Unassigned";
+            if (context.Assets && context.Assets->IsInitialized())
+            {
+                if (const AssetRecord* record = context.Assets->Find(id))
+                    return record->RelativePath.generic_string();
+            }
+            return id.ToString();
+        };
+        const std::string model = resolveAsset(renderable.Model);
+        const std::string material = resolveAsset(renderable.Material);
+        ImGui::TextDisabled("Model: %s", model.c_str());
+        if (renderable.Model.IsValid())
+            ImGui::SetItemTooltip("%s", renderable.Model.ToString().c_str());
+        ImGui::TextDisabled("Material: %s", material.c_str());
+        if (renderable.Material.IsValid())
+            ImGui::SetItemTooltip("%s", renderable.Material.ToString().c_str());
+        if (context.Assets && context.Assets->IsInitialized())
+        {
+            if (ImGui::BeginCombo("Assign material", material.c_str()))
+            {
+                for (const AssetRecord& record : context.Assets->GetRecords())
+                {
+                    if (record.Type != AssetType::Material)
+                        continue;
+                    const std::string label = record.RelativePath.generic_string();
+                    const bool selected = renderable.Material == record.Id;
+                    if (ImGui::Selectable(label.c_str(), selected) && !selected)
+                    {
+                        renderable.Material = record.Id;
+                        LoadMaterialEditor(*context.Assets, record.Id);
+                        if (context.Owner)
+                            context.Owner->NotifyMaterialChanged();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::Button("New Material..."))
+                m_RequestNewMaterialPopup = true;
+            if (m_RequestNewMaterialPopup)
+            {
+                ImGui::OpenPopup("Create Material##Inspector");
+                m_RequestNewMaterialPopup = false;
+            }
+            if (ImGui::BeginPopupModal("Create Material##Inspector", nullptr,
+                    ImGuiWindowFlags_AlwaysAutoResize))
+            {
+                ImGui::TextUnformatted("Create a new material asset and assign it to this entity.");
+                ImGui::InputText("Asset path", m_NewMaterialPath, sizeof(m_NewMaterialPath));
+                ImGui::TextDisabled("The .artmat extension is added when omitted.");
+                if (ImGui::Button("Create"))
+                {
+                    MaterialFileData data;
+                    AssetId created;
+                    std::string error;
+                    if (CreateMaterialAsset(*context.Assets, m_NewMaterialPath, data, created, &error))
+                    {
+                        renderable.Material = created;
+                        LoadMaterialEditor(*context.Assets, created);
+                        if (context.Owner)
+                            context.Owner->NotifyMaterialChanged();
+                        if (context.ConsoleMessages)
+                            context.ConsoleMessages->push_back("Created material: " + std::string{m_NewMaterialPath});
+                        ImGui::CloseCurrentPopup();
+                    }
+                    else
+                    {
+                        m_MaterialEditorError = error;
+                        m_MaterialEditorErrorReported = true;
+                    }
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel"))
+                    ImGui::CloseCurrentPopup();
+                if (m_MaterialEditorErrorReported && !m_MaterialEditorError.empty())
+                    ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s",
+                        m_MaterialEditorError.c_str());
+                ImGui::EndPopup();
+            }
+        }
+        ImGui::DragScalar("Mesh index", ImGuiDataType_U32, &renderable.MeshIndex, 0.1f, nullptr, nullptr, "%u");
+        ImGui::Checkbox("Visible", &renderable.Visible);
+        ImGui::Checkbox("Cast shadows", &renderable.CastShadows);
+        ImGui::BeginDisabled();
+        bool skinned = renderable.Skinned;
+        ImGui::Checkbox("Skinned", &skinned);
+        ImGui::EndDisabled();
+        DrawMaterialEditor(context, renderable);
+    }
+
+    namespace
+    {
         void DrawCameraInspector(PanelContext& context, Entity entity)
         {
             auto& registry = context.ActiveScene->GetRegistry();
@@ -272,6 +572,7 @@ namespace Mofai::Editor
     {
         if (!IsOpen())
             return;
+        m_PreviewIcons.BeginFrame();
         ApplyPanelRedock(*this);
         if (!ImGui::Begin(GetName()))
         {
