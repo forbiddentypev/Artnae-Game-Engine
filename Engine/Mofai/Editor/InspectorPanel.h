@@ -10,13 +10,14 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace Mofai::Editor
 {
     class InspectorPanel final : public EditorPanel
     {
     public:
-        InspectorPanel() : EditorPanel("Inspector") {}
+        InspectorPanel() : EditorPanel("Properties") {}
         ~InspectorPanel() override;
         void Render(PanelContext& context) override;
         // Must be called before the borrowed Renderer/OpenGL context is destroyed.
@@ -26,8 +27,9 @@ namespace Mofai::Editor
 
     private:
         // Cached Euler angles let the rotation be edited in degrees while the Transform stores a quaternion.
-        // The cache is resynchronized whenever the transform changes outside the Inspector (e.g. gizmo drags).
+        // The cache is resynchronized whenever the transform changes outside Properties (e.g. gizmo drags).
         void SyncRotationCache(Entity entity, const Math::Quaternion& rotation);
+        void DrawMultiSelection(PanelContext& context, const std::vector<Entity>& selected);
         void DrawRenderableInspector(PanelContext& context, Entity entity);
         void LoadMaterialEditor(const AssetRegistry& registry, const AssetId& materialAsset);
         void DrawMaterialEditor(PanelContext& context, RenderableComponent& renderable);

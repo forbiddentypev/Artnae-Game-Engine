@@ -14,6 +14,7 @@
 #include <cmath>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace Mofai::Editor
 {
@@ -206,7 +207,7 @@ namespace Mofai::Editor
     }
 
     AssetsBrowserPanel::AssetsBrowserPanel()
-        : EditorPanel("Asset Browser")
+        : EditorPanel("Content Browser")
     {
     }
 
@@ -448,27 +449,48 @@ namespace Mofai::Editor
             static_cast<unsigned long long>(selected->Size),
             selected->Dependencies.size());
 
-        if (selected->Type == AssetType::Material && context.ActiveScene && context.Selection &&
-            *context.Selection && context.ActiveScene->GetRegistry().IsAlive(*context.Selection))
+        if (selected->Type == AssetType::Material && context.ActiveScene &&
+            (context.Selection || context.SelectedEntities))
         {
             auto& entityRegistry = context.ActiveScene->GetRegistry();
-            if (entityRegistry.Has<RenderableComponent>(*context.Selection))
+            std::vector<Entity> targets;
+            if (context.SelectedEntities && !context.SelectedEntities->empty())
+                targets = *context.SelectedEntities;
+            else if (context.Selection && *context.Selection)
+                targets.push_back(*context.Selection);
+            bool anyRenderable = false;
+            bool allAssigned = true;
+            for (const Entity entity : targets)
             {
-                RenderableComponent& renderable =
-                    entityRegistry.Get<RenderableComponent>(*context.Selection);
-                const bool assigned = renderable.Material == selectedId;
-                ImGui::BeginDisabled(assigned);
+                if (!entity || !entityRegistry.IsAlive(entity) ||
+                    !entityRegistry.Has<RenderableComponent>(entity))
+                    continue;
+                anyRenderable = true;
+                if (entityRegistry.Get<RenderableComponent>(entity).Material != selectedId)
+                    allAssigned = false;
+            }
+            if (anyRenderable)
+            {
+                ImGui::BeginDisabled(allAssigned);
                 if (ImGui::Button("Assign to Selected Entity"))
                 {
-                    renderable.Material = selectedId;
+                    for (const Entity entity : targets)
+                    {
+                        if (entity && entityRegistry.IsAlive(entity) &&
+                            entityRegistry.Has<RenderableComponent>(entity))
+                            entityRegistry.Get<RenderableComponent>(entity).Material = selectedId;
+                    }
                     if (context.Owner)
+                    {
                         context.Owner->NotifyMaterialChanged();
+                        context.Owner->NotifySceneChanged("Assign Material");
+                    }
                     if (context.ConsoleMessages)
                         context.ConsoleMessages->push_back(
                             "Assigned material: " + selected->RelativePath.generic_string());
                 }
                 ImGui::EndDisabled();
-                if (assigned)
+                if (allAssigned)
                     ImGui::TextDisabled("Assigned to the selected entity.");
             }
         }

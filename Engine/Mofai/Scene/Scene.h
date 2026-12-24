@@ -40,10 +40,10 @@ namespace Mofai
         }
 
         // Removes all Scene-created entities and invalidates their handles.
+        // Subsequent entity creation reuses indices from 0 upward.
         void Clear()
         {
-            for (const Entity entity : GetEntities())
-                m_Registry.Destroy(entity);
+            m_Registry.Clear();
         }
 
         [[nodiscard]] std::vector<Entity> GetEntities() const

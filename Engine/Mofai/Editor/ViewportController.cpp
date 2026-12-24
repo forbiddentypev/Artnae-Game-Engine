@@ -72,10 +72,43 @@ namespace Mofai::Editor
     void ViewportController::CancelGizmo() noexcept
     {
         if (m_GizmoScene)
-            (void)TransformMath::Restore(*m_GizmoScene, m_GizmoDrag.Snapshot);
+        {
+            if (!m_GizmoDrag.Snapshots.empty())
+            {
+                for (const TransformMath::Snapshot& snapshot : m_GizmoDrag.Snapshots)
+                    (void)TransformMath::Restore(*m_GizmoScene, snapshot);
+            }
+            else if (m_GizmoDrag.Snapshot.EntityId)
+                (void)TransformMath::Restore(*m_GizmoScene, m_GizmoDrag.Snapshot);
+        }
         m_GizmoScene = nullptr;
+        m_GizmoEntities.clear();
+        m_GizmoCommitPending = false;
         m_ActiveHandle = GizmoHandle::None;
         m_HoveredHandle = GizmoHandle::None;
+    }
+
+    void ViewportController::SetSnapEnabled(bool enabled) noexcept
+    {
+        m_SnapSettings.Enabled = enabled;
+    }
+
+    void ViewportController::SetSnapSettings(const TransformSnapSettings& settings) noexcept
+    {
+        m_SnapSettings = settings;
+        if (!std::isfinite(m_SnapSettings.TranslationStep) || m_SnapSettings.TranslationStep <= 0.0f)
+            m_SnapSettings.TranslationStep = 1.0f;
+        if (!std::isfinite(m_SnapSettings.RotationStepDegrees) || m_SnapSettings.RotationStepDegrees <= 0.0f)
+            m_SnapSettings.RotationStepDegrees = 15.0f;
+        if (!std::isfinite(m_SnapSettings.ScaleStep) || m_SnapSettings.ScaleStep <= 0.0f)
+            m_SnapSettings.ScaleStep = 0.25f;
+    }
+
+    bool ViewportController::ConsumeGizmoCommit() noexcept
+    {
+        const bool committed = m_GizmoCommitPending;
+        m_GizmoCommitPending = false;
+        return committed;
     }
 
     void ViewportController::SetGizmoTool(GizmoTool tool) noexcept
@@ -195,7 +228,65 @@ namespace Mofai::Editor
         Entity* selection,
         const Renderer* renderer)
     {
+        UpdateImpl(input, activeScene, nullptr, selection, renderer);
+    }
+
+    void ViewportController::Update(
+        const ViewportInput& input,
+        Scene* activeScene,
+        std::vector<Entity>* selectionSet,
+        Entity* primarySelection,
+        const Renderer* renderer)
+    {
+        UpdateImpl(input, activeScene, selectionSet, primarySelection, renderer);
+    }
+
+    void ViewportController::UpdateImpl(
+        const ViewportInput& input,
+        Scene* activeScene,
+        std::vector<Entity>* selectionSet,
+        Entity* primarySelection,
+        const Renderer* renderer)
+    {
         m_EscapeConsumed = false;
+        const auto collectSelection = [&]() {
+            std::vector<Entity> selected;
+            if (selectionSet && !selectionSet->empty())
+                selected = *selectionSet;
+            else if (primarySelection && *primarySelection)
+                selected.push_back(*primarySelection);
+            return selected;
+        };
+        const auto assignSingle = [&](Entity entity) {
+            if (selectionSet)
+            {
+                selectionSet->clear();
+                if (entity)
+                    selectionSet->push_back(entity);
+            }
+            if (primarySelection)
+                *primarySelection = entity;
+        };
+        const auto applyPick = [&](Entity picked) {
+            if (!input.AdditiveSelection || !picked || !selectionSet)
+            {
+                assignSingle(picked);
+                return;
+            }
+            auto found = std::find(selectionSet->begin(), selectionSet->end(), picked);
+            if (found != selectionSet->end())
+            {
+                selectionSet->erase(found);
+                if (primarySelection && *primarySelection == picked)
+                    *primarySelection = selectionSet->empty() ? Entity{} : selectionSet->front();
+            }
+            else
+            {
+                selectionSet->push_back(picked);
+                if (primarySelection)
+                    *primarySelection = picked;
+            }
+        };
 
         const bool validViewportSize = std::isfinite(input.ViewportWidth) &&
             std::isfinite(input.ViewportHeight) &&
@@ -227,13 +318,27 @@ namespace Mofai::Editor
 
         if (IsInteracting())
         {
-            if (IsGizmoDragging() &&
-                (activeScene != m_GizmoScene || !selection || *selection != m_GizmoDrag.Snapshot.EntityId ||
-                    !activeScene || !activeScene->GetRegistry().IsAlive(*selection) ||
-                    activeScene->GetParent(*selection) != m_GizmoDrag.Snapshot.Parent))
+            if (IsGizmoDragging())
             {
-                CancelInteraction();
-                return;
+                bool validDrag = activeScene && activeScene == m_GizmoScene && !m_GizmoEntities.empty() &&
+                    collectSelection() == m_GizmoEntities;
+                if (validDrag)
+                {
+                    for (const TransformMath::Snapshot& snapshot : m_GizmoDrag.Snapshots)
+                    {
+                        if (!activeScene->GetRegistry().IsAlive(snapshot.EntityId) ||
+                            activeScene->GetParent(snapshot.EntityId) != snapshot.Parent)
+                        {
+                            validDrag = false;
+                            break;
+                        }
+                    }
+                }
+                if (!validDrag)
+                {
+                    CancelInteraction();
+                    return;
+                }
             }
             if (input.Escape.Pressed)
             {
@@ -247,13 +352,23 @@ namespace Mofai::Editor
             {
                 if (std::isfinite(input.PointerPosition.x) && std::isfinite(input.PointerPosition.y))
                 {
-                    Transform result;
-                    if (TransformGizmo::EvaluateDrag(m_GizmoDrag, m_Camera, input.PointerPosition, result))
-                        activeScene->GetRegistry().Get<Transform>(*selection) = result;
+                    std::vector<Transform> results;
+                    if (TransformGizmo::EvaluateDrag(
+                            m_GizmoDrag, m_Camera, input.PointerPosition, results) &&
+                        results.size() == m_GizmoEntities.size())
+                    {
+                        for (std::size_t index = 0; index < results.size(); ++index)
+                        {
+                            if (activeScene->GetRegistry().IsAlive(m_GizmoEntities[index]))
+                                activeScene->GetRegistry().Get<Transform>(m_GizmoEntities[index]) = results[index];
+                        }
+                    }
                 }
                 if (!activeButton.Down || activeButton.Released)
                 {
+                    m_GizmoCommitPending = true;
                     m_GizmoScene = nullptr; // Commit the last valid transform.
+                    m_GizmoEntities.clear();
                     m_ActiveHandle = GizmoHandle::None;
                     m_HoveredHandle = GizmoHandle::None;
                     EndGesture();
@@ -280,16 +395,17 @@ namespace Mofai::Editor
             {
                 const auto ray = m_Camera.ScreenPointToRay(input.PointerPosition.x, input.PointerPosition.y);
                 const auto candidates = BuildViewportPickCandidates(*activeScene, *renderer);
-                *selection = PickViewport(ray, candidates).EntityId;
+                applyPick(PickViewport(ray, candidates).EntityId);
             }
             m_PickPending = false;
             m_PickScene = nullptr;
         };
 
         m_HoveredHandle = GizmoHandle::None;
+        const std::vector<Entity> selected = collectSelection();
         GizmoFrame gizmoFrame;
-        const bool hasGizmo = activeScene && selection && *selection &&
-            TransformGizmo::MakeFrame(*activeScene, *selection, m_Camera, m_GizmoSpace, gizmoFrame);
+        const bool hasGizmo = activeScene && !selected.empty() &&
+            TransformGizmo::MakeFrame(*activeScene, selected, m_Camera, m_GizmoSpace, gizmoFrame);
         if (hasGizmo && input.Hovered && !input.AltDown)
             m_HoveredHandle = TransformGizmo::HitTest(gizmoFrame, m_GizmoTool, m_Camera, input.PointerPosition);
 
@@ -301,7 +417,8 @@ namespace Mofai::Editor
                 m_EscapeConsumed = true;
                 return;
             }
-            const bool cancelled = activeScene != m_PickScene || !selection ||
+            const bool cancelled = activeScene != m_PickScene ||
+                (selectionSet ? collectSelection() != selected : false) ||
                 input.Right.Pressed || input.Middle.Pressed || input.AltDown ||
                 !insideImage() || glm::length(input.PointerPosition - m_PickStart) >= m_ClickThreshold;
             if (cancelled)
@@ -328,10 +445,13 @@ namespace Mofai::Editor
 
         if (!m_PickPending && input.Left.Pressed && !input.AltDown &&
             !input.Right.Pressed && !input.Middle.Pressed && m_HoveredHandle != GizmoHandle::None && hasGizmo &&
-            TransformGizmo::BeginDrag(*activeScene, *selection, gizmoFrame, m_GizmoTool, m_GizmoSpace,
+            TransformGizmo::BeginDrag(*activeScene, selected, gizmoFrame, m_GizmoTool, m_GizmoSpace,
                 m_HoveredHandle, m_Camera, input.PointerPosition, m_GizmoDrag))
         {
+            m_GizmoDrag.Snap = m_SnapSettings;
             m_GizmoScene = activeScene;
+            m_GizmoEntities = selected;
+            m_GizmoCommitPending = false;
             m_ActiveHandle = m_HoveredHandle;
             const auto state = m_GizmoTool == GizmoTool::Translate ? ViewportInteractionState::GizmoDragTranslate :
                 m_GizmoTool == GizmoTool::Rotate ? ViewportInteractionState::GizmoDragRotate :
@@ -362,7 +482,7 @@ namespace Mofai::Editor
             return;
         }
         if (!m_PickPending && input.Left.Pressed && !input.AltDown &&
-            activeScene && selection && insideImage())
+            activeScene && (selectionSet || primarySelection) && insideImage())
         {
             m_PickPending = true;
             m_PickStart = input.PointerPosition;

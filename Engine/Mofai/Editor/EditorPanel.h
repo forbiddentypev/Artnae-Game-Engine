@@ -30,6 +30,8 @@ namespace Mofai::Editor
         Project* ActiveProject = nullptr;
         AssetRegistry* Assets = nullptr;
         Entity* Selection = nullptr;
+        // Optional full multi-selection set; Selection remains the primary/first entity.
+        std::vector<Entity>* SelectedEntities = nullptr;
         std::vector<std::string>* ConsoleMessages = nullptr;
         const std::vector<Scripting::BuildDiagnostic>* BuildDiagnostics = nullptr;
         CodeEditorPanel* CodeEditor = nullptr;

@@ -8,7 +8,7 @@
 
 namespace Mofai::Editor
 {
-    // Human-readable label shared by the Hierarchy and Inspector: the entity's NameComponent
+    // Human-readable label shared by the Hierarchy and Properties: the entity's NameComponent
     // when set, otherwise a stable fallback derived from its registry index.
     [[nodiscard]] inline std::string GetEntityDisplayName(const Scene& scene, Entity entity)
     {

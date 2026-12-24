@@ -2,6 +2,9 @@
 
 #include "EditorPanel.h"
 
+#include <string>
+#include <vector>
+
 namespace Mofai::Editor
 {
     class SceneHierarchyPanel final : public EditorPanel
@@ -11,6 +14,15 @@ namespace Mofai::Editor
         void Render(PanelContext& context) override;
 
     private:
-        static void DrawEntity(PanelContext& context, Entity entity);
+        [[nodiscard]] bool MatchesFilter(const Scene& scene, Entity entity) const;
+        [[nodiscard]] bool HasMatchingDescendant(const Scene& scene, Entity entity) const;
+        void DrawEntity(PanelContext& context, Entity entity, const std::vector<Entity>& flattened);
+        void DrawRenamePopup(PanelContext& context);
+
+        char m_Filter[96]{};
+        Entity m_SelectionAnchor;
+        Entity m_RenameEntity;
+        char m_RenameBuffer[128]{};
+        bool m_RequestRenamePopup = false;
     };
 }

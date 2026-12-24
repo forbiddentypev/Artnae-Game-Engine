@@ -577,9 +577,16 @@ void main() { FragColor = u_Tint; }
     bool ViewportRenderer::DrawGizmo(
         Renderer& renderer, const Scene& scene, Entity selection, const ViewportController& controller) noexcept
     {
+        return DrawGizmo(renderer, scene, std::vector<Entity>{selection}, controller);
+    }
+
+    bool ViewportRenderer::DrawGizmo(
+        Renderer& renderer, const Scene& scene, const std::vector<Entity>& selections,
+        const ViewportController& controller) noexcept
+    {
         GizmoFrame frame;
-        if (!m_GizmoReady || !selection ||
-            !TransformGizmo::MakeFrame(scene, selection, controller.GetCamera(), controller.GetGizmoSpace(), frame))
+        if (!m_GizmoReady || selections.empty() ||
+            !TransformGizmo::MakeFrame(scene, selections, controller.GetCamera(), controller.GetGizmoSpace(), frame))
             return true;
 
         constexpr GizmoHandle axes[]{GizmoHandle::X, GizmoHandle::Y, GizmoHandle::Z};
@@ -753,7 +760,8 @@ void main() { FragColor = u_Tint; }
         const Scene* scene,
         const ViewportController& controller,
         std::string* error,
-        Entity selection) noexcept
+        Entity selection,
+        const std::vector<Entity>* selections) noexcept
     {
         if (error)
             error->clear();
@@ -861,8 +869,14 @@ void main() { FragColor = u_Tint; }
             (void)renderer.DrawScene(*scene, view, projection);
         }
 
-        if (drawSucceeded && scene && !DrawGizmo(renderer, *scene, selection, controller))
-            failRender("Could not draw the viewport gizmo.");
+        if (drawSucceeded && scene)
+        {
+            const bool gizmoDrawn = selections && !selections->empty()
+                ? DrawGizmo(renderer, *scene, *selections, controller)
+                : DrawGizmo(renderer, *scene, selection, controller);
+            if (!gizmoDrawn)
+                failRender("Could not draw the viewport gizmo.");
+        }
 
         const bool ended = renderer.EndRenderTarget();
         if (!ended && drawSucceeded)

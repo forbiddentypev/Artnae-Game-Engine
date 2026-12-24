@@ -350,6 +350,7 @@ add_custom_command(
 
 add_library(MofaiEditor STATIC
     Mofai/Editor/TransformGizmo.cpp
+    Mofai/Editor/UndoHistory.cpp
     Mofai/Editor/ViewportPicking.cpp
     Mofai/Editor/TransformMath.cpp
     Mofai/Editor/MofaiTheme.cpp

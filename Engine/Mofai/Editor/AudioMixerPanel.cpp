@@ -34,7 +34,7 @@ namespace Mofai::Editor
         ImGui::Text("Scene sources: %zu", sourceCount);
         if (sourceCount == 0)
         {
-            ImGui::TextDisabled("Add an Audio Source component in the Inspector to begin.");
+            ImGui::TextDisabled("Add an Audio Source component in Properties to begin.");
             ImGui::End();
             return;
         }

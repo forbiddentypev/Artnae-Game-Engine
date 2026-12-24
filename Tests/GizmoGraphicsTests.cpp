@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -122,6 +123,114 @@ void main() { color = u_Tint; }
     REQUIRE(movedActive[0] > 200);
     REQUIRE(movedActive[1] > hover[1]);
     controller.CancelInteraction();
+    viewport.Shutdown(renderer);
+    renderer.DestroyMaterial(material);
+    REQUIRE(renderer.DestroyShader(shader, &error));
+    renderer.DestroyMesh(mesh);
+    renderer.DestroyRenderTarget(target);
+    REQUIRE(glGetError() == GL_NO_ERROR);
+}
+
+
+TEST_CASE("Viewport additive picking builds a multi-selection and renders the shared gizmo")
+{
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
+    if (!std::getenv("MF_REQUIRE_GRAPHICS_TEST") && !std::getenv("DISPLAY") &&
+        !std::getenv("WAYLAND_DISPLAY"))
+        SKIP("No display available for multi-selection graphics test.");
+
+    Window window;
+    Renderer renderer;
+    std::string error;
+    REQUIRE(window.Create(WindowProperties{"Multi-selection test", 320, 240, false, true}, &error));
+    REQUIRE(renderer.Create(window, &error));
+    RenderTargetHandle target;
+    RenderTargetView view;
+    REQUIRE(renderer.CreateRenderTarget(320, 240, target, &error));
+    REQUIRE(renderer.GetRenderTargetView(target, view));
+    constexpr const char* vertex = R"glsl(
+#version 330 core
+layout(location=0) in vec3 p;
+uniform mat4 u_Model, u_View, u_Projection;
+void main() { gl_Position = u_Projection * u_View * u_Model * vec4(p, 1); }
+)glsl";
+    constexpr const char* fragment = R"glsl(
+#version 330 core
+uniform vec4 u_Tint;
+out vec4 color;
+void main() { color = u_Tint; }
+)glsl";
+    ShaderHandle shader;
+    MaterialHandle material;
+    REQUIRE(renderer.CreateShader(vertex, fragment, shader, &error));
+    REQUIRE(renderer.CreateMaterial({shader, {0, 1, 0, 1}, {}}, material, &error));
+    constexpr RenderColor white{1,1,1,1};
+    const std::array<RenderVertex, 4> vertices{{
+        {{-0.35f,-0.35f,0},white,{}}, {{0.35f,-0.35f,0},white,{}},
+        {{0.35f,0.35f,0},white,{}}, {{-0.35f,0.35f,0},white,{}}
+    }};
+    constexpr std::array<std::uint32_t, 6> indices{0,1,2,0,2,3};
+    MeshHandle mesh;
+    REQUIRE(renderer.CreateMesh(vertices, indices, mesh, &error));
+
+    Scene scene;
+    const Entity first = scene.CreateEntity("First");
+    const Entity second = scene.CreateEntity("Second");
+    scene.GetRegistry().Get<Transform>(first).Position = {-0.8f, 0.0f, 0.0f};
+    scene.GetRegistry().Get<Transform>(second).Position = {0.8f, 0.0f, 0.0f};
+    for (const Entity entity : {first, second})
+    {
+        auto& component = scene.GetRegistry().Emplace<MeshRenderer>(entity);
+        component.Mesh = mesh;
+        component.Material = material;
+    }
+    Ed::ViewportController controller;
+    controller.GetCamera().SetViewportSize(320, 240);
+    std::vector<Entity> selection;
+    Entity primary;
+    const auto screenPoint = [&](Entity entity) {
+        Math::Vector2 point;
+        REQUIRE(controller.GetCamera().WorldToScreen(
+            Math::Vector3{scene.GetWorldTransform(entity)[3]}, point));
+        return point;
+    };
+    const auto click = [&](const Math::Vector2& point, bool additive) {
+        Ed::ViewportInput input;
+        input.Valid = input.Hovered = input.WindowFocused = true;
+        input.ViewportWidth = 320.0f;
+        input.ViewportHeight = 240.0f;
+        input.PointerPosition = point;
+        input.AdditiveSelection = additive;
+        input.Left = {true, true, false};
+        controller.Update(input, &scene, &selection, &primary, &renderer);
+        input.Left = {false, false, true};
+        controller.Update(input, &scene, &selection, &primary, &renderer);
+    };
+
+    click(screenPoint(first), false);
+    REQUIRE(selection == std::vector<Entity>{first});
+    REQUIRE(primary == first);
+
+    click(screenPoint(second), true);
+    REQUIRE(selection == std::vector<Entity>{first, second});
+    REQUIRE(primary == second);
+
+    click(screenPoint(first), true);
+    REQUIRE(selection == std::vector<Entity>{second});
+    REQUIRE(primary == second);
+
+    click(screenPoint(first), false);
+    REQUIRE(selection == std::vector<Entity>{first});
+    REQUIRE(primary == first);
+    primary = selection.front();
+    REQUIRE(controller.ConsumeGizmoCommit() == false);
+
+    Ed::ViewportRenderer viewport;
+    REQUIRE(viewport.Initialize(renderer, &error));
+    REQUIRE(viewport.Render(renderer, target, &scene, controller, &error, primary, &selection));
+    REQUIRE(error.empty());
+    REQUIRE(glGetError() == GL_NO_ERROR);
     viewport.Shutdown(renderer);
     renderer.DestroyMaterial(material);
     REQUIRE(renderer.DestroyShader(shader, &error));

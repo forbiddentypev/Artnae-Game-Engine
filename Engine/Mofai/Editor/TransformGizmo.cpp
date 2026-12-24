@@ -73,15 +73,39 @@ namespace Mofai::Editor::TransformGizmo
 
     bool MakeFrame(const Scene& scene, Entity entity, const EditorCamera& camera, GizmoSpace space, GizmoFrame& frame)
     {
-        Math::Matrix4 world;
-        if (!TransformMath::GetWorldMatrix(scene, entity, world))
+        return MakeFrame(scene, std::vector<Entity>{entity}, camera, space, frame);
+    }
+
+    bool MakeFrame(
+        const Scene& scene,
+        const std::vector<Entity>& entities,
+        const EditorCamera& camera,
+        GizmoSpace space,
+        GizmoFrame& frame)
+    {
+        if (entities.empty())
             return false;
         GizmoFrame candidate;
-        candidate.Pivot = Math::Vector3{world[3]};
+        Math::Vector3 pivot{0.0f};
+        Math::Matrix4 firstWorld{1.0f};
+        bool hasFirst = false;
+        for (const Entity entity : entities)
+        {
+            Math::Matrix4 world;
+            if (!TransformMath::GetWorldMatrix(scene, entity, world))
+                return false;
+            if (!hasFirst)
+            {
+                firstWorld = world;
+                hasFirst = true;
+            }
+            pivot += Math::Vector3{world[3]};
+        }
+        candidate.Pivot = pivot / static_cast<float>(entities.size());
         if (space == GizmoSpace::Local)
         {
             Transform transform;
-            if (!TransformMath::Decompose(world, transform))
+            if (!TransformMath::Decompose(firstWorld, transform))
                 return false;
             candidate.Orientation = transform.Rotation;
         }
@@ -155,12 +179,27 @@ namespace Mofai::Editor::TransformGizmo
         GizmoSpace space, GizmoHandle handle, const EditorCamera& camera,
         const Math::Vector2& pointer, GizmoDrag& drag)
     {
-        if (!Finite(pointer) || handle == GizmoHandle::None ||
+        return BeginDrag(scene, std::vector<Entity>{entity}, frame, tool, space, handle, camera, pointer, drag);
+    }
+
+    bool BeginDrag(
+        const Scene& scene, const std::vector<Entity>& entities, const GizmoFrame& frame,
+        GizmoTool tool, GizmoSpace space, GizmoHandle handle, const EditorCamera& camera,
+        const Math::Vector2& pointer, GizmoDrag& drag)
+    {
+        if (entities.empty() || !Finite(pointer) || handle == GizmoHandle::None ||
             (handle == GizmoHandle::Center && tool != GizmoTool::Scale))
             return false;
         GizmoDrag candidate;
-        if (!TransformMath::Capture(scene, entity, candidate.Snapshot))
-            return false;
+        candidate.Snapshots.reserve(entities.size());
+        for (const Entity entity : entities)
+        {
+            TransformMath::Snapshot snapshot;
+            if (!TransformMath::Capture(scene, entity, snapshot))
+                return false;
+            candidate.Snapshots.push_back(snapshot);
+        }
+        candidate.Snapshot = candidate.Snapshots.front();
         candidate.Frame = frame;
         candidate.Tool = tool;
         candidate.Space = space;
@@ -179,23 +218,50 @@ namespace Mofai::Editor::TransformGizmo
                 glm::length(b - a) < 5.0f)
                 return false;
         }
-        drag = candidate;
+        drag = std::move(candidate);
         return true;
     }
 
-    bool EvaluateDrag(
-        GizmoDrag& drag, const EditorCamera& camera, const Math::Vector2& pointer, Transform& result) noexcept
+    namespace
     {
-        if (!Finite(pointer))
+        float SnapStep(float value, float fallback) noexcept
+        {
+            return std::isfinite(value) && value > 0.0f ? value : fallback;
+        }
+    }
+
+    bool EvaluateDrag(
+        GizmoDrag& drag, const EditorCamera& camera, const Math::Vector2& pointer,
+        std::vector<Transform>& results) noexcept
+    {
+        if (!Finite(pointer) || drag.Snapshots.empty())
             return false;
         const auto axis = WorldAxis(drag.Frame, drag.Handle);
         const auto ray = camera.ScreenPointToRay(pointer.x, pointer.y);
+        std::vector<Transform> evaluated;
+        evaluated.reserve(drag.Snapshots.size());
+
         if (drag.Tool == GizmoTool::Translate)
         {
-            float current;
-            return AxisParameter(ray, drag.Frame.Pivot, axis, current) &&
-                TransformMath::SetWorldPosition(drag.Snapshot,
-                    drag.Frame.Pivot + axis * (current - drag.StartAxis), result);
+            float current = 0.0f;
+            if (!AxisParameter(ray, drag.Frame.Pivot, axis, current))
+                return false;
+            float distance = current - drag.StartAxis;
+            if (drag.Snap.Enabled)
+            {
+                const float step = SnapStep(drag.Snap.TranslationStep, 1.0f);
+                distance = std::round(distance / step) * step;
+            }
+            for (const TransformMath::Snapshot& snapshot : drag.Snapshots)
+            {
+                Transform result;
+                const Math::Vector3 initialPosition{snapshot.InitialWorld[3]};
+                if (!TransformMath::SetWorldPosition(snapshot, initialPosition + axis * distance, result))
+                    return false;
+                evaluated.push_back(result);
+            }
+            results = std::move(evaluated);
+            return true;
         }
         if (drag.Tool == GizmoTool::Rotate)
         {
@@ -209,16 +275,32 @@ namespace Mofai::Editor::TransformGizmo
             if (step < -Pi) step += 2.0f * Pi;
             drag.TotalAngle += step;
             drag.PreviousAngle = angle;
-            const auto delta = glm::angleAxis(drag.TotalAngle,
-                drag.Space == GizmoSpace::Local ? Axis(drag.Handle) : axis);
-            return drag.Space == GizmoSpace::Local
-                ? TransformMath::RotateLocal(drag.Snapshot.InitialLocal, delta, result)
-                : TransformMath::RotateWorld(drag.Snapshot, delta, drag.Frame.Pivot, result);
+            float appliedAngle = drag.TotalAngle;
+            if (drag.Snap.Enabled)
+            {
+                const float snapStep = SnapStep(drag.Snap.RotationStepDegrees, 15.0f) * Pi / 180.0f;
+                appliedAngle = std::round(appliedAngle / snapStep) * snapStep;
+            }
+            const auto localDelta = glm::angleAxis(appliedAngle, Axis(drag.Handle));
+            const auto worldDelta = glm::angleAxis(appliedAngle, axis);
+            for (const TransformMath::Snapshot& snapshot : drag.Snapshots)
+            {
+                Transform result;
+                const bool ok = drag.Space == GizmoSpace::Local
+                    ? TransformMath::RotateLocal(snapshot.InitialLocal, localDelta, result)
+                    : TransformMath::RotateWorld(snapshot, worldDelta, drag.Frame.Pivot, result);
+                if (!ok)
+                    return false;
+                evaluated.push_back(result);
+            }
+            results = std::move(evaluated);
+            return true;
         }
+
         Math::Vector2 center, end;
         if (!camera.WorldToScreen(drag.Frame.Pivot, center))
             return false;
-        float amount;
+        float amount = 0.0f;
         if (drag.Handle == GizmoHandle::Center)
         {
             const auto delta = pointer - drag.StartPointer;
@@ -236,12 +318,45 @@ namespace Mofai::Editor::TransformGizmo
         }
         if (!std::isfinite(amount))
             return false;
-        const float factor = std::clamp(1.0f + amount, MinimumScaleFactor, MaximumScaleFactor);
+        float factor = std::clamp(1.0f + amount, MinimumScaleFactor, MaximumScaleFactor);
+        if (drag.Snap.Enabled)
+        {
+            const float snapStep = SnapStep(drag.Snap.ScaleStep, 0.25f);
+            const float snapped = 1.0f + std::round((factor - 1.0f) / snapStep) * snapStep;
+            factor = std::clamp(snapped, MinimumScaleFactor, MaximumScaleFactor);
+        }
         Math::Vector3 factors{factor};
         if (drag.Handle != GizmoHandle::Center)
             factors = Math::Vector3{1.0f} + Axis(drag.Handle) * (factor - 1.0f);
-        return drag.Space == GizmoSpace::Local
-            ? TransformMath::ScaleLocal(drag.Snapshot.InitialLocal, factors, result)
-            : TransformMath::ScaleWorld(drag.Snapshot, factors, drag.Frame.Pivot, result);
+        for (const TransformMath::Snapshot& snapshot : drag.Snapshots)
+        {
+            Transform result;
+            const bool ok = drag.Space == GizmoSpace::Local
+                ? TransformMath::ScaleLocal(snapshot.InitialLocal, factors, result)
+                : TransformMath::ScaleWorld(snapshot, factors, drag.Frame.Pivot, result);
+            if (!ok)
+                return false;
+            evaluated.push_back(result);
+        }
+        results = std::move(evaluated);
+        return true;
+    }
+
+    bool EvaluateDrag(
+        GizmoDrag& drag, const EditorCamera& camera, const Math::Vector2& pointer,
+        Transform& result) noexcept
+    {
+        if (drag.Snapshots.empty())
+        {
+            if (!drag.Snapshot.EntityId)
+                return false;
+            drag.Snapshots.push_back(drag.Snapshot);
+        }
+        std::vector<Transform> results;
+        if (!EvaluateDrag(drag, camera, pointer, results) || results.empty())
+            return false;
+        result = results.front();
+        drag.Snapshot = drag.Snapshots.front();
+        return true;
     }
 }

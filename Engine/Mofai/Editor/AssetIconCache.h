@@ -29,7 +29,7 @@ namespace Mofai::Editor
         RasterizedIcon& icon,
         std::string* error = nullptr);
 
-    // Owns the GPU textures used by the Asset Browser: category icons and real image thumbnails.
+    // Owns the GPU textures used by the Content Browser: category icons and real image thumbnails.
     // The cache borrows the Renderer; Release() must be called before the renderer/GL context is destroyed.
     class AssetIconCache
     {

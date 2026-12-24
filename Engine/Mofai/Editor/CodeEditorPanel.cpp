@@ -1182,7 +1182,7 @@ namespace Mofai::Editor
             {
                 if (m_DefaultDockId == 0)
                     m_DefaultDockId = ImGui::GetWindowDockID();
-                ImGui::TextDisabled("Double-click a .cpp or .h file in the Asset Browser to open it.");
+                ImGui::TextDisabled("Double-click a .cpp or .h file in the Content Browser to open it.");
             }
             ImGui::End();
             SetOpen(open);

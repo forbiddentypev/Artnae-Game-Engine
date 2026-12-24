@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace Mofai
 {
@@ -114,7 +115,8 @@ namespace Mofai::Editor
             const Scene* scene,
             const ViewportController& controller,
             std::string* error = nullptr,
-            Entity selection = {}) noexcept;
+            Entity selection = {},
+            const std::vector<Entity>* selections = nullptr) noexcept;
 
     private:
         void TryDestroyResources(Renderer& renderer) noexcept;
@@ -122,6 +124,9 @@ namespace Mofai::Editor
         [[nodiscard]] bool InitializeGizmo(Renderer& renderer, std::string& error);
         [[nodiscard]] bool DrawGizmo(
             Renderer& renderer, const Scene& scene, Entity selection, const ViewportController& controller) noexcept;
+        [[nodiscard]] bool DrawGizmo(
+            Renderer& renderer, const Scene& scene, const std::vector<Entity>& selections,
+            const ViewportController& controller) noexcept;
         [[nodiscard]] bool CreateEnvironmentShader(
             Renderer& renderer,
             std::string_view vertexSource,

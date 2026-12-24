@@ -4,6 +4,7 @@
 #include "TransformMath.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace Mofai::Editor
 {
@@ -18,9 +19,19 @@ namespace Mofai::Editor
         float Size = 1.0f;
     };
 
+    struct TransformSnapSettings
+    {
+        bool Enabled = false;
+        float TranslationStep = 1.0f;
+        float RotationStepDegrees = 15.0f;
+        float ScaleStep = 0.25f;
+    };
+
     struct GizmoDrag
     {
         TransformMath::Snapshot Snapshot;
+        // Multi-selection drags retain one snapshot per selected entity.
+        std::vector<TransformMath::Snapshot> Snapshots;
         GizmoFrame Frame;
         GizmoTool Tool = GizmoTool::Translate;
         GizmoSpace Space = GizmoSpace::World;
@@ -30,6 +41,7 @@ namespace Mofai::Editor
         float StartAxis = 0.0f;
         float PreviousAngle = 0.0f;
         float TotalAngle = 0.0f;
+        TransformSnapSettings Snap;
     };
 
     namespace TransformGizmo
@@ -42,6 +54,10 @@ namespace Mofai::Editor
         [[nodiscard]] bool MakeFrame(
             const Scene& scene, Entity entity, const EditorCamera& camera, GizmoSpace space,
             GizmoFrame& frame);
+        // Multi-selection frames pivot at the average world position; local orientation uses the first entity.
+        [[nodiscard]] bool MakeFrame(
+            const Scene& scene, const std::vector<Entity>& entities, const EditorCamera& camera,
+            GizmoSpace space, GizmoFrame& frame);
         [[nodiscard]] GizmoHandle HitTest(
             const GizmoFrame& frame, GizmoTool tool, const EditorCamera& camera,
             const Math::Vector2& pointer, float tolerance = 7.0f) noexcept;
@@ -49,9 +65,17 @@ namespace Mofai::Editor
             const Scene& scene, Entity entity, const GizmoFrame& frame, GizmoTool tool,
             GizmoSpace space, GizmoHandle handle, const EditorCamera& camera,
             const Math::Vector2& pointer, GizmoDrag& drag);
+        [[nodiscard]] bool BeginDrag(
+            const Scene& scene, const std::vector<Entity>& entities, const GizmoFrame& frame,
+            GizmoTool tool, GizmoSpace space, GizmoHandle handle, const EditorCamera& camera,
+            const Math::Vector2& pointer, GizmoDrag& drag);
         // Updates only the drag's angle tracking and the output. The scene is written by the controller.
         [[nodiscard]] bool EvaluateDrag(
             GizmoDrag& drag, const EditorCamera& camera, const Math::Vector2& pointer,
             Transform& result) noexcept;
+        // Evaluates the shared transform delta for every snapshot in a single- or multi-selection drag.
+        [[nodiscard]] bool EvaluateDrag(
+            GizmoDrag& drag, const EditorCamera& camera, const Math::Vector2& pointer,
+            std::vector<Transform>& results) noexcept;
     }
 }

@@ -22,7 +22,7 @@ namespace Mofai::Editor
     {
         constexpr const char* DockspaceName = "MofaiEditorDockspace";
         // Increment when the default dock layout changes so persisted layouts migrate once.
-        constexpr const char* LayoutSchemaVersion = "2";
+        constexpr const char* LayoutSchemaVersion = "3";
         constexpr const char* LayoutVersionSuffix = ".version";
 
         constexpr std::array<const char*, 13> PanelNames = {
@@ -30,8 +30,8 @@ namespace Mofai::Editor
             "Game",
             "Hierarchy",
             "Asset Tree",
-            "Inspector",
-            "Asset Browser",
+            "Properties",
+            "Content Browser",
             "Console",
             "Audio Mixer",
             "Particle Preview",
@@ -80,7 +80,7 @@ namespace Mofai::Editor
         m_ParticlePreviewPanel.SetOpen(false);
         m_NavigationPanel.SetOpen(false);
         m_TerrainPanel.SetOpen(false);
-        // The Asset Tree is opt-in from the Panels menu; the Asset Browser stays in the default workspace.
+        // The Asset Tree is opt-in from the Panels menu; the Content Browser stays in the default workspace.
         m_AssetTreePanel.SetOpen(false);
     }
 
@@ -109,6 +109,9 @@ namespace Mofai::Editor
         m_EditScene = m_ActiveScene = scene;
         m_SceneFile.clear();
         m_Selection = {};
+        m_SelectedEntities.clear();
+        ClearUndoHistory();
+        SyncHistoryBaseline();
     }
 
     bool Editor::StartPlay(std::string* error)
@@ -150,7 +153,9 @@ namespace Mofai::Editor
         m_ViewportController.CancelInteraction();
         m_ObjectCreationWindow.Close();
         m_EditSelection = m_Selection;
+        m_EditSelectedEntities = m_SelectedEntities;
         m_Selection = {};
+        m_SelectedEntities.clear();
         m_PlayScene = std::move(scene);
         m_PlayRuntime = std::move(runtime);
         m_ActiveScene = m_PlayScene.get();
@@ -179,10 +184,25 @@ namespace Mofai::Editor
         m_PlayRuntime.reset();
         m_PlayScene.reset();
         m_ActiveScene = m_EditScene;
-        m_Selection = m_EditScene && m_EditScene->GetRegistry().IsAlive(m_EditSelection) ? m_EditSelection : Entity{};
+        m_Selection = {};
+        m_SelectedEntities.clear();
+        if (m_EditScene)
+        {
+            std::vector<Entity> restored;
+            for (const Entity entity : m_EditSelectedEntities)
+            {
+                if (entity && m_EditScene->GetRegistry().IsAlive(entity))
+                    restored.push_back(entity);
+            }
+            if (restored.empty() && m_EditSelection && m_EditScene->GetRegistry().IsAlive(m_EditSelection))
+                restored.push_back(m_EditSelection);
+            (void)SetSelectedEntities(std::move(restored));
+        }
         m_EditSelection = {};
+        m_EditSelectedEntities.clear();
         m_PlayAccumulator = 0;
         m_PlayState = PlayState::Editing;
+        SyncHistoryBaseline();
     }
 
     void Editor::TickPlay(float seconds)
@@ -256,7 +276,10 @@ namespace Mofai::Editor
         for (const auto& warning : warnings) AddConsoleMessage(warning);
         m_ViewportController.CancelInteraction();
         m_Selection = {};
+        m_SelectedEntities.clear();
         m_SceneFile = file;
+        ClearUndoHistory();
+        SyncHistoryBaseline();
         return true;
     }
 
@@ -289,7 +312,10 @@ namespace Mofai::Editor
         m_PreviewErrorReported = false;
         m_EditScene->Clear();
         m_Selection = {};
+        m_SelectedEntities.clear();
         m_SceneFile.clear();
+        ClearUndoHistory();
+        SyncHistoryBaseline();
         if (const auto* project = GetActiveProject(); project && !project->GetSettings().StartupScene.empty())
         {
             std::string error;
@@ -298,16 +324,132 @@ namespace Mofai::Editor
         }
     }
 
+    bool Editor::IsSelected(Entity entity) const noexcept
+    {
+        if (!entity)
+            return false;
+        return std::find(m_SelectedEntities.begin(), m_SelectedEntities.end(), entity) !=
+            m_SelectedEntities.end();
+    }
+
     bool Editor::SetSelection(Entity entity) noexcept
     {
         if (entity && (!m_ActiveScene || !m_ActiveScene->GetRegistry().IsAlive(entity)))
             return false;
-        if (m_Selection != entity)
+        const bool changed = m_Selection != entity || m_SelectedEntities.size() != (entity ? 1u : 0u) ||
+            (entity && (m_SelectedEntities.empty() || m_SelectedEntities.front() != entity));
+        if (changed)
         {
             m_ViewportController.CancelInteraction();
             m_Selection = entity;
+            m_SelectedEntities.clear();
+            if (entity)
+                m_SelectedEntities.push_back(entity);
         }
         return true;
+    }
+
+    bool Editor::SetSelectedEntities(std::vector<Entity> entities) noexcept
+    {
+        std::vector<Entity> filtered;
+        filtered.reserve(entities.size());
+        for (const Entity entity : entities)
+        {
+            if (!entity || !m_ActiveScene || !m_ActiveScene->GetRegistry().IsAlive(entity))
+                continue;
+            if (std::find(filtered.begin(), filtered.end(), entity) == filtered.end())
+                filtered.push_back(entity);
+        }
+        const Entity primary = filtered.empty() ? Entity{} : filtered.front();
+        const bool changed = primary != m_Selection || filtered != m_SelectedEntities;
+        if (changed)
+        {
+            m_ViewportController.CancelInteraction();
+            m_SelectedEntities = std::move(filtered);
+            m_Selection = primary;
+        }
+        return true;
+    }
+
+    bool Editor::AddToSelection(Entity entity, bool makePrimary) noexcept
+    {
+        if (!entity || !m_ActiveScene || !m_ActiveScene->GetRegistry().IsAlive(entity))
+            return false;
+        if (!IsSelected(entity))
+            m_SelectedEntities.push_back(entity);
+        if (makePrimary || !m_Selection)
+        {
+            m_Selection = entity;
+            const auto found = std::find(m_SelectedEntities.begin(), m_SelectedEntities.end(), entity);
+            if (found != m_SelectedEntities.end() && found != m_SelectedEntities.begin())
+                std::rotate(m_SelectedEntities.begin(), found, found + 1);
+        }
+        return true;
+    }
+
+    bool Editor::ToggleSelection(Entity entity) noexcept
+    {
+        if (!entity || !m_ActiveScene || !m_ActiveScene->GetRegistry().IsAlive(entity))
+            return false;
+        const auto found = std::find(m_SelectedEntities.begin(), m_SelectedEntities.end(), entity);
+        if (found == m_SelectedEntities.end())
+        {
+            m_SelectedEntities.push_back(entity);
+            m_Selection = entity;
+            return true;
+        }
+        m_ViewportController.CancelInteraction();
+        m_SelectedEntities.erase(found);
+        if (m_Selection == entity)
+        {
+            m_Selection = m_SelectedEntities.empty() ? Entity{} : m_SelectedEntities.front();
+            if (m_Selection)
+            {
+                const auto primary = std::find(m_SelectedEntities.begin(), m_SelectedEntities.end(), m_Selection);
+                if (primary != m_SelectedEntities.end() && primary != m_SelectedEntities.begin())
+                    std::rotate(m_SelectedEntities.begin(), primary, primary + 1);
+            }
+        }
+        return true;
+    }
+
+    void Editor::ClearSelection() noexcept
+    {
+        if (m_Selection || !m_SelectedEntities.empty())
+            m_ViewportController.CancelInteraction();
+        m_Selection = {};
+        m_SelectedEntities.clear();
+    }
+
+    void Editor::NormalizeSelection() noexcept
+    {
+        if (!m_ActiveScene)
+        {
+            if (m_Selection || !m_SelectedEntities.empty())
+                m_ViewportController.CancelInteraction();
+            m_Selection = {};
+            m_SelectedEntities.clear();
+            return;
+        }
+        std::vector<Entity> before = m_SelectedEntities;
+        const Entity beforePrimary = m_Selection;
+        std::vector<Entity> filtered;
+        filtered.reserve(m_SelectedEntities.size());
+        for (const Entity entity : m_SelectedEntities)
+        {
+            if (entity && m_ActiveScene->GetRegistry().IsAlive(entity) &&
+                std::find(filtered.begin(), filtered.end(), entity) == filtered.end())
+                filtered.push_back(entity);
+        }
+        if (m_Selection && m_ActiveScene->GetRegistry().IsAlive(m_Selection) &&
+            std::find(filtered.begin(), filtered.end(), m_Selection) == filtered.end())
+            filtered.insert(filtered.begin(), m_Selection);
+        if (filtered.empty() && m_Selection && m_ActiveScene->GetRegistry().IsAlive(m_Selection))
+            filtered.push_back(m_Selection);
+        if (before != filtered || beforePrimary != m_Selection)
+            m_ViewportController.CancelInteraction();
+        m_SelectedEntities = std::move(filtered);
+        m_Selection = m_SelectedEntities.empty() ? Entity{} : m_SelectedEntities.front();
     }
 
     bool Editor::CreatePrimitive(PrimitiveType type, std::string* error)
@@ -338,6 +480,7 @@ namespace Mofai::Editor
             return false;
         }
 
+        BeginUndoTransaction();
         const Entity entity = m_EditScene->CreateEntity(std::string{GetPrimitiveDefaultName(type)});
         auto& registry = m_EditScene->GetRegistry();
         registry.Get<Transform>(entity).Position = GetPrimitiveDefaultPosition(type);
@@ -347,6 +490,7 @@ namespace Mofai::Editor
         renderable.MeshIndex = 0;
         registry.Emplace<RenderableComponent>(entity, renderable);
         (void)SetSelection(entity);
+        CommitUndoTransaction("Create " + std::string{GetPrimitiveDisplayName(type)});
         AddConsoleMessage("Created primitive: " + std::string{GetPrimitiveDisplayName(type)});
         return true;
     }
@@ -431,6 +575,7 @@ namespace Mofai::Editor
         std::string rootName = modelRelativePath.stem().string();
         if (rootName.empty())
             rootName = "Model";
+        BeginUndoTransaction();
         const Entity root = m_EditScene->CreateEntity(rootName);
         auto& registry = m_EditScene->GetRegistry();
         std::vector<Entity> created{root};
@@ -500,12 +645,14 @@ namespace Mofai::Editor
         {
             for (const Entity entity : created)
                 (void)m_EditScene->DestroyEntity(entity);
+            CancelUndoTransaction();
             if (error)
                 *error = message;
             return false;
         }
 
         (void)SetSelection(root);
+        CommitUndoTransaction("Spawn Model");
         AddConsoleMessage("Spawned model: " + modelRelativePath.generic_string());
         return true;
     }
@@ -528,9 +675,434 @@ namespace Mofai::Editor
             return false;
         }
 
+        BeginUndoTransaction();
         const Entity entity = m_EditScene->CreateEntity();
         (void)SetSelection(entity);
+        CommitUndoTransaction("Create Empty Entity");
         AddConsoleMessage("Created empty entity.");
+        return true;
+    }
+
+    bool Editor::IsDescendantOfAnySelected(Entity entity) const
+    {
+        if (!m_EditScene)
+            return false;
+        for (Entity parent = m_EditScene->GetParent(entity); parent; parent = m_EditScene->GetParent(parent))
+        {
+            if (std::find(m_SelectedEntities.begin(), m_SelectedEntities.end(), parent) != m_SelectedEntities.end())
+                return true;
+        }
+        return false;
+    }
+
+    Entity Editor::DuplicateEntitySubtree(Scene& scene, Entity source, Entity parent)
+    {
+        auto& registry = scene.GetRegistry();
+        if (!registry.IsAlive(source))
+            return {};
+        const std::string sourceName(scene.GetName(source));
+        Entity copy = sourceName.empty()
+            ? scene.CreateEntity()
+            : scene.CreateEntity(sourceName + " Copy");
+        if (registry.Has<Transform>(source))
+            registry.Get<Transform>(copy) = registry.Get<Transform>(source);
+        if (parent)
+            (void)scene.SetParent(copy, parent);
+
+        RegisterRuntimeComponents();
+        for (const ComponentSerializer* serializer : GetComponentSerializers())
+        {
+            ComponentWriter writer;
+            std::string componentError;
+            if (!serializer->Save(registry, source, writer, componentError))
+                continue;
+            ComponentReader reader;
+            if (!reader.Parse(writer.GetPayload(), componentError) ||
+                !serializer->Load(registry, copy, reader, componentError) ||
+                !reader.Finish(componentError))
+            {
+                AddConsoleMessage("Could not copy component '" + serializer->Name + "': " + componentError);
+            }
+        }
+        if (registry.Has<CameraComponent>(source) && !registry.Has<CameraComponent>(copy))
+            registry.Emplace<CameraComponent>(copy, registry.Get<CameraComponent>(source));
+
+        for (const Entity child : scene.GetChildren(source))
+            (void)DuplicateEntitySubtree(scene, child, copy);
+        return copy;
+    }
+
+    bool Editor::DuplicateEntity(Entity entity, Entity& duplicate, std::string* error)
+    {
+        if (error)
+            error->clear();
+        duplicate = {};
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Entities can only be duplicated in Edit Mode.";
+            return false;
+        }
+        if (!entity || !m_EditScene->GetRegistry().IsAlive(entity))
+        {
+            if (error)
+                *error = "Cannot duplicate an invalid entity.";
+            return false;
+        }
+        BeginUndoTransaction();
+        duplicate = DuplicateEntitySubtree(*m_EditScene, entity, m_EditScene->GetParent(entity));
+        if (!duplicate)
+        {
+            CancelUndoTransaction();
+            if (error)
+                *error = "Could not duplicate the entity.";
+            return false;
+        }
+        (void)SetSelection(duplicate);
+        CommitUndoTransaction("Duplicate Entity");
+        return true;
+    }
+
+    bool Editor::DuplicateSelected(std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Entities can only be duplicated in Edit Mode.";
+            return false;
+        }
+        NormalizeSelection();
+        if (m_SelectedEntities.empty())
+        {
+            if (error)
+                *error = "Select at least one entity to duplicate.";
+            return false;
+        }
+        const std::vector<Entity> selected = m_SelectedEntities;
+        std::vector<Entity> roots;
+        for (const Entity entity : selected)
+        {
+            if (!IsDescendantOfAnySelected(entity))
+                roots.push_back(entity);
+        }
+        if (roots.empty())
+            roots = selected;
+        BeginUndoTransaction();
+        std::vector<Entity> duplicates;
+        for (const Entity root : roots)
+        {
+            const Entity duplicate = DuplicateEntitySubtree(*m_EditScene, root, m_EditScene->GetParent(root));
+            if (duplicate)
+                duplicates.push_back(duplicate);
+        }
+        if (duplicates.empty())
+        {
+            CancelUndoTransaction();
+            if (error)
+                *error = "Could not duplicate the selected entities.";
+            return false;
+        }
+        (void)SetSelectedEntities(std::move(duplicates));
+        CommitUndoTransaction("Duplicate Selection");
+        return true;
+    }
+
+    bool Editor::DeleteSelected(std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Entities can only be deleted in Edit Mode.";
+            return false;
+        }
+        NormalizeSelection();
+        if (m_SelectedEntities.empty())
+        {
+            if (error)
+                *error = "Select at least one entity to delete.";
+            return false;
+        }
+        const std::vector<Entity> selected = m_SelectedEntities;
+        BeginUndoTransaction();
+        bool destroyed = false;
+        for (const Entity entity : selected)
+        {
+            if (m_EditScene->GetRegistry().IsAlive(entity))
+                destroyed = m_EditScene->DestroyEntity(entity) || destroyed;
+        }
+        ClearSelection();
+        if (!destroyed)
+        {
+            CancelUndoTransaction();
+            if (error)
+                *error = "Selected entities could not be deleted.";
+            return false;
+        }
+        CommitUndoTransaction("Delete Selection");
+        return true;
+    }
+
+    std::string Editor::CaptureSceneSnapshot() const
+    {
+        if (!m_EditScene)
+            return {};
+        RegisterRuntimeComponents();
+        std::ostringstream output;
+        std::string error;
+        if (!m_EditScene->Save(output, &error))
+            return {};
+        return output.str();
+    }
+
+    std::vector<std::uint32_t> Editor::CollectSelectionIndices() const
+    {
+        std::vector<std::uint32_t> indices;
+        const auto add = [&indices](Entity entity) {
+            if (!entity)
+                return;
+            const std::uint32_t index = entity.GetIndex();
+            if (std::find(indices.begin(), indices.end(), index) == indices.end())
+                indices.push_back(index);
+        };
+        if (!m_SelectedEntities.empty())
+        {
+            for (const Entity entity : m_SelectedEntities)
+                add(entity);
+        }
+        else
+        {
+            add(m_Selection);
+        }
+        return indices;
+    }
+
+    void Editor::RestoreSelectionFromIndices(const std::vector<std::uint32_t>& indices) noexcept
+    {
+        if (!m_EditScene)
+        {
+            ClearSelection();
+            return;
+        }
+        std::vector<Entity> restored;
+        for (const std::uint32_t index : indices)
+        {
+            for (const Entity entity : m_EditScene->GetEntities())
+            {
+                if (entity.GetIndex() == index)
+                {
+                    restored.push_back(entity);
+                    break;
+                }
+            }
+        }
+        (void)SetSelectedEntities(std::move(restored));
+    }
+
+    void Editor::SyncHistoryBaseline() noexcept
+    {
+        m_HistoryBaseline = CaptureSceneSnapshot();
+        m_HistoryBaselineSelection = CollectSelectionIndices();
+        m_UndoTransactionActive = false;
+        m_UndoTransactionBefore.clear();
+        m_UndoTransactionSelection.clear();
+        m_PendingHistoryLabel.clear();
+    }
+
+    void Editor::ClearUndoHistory() noexcept
+    {
+        m_History.Clear();
+        m_UndoTransactionActive = false;
+        m_UndoTransactionBefore.clear();
+        m_UndoTransactionSelection.clear();
+        m_PendingHistoryLabel.clear();
+    }
+
+    void Editor::FlushPendingSceneChange()
+    {
+        if (m_PendingHistoryLabel.empty() || m_UndoTransactionActive ||
+            m_PlayState != PlayState::Editing || !m_EditScene)
+            return;
+        if (ImGui::IsAnyItemActive() || m_ViewportController.IsInteracting())
+            return;
+        std::string label = std::move(m_PendingHistoryLabel);
+        m_PendingHistoryLabel.clear();
+        NotifySceneChanged(std::move(label));
+    }
+
+    void Editor::NotifySceneChangedDeferred(std::string label)
+    {
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_UndoTransactionActive)
+            return;
+        m_PendingHistoryLabel = std::move(label);
+    }
+
+    void Editor::BeginUndoTransaction() noexcept
+    {
+        if (m_UndoTransactionActive || m_PlayState != PlayState::Editing || !m_EditScene)
+            return;
+        m_PendingHistoryLabel.clear();
+        m_UndoTransactionActive = true;
+        m_UndoTransactionBefore = CaptureSceneSnapshot();
+        m_UndoTransactionSelection = CollectSelectionIndices();
+    }
+
+    void Editor::CommitUndoTransaction(std::string label)
+    {
+        if (!m_UndoTransactionActive)
+            return;
+        m_UndoTransactionActive = false;
+        std::string before = std::move(m_UndoTransactionBefore);
+        std::vector<std::uint32_t> beforeSelection = std::move(m_UndoTransactionSelection);
+        m_UndoTransactionBefore.clear();
+        m_UndoTransactionSelection.clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene)
+            return;
+        std::string after = CaptureSceneSnapshot();
+        if (!before.empty() && before != after)
+        {
+            const std::vector<std::uint32_t> afterSelection = CollectSelectionIndices();
+            (void)m_History.Push(std::move(label), std::move(before), after,
+                std::move(beforeSelection), afterSelection);
+        }
+        m_HistoryBaseline = std::move(after);
+        m_HistoryBaselineSelection = CollectSelectionIndices();
+    }
+
+    void Editor::CancelUndoTransaction() noexcept
+    {
+        m_UndoTransactionActive = false;
+        m_UndoTransactionBefore.clear();
+        m_UndoTransactionSelection.clear();
+    }
+
+    void Editor::NotifySceneChanged(std::string label)
+    {
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_UndoTransactionActive)
+            return;
+        std::string after = CaptureSceneSnapshot();
+        if (after.empty())
+            return;
+        if (m_HistoryBaseline.empty())
+        {
+            SyncHistoryBaseline();
+            return;
+        }
+        if (m_HistoryBaseline != after)
+        {
+            const std::vector<std::uint32_t> afterSelection = CollectSelectionIndices();
+            (void)m_History.Push(std::move(label), m_HistoryBaseline, after,
+                m_HistoryBaselineSelection, afterSelection);
+            m_HistoryBaselineSelection = afterSelection;
+        }
+        m_HistoryBaseline = std::move(after);
+    }
+
+    bool Editor::ApplySceneSnapshot(const std::string& snapshot, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (!m_EditScene || snapshot.empty())
+        {
+            if (error)
+                *error = "Scene snapshot is empty.";
+            return false;
+        }
+        RegisterRuntimeComponents();
+        Scene validation;
+        std::string message;
+        std::vector<std::string> warnings;
+        {
+            std::istringstream stream(snapshot);
+            if (!validation.Load(stream, &message, &warnings))
+            {
+                if (error)
+                    *error = message;
+                return false;
+            }
+        }
+        {
+            std::istringstream stream(snapshot);
+            if (!m_EditScene->Load(stream, &message, &warnings))
+            {
+                if (error)
+                    *error = message;
+                return false;
+            }
+        }
+        for (const std::string& warning : warnings)
+            AddConsoleMessage(warning);
+        m_EditRuntime.reset();
+        m_PreviewRetry = 0.0f;
+        m_PreviewErrorReported = false;
+        m_ViewportController.CancelInteraction();
+        m_ObjectCreationWindow.Close();
+        m_PendingHistoryLabel.clear();
+        return true;
+    }
+
+    bool Editor::Undo(std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene)
+        {
+            if (error)
+                *error = "Undo is only available in Edit Mode.";
+            return false;
+        }
+        if (!m_History.CanUndo())
+        {
+            if (error)
+                *error = "Nothing to undo.";
+            return false;
+        }
+        const std::string label = m_History.GetUndoLabel();
+        std::string snapshot;
+        std::vector<std::uint32_t> selection;
+        if (!m_History.Undo(snapshot, selection) || !ApplySceneSnapshot(snapshot, error))
+        {
+            if (error && error->empty())
+                *error = "Could not restore the undo snapshot.";
+            return false;
+        }
+        RestoreSelectionFromIndices(selection);
+        SyncHistoryBaseline();
+        AddConsoleMessage("Undo: " + label);
+        return true;
+    }
+
+    bool Editor::Redo(std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene)
+        {
+            if (error)
+                *error = "Redo is only available in Edit Mode.";
+            return false;
+        }
+        if (!m_History.CanRedo())
+        {
+            if (error)
+                *error = "Nothing to redo.";
+            return false;
+        }
+        const std::string label = m_History.GetRedoLabel();
+        std::string snapshot;
+        std::vector<std::uint32_t> selection;
+        if (!m_History.Redo(snapshot, selection) || !ApplySceneSnapshot(snapshot, error))
+        {
+            if (error && error->empty())
+                *error = "Could not restore the redo snapshot.";
+            return false;
+        }
+        RestoreSelectionFromIndices(selection);
+        SyncHistoryBaseline();
+        AddConsoleMessage("Redo: " + label);
         return true;
     }
 
@@ -656,6 +1228,9 @@ namespace Mofai::Editor
         if (m_EditScene) m_EditScene->Clear();
         m_SceneFile.clear();
         m_Selection = {};
+        m_SelectedEntities.clear();
+        ClearUndoHistory();
+        SyncHistoryBaseline();
         if (hadProject)
             AddConsoleMessage("Closed project.");
     }
@@ -906,11 +1481,7 @@ namespace Mofai::Editor
         if (m_ProjectHub)
             m_ProjectHub->PollNativeDialog();
         ApplyMofaiTheme();
-        if (m_ActiveScene && m_Selection && !m_ActiveScene->GetRegistry().IsAlive(m_Selection))
-        {
-            m_ViewportController.CancelInteraction();
-            m_Selection = {};
-        }
+        NormalizeSelection();
         if (!m_LayoutFileUtf8.empty())
             ImGui::GetIO().IniFilename = m_LayoutFileUtf8.c_str();
 
@@ -944,12 +1515,41 @@ namespace Mofai::Editor
             PollProjectHubLifecycle();
             return;
         }
+        FlushPendingSceneChange();
         if (m_PlayState == PlayState::Editing && HasActiveProject() &&
+            !ImGui::GetIO().WantTextInput &&
             ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
         {
             std::string error;
             if (!SaveScene(&error))
                 AddConsoleMessage("Save scene failed: " + error);
+        }
+        if (m_PlayState == PlayState::Editing && m_ActiveScene && !ImGui::GetIO().WantTextInput &&
+            !m_ViewportController.IsInteracting())
+        {
+            std::string error;
+            if (CanUndo() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z))
+            {
+                if (!Undo(&error))
+                    AddConsoleMessage("Undo failed: " + error);
+            }
+            else if (CanRedo() && (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y) ||
+                ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)))
+            {
+                if (!Redo(&error))
+                    AddConsoleMessage("Redo failed: " + error);
+            }
+            else if (!m_SelectedEntities.empty() &&
+                ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D))
+            {
+                if (!DuplicateSelected(&error))
+                    AddConsoleMessage("Duplicate failed: " + error);
+            }
+            else if (!m_SelectedEntities.empty() && ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+            {
+                if (!DeleteSelected(&error))
+                    AddConsoleMessage("Delete failed: " + error);
+            }
         }
         PanelContext context{
             .Owner = this,
@@ -957,6 +1557,7 @@ namespace Mofai::Editor
             .ActiveProject = GetActiveProject(),
             .Assets = GetAssetRegistry(),
             .Selection = &m_Selection,
+            .SelectedEntities = &m_SelectedEntities,
             .ConsoleMessages = &m_ConsoleMessages,
             .BuildDiagnostics = &m_BuildDiagnostics,
             .ViewportImage = viewportImage,
@@ -966,6 +1567,8 @@ namespace Mofai::Editor
             .DeltaSeconds = deltaSeconds
         };
         m_ViewportPanel.Render(context);
+        if (m_ViewportController.ConsumeGizmoCommit())
+            NotifySceneChanged("Transform");
         if (m_GamePanel)
             m_GamePanel->Render(context);
         for (EditorPanel* panel : m_Panels)
@@ -977,6 +1580,7 @@ namespace Mofai::Editor
         m_ObjectCreationWindow.Render(context);
         if (m_CodeEditorPanel)
             m_CodeEditorPanel->Render(context);
+        FlushPendingSceneChange();
         PollEditorPanelLifecycle();
         if (m_ProjectHub)
             m_ProjectHub->Render(*this);
@@ -1028,7 +1632,8 @@ namespace Mofai::Editor
     {
         std::string localError;
         if (!m_ViewportRenderer.Render(
-                renderer, target, m_ActiveScene, m_ViewportController, &localError, m_Selection))
+                renderer, target, m_ActiveScene, m_ViewportController, &localError, m_Selection,
+                &m_SelectedEntities))
         {
             m_ViewportController.CancelInteraction();
             if (error)
@@ -1238,21 +1843,21 @@ namespace Mofai::Editor
         ImGui::DockBuilderSetNodePos(dockspaceId, viewport->Pos);
         ImGui::DockBuilderSetNodeSize(dockspaceId, viewport->Size);
 
-        // Right column: Hierarchy (top) over Inspector (bottom) at an even split.
+        // Right column: Hierarchy (top) over Properties (bottom) at an even split.
         ImGuiID right = 0;
         ImGuiID center = 0;
         ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Right, 0.18f, &right, &center);
         ImGuiID rightBottom = 0;
         ImGuiID rightTop = 0;
         ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.50f, &rightBottom, &rightTop);
-        // Centre: Viewport occupies the top; Asset Browser and Console share the bottom tabs.
+        // Centre: Viewport occupies the top; Content Browser and Console share the bottom tabs.
         ImGuiID centerBottom = 0;
         ImGuiID centerTop = 0;
         ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, &centerBottom, &centerTop);
 
         ImGui::DockBuilderDockWindow("Hierarchy", rightTop);
         ImGui::DockBuilderDockWindow("Asset Tree", rightTop);
-        ImGui::DockBuilderDockWindow("Inspector", rightBottom);
+        ImGui::DockBuilderDockWindow("Properties", rightBottom);
         ImGui::DockBuilderDockWindow("Project Settings", rightBottom);
         ImGui::DockBuilderDockWindow("Viewport", centerTop);
         ImGui::DockBuilderDockWindow("Game", centerTop);
@@ -1261,12 +1866,12 @@ namespace Mofai::Editor
         ImGui::DockBuilderDockWindow("Terrain", centerTop);
         ImGui::DockBuilderDockWindow("Console", centerBottom);
         ImGui::DockBuilderDockWindow("Audio Mixer", centerBottom);
-        ImGui::DockBuilderDockWindow("Asset Browser", centerBottom);
+        ImGui::DockBuilderDockWindow("Content Browser", centerBottom);
         ImGui::DockBuilderDockWindow("C++ Editor", centerBottom);
-        // Keep Console as the selected default tab, with Asset Browser available beside it.
+        // Keep Console as the selected default tab, with Content Browser available beside it.
         if (ImGuiWindowSettings* consoleSettings = ImGui::FindWindowSettingsByID(ImHashStr("Console")))
             consoleSettings->DockOrder = 1;
-        if (ImGuiWindowSettings* browserSettings = ImGui::FindWindowSettingsByID(ImHashStr("Asset Browser")))
+        if (ImGuiWindowSettings* browserSettings = ImGui::FindWindowSettingsByID(ImHashStr("Content Browser")))
             browserSettings->DockOrder = 0;
         m_CodeEditorDockId = static_cast<unsigned int>(centerBottom);
         m_GameDockId = static_cast<unsigned int>(centerTop);
@@ -1338,6 +1943,36 @@ namespace Mofai::Editor
                 }
                 ImGui::EndMenu();
             }
+            if (ImGui::BeginMenu("Edit"))
+            {
+                const bool editing = m_PlayState == PlayState::Editing && m_ActiveScene;
+                if (ImGui::MenuItem(CanUndo() ? ("Undo " + GetUndoLabel()).c_str() : "Undo", "Ctrl+Z",
+                        false, editing && CanUndo()))
+                {
+                    std::string error;
+                    if (!Undo(&error)) AddConsoleMessage("Undo failed: " + error);
+                }
+                if (ImGui::MenuItem(CanRedo() ? ("Redo " + GetRedoLabel()).c_str() : "Redo", "Ctrl+Y",
+                        false, editing && CanRedo()))
+                {
+                    std::string error;
+                    if (!Redo(&error)) AddConsoleMessage("Redo failed: " + error);
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D", false,
+                        editing && !m_SelectedEntities.empty()))
+                {
+                    std::string error;
+                    if (!DuplicateSelected(&error)) AddConsoleMessage("Duplicate failed: " + error);
+                }
+                if (ImGui::MenuItem("Delete Selected", "Delete", false,
+                        editing && !m_SelectedEntities.empty()))
+                {
+                    std::string error;
+                    if (!DeleteSelected(&error)) AddConsoleMessage("Delete failed: " + error);
+                }
+                ImGui::EndMenu();
+            }
             if (ImGui::BeginMenu("Scene"))
             {
                 if (ImGui::MenuItem("Save Scene", "Ctrl+S", false,
@@ -1358,10 +1993,17 @@ namespace Mofai::Editor
                     if (!CreateEmptyEntity(&error))
                         AddConsoleMessage("Create entity failed: " + error);
                 }
-                if (ImGui::MenuItem("Delete Selected") && m_ActiveScene && m_Selection)
+                if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D", false,
+                        m_PlayState == PlayState::Editing && m_ActiveScene && !m_SelectedEntities.empty()))
                 {
-                    m_ActiveScene->DestroyEntity(m_Selection);
-                    m_Selection = {};
+                    std::string error;
+                    if (!DuplicateSelected(&error)) AddConsoleMessage("Duplicate failed: " + error);
+                }
+                if (ImGui::MenuItem("Delete Selected", "Delete", false,
+                        m_PlayState == PlayState::Editing && m_ActiveScene && !m_SelectedEntities.empty()))
+                {
+                    std::string error;
+                    if (!DeleteSelected(&error)) AddConsoleMessage("Delete failed: " + error);
                 }
                 ImGui::EndMenu();
             }

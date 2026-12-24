@@ -96,6 +96,32 @@ namespace Mofai::Editor
             if (ImGui::Button(world ? "World" : "Local"))
                 context.Viewport->SetGizmoSpace(world ? GizmoSpace::Local : GizmoSpace::World);
             ImGui::SetItemTooltip("Toggle transform space (X)");
+            ImGui::SameLine();
+            TransformSnapSettings snap = context.Viewport->GetSnapSettings();
+            bool snapChanged = false;
+            if (ImGui::Button(snap.Enabled ? "[Snap]" : "Snap"))
+            {
+                snap.Enabled = !snap.Enabled;
+                snapChanged = true;
+            }
+            ImGui::SetItemTooltip("Toggle transform snapping");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(58.0f);
+            if (ImGui::DragFloat("##SnapMove", &snap.TranslationStep, 0.05f, 0.01f, 1000.0f, "%.2f"))
+                snapChanged = true;
+            ImGui::SetItemTooltip("Translation snap step");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(58.0f);
+            if (ImGui::DragFloat("##SnapRotate", &snap.RotationStepDegrees, 0.5f, 0.1f, 180.0f, "%.1f"))
+                snapChanged = true;
+            ImGui::SetItemTooltip("Rotation snap step (degrees)");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(58.0f);
+            if (ImGui::DragFloat("##SnapScale", &snap.ScaleStep, 0.01f, 0.01f, 100.0f, "%.2f"))
+                snapChanged = true;
+            ImGui::SetItemTooltip("Scale snap step");
+            if (snapChanged)
+                context.Viewport->SetSnapSettings(snap);
             ImGui::NewLine();
             const bool perspective = context.Viewport->GetCamera().GetProjectionType() ==
                 ProjectionType::Perspective;
@@ -285,6 +311,7 @@ namespace Mofai::Editor
                 ImGui::IsKeyReleased(ImGuiKey_RightShift);
             input.Escape = ReadKeyState(ImGuiKey_Escape);
         }
+        input.AdditiveSelection = viewportHasInputFocus && (io.KeyCtrl || io.KeyShift);
         if (windowFocused && !inputBlocked && !io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.KeyShift)
         {
             input.TranslateToolPressed = ImGui::IsKeyPressed(ImGuiKey_W, false);
@@ -296,11 +323,23 @@ namespace Mofai::Editor
         m_LastInput = input;
         if (context.Viewport)
         {
-            context.Viewport->Update(
-                input,
-                context.ActiveScene,
-                context.Selection,
-                context.ActiveRenderer);
+            if (context.SelectedEntities && context.Selection)
+            {
+                context.Viewport->Update(
+                    input,
+                    context.ActiveScene,
+                    context.SelectedEntities,
+                    context.Selection,
+                    context.ActiveRenderer);
+            }
+            else
+            {
+                context.Viewport->Update(
+                    input,
+                    context.ActiveScene,
+                    context.Selection,
+                    context.ActiveRenderer);
+            }
             if (inputBlocked || context.Viewport->WasEscapeConsumed())
             {
                 ReleaseActiveItem();
