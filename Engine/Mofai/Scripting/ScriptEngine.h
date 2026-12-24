@@ -12,10 +12,16 @@ namespace Mofai::Scripting
     {
     public:
         explicit ScriptEngine(std::filesystem::path projectDirectory);
+        // buildDirectory may be absolute or relative to projectDirectory. Empty selects <project>/build.
+        ScriptEngine(std::filesystem::path projectDirectory, std::filesystem::path buildDirectory);
 
         [[nodiscard]] const std::filesystem::path& GetProjectDirectory() const noexcept
         {
             return m_ProjectDirectory;
+        }
+        [[nodiscard]] const std::filesystem::path& GetBuildDirectory() const noexcept
+        {
+            return m_BuildDirectory;
         }
         [[nodiscard]] std::filesystem::path ResolveCMakeProjectRoot() const;
         [[nodiscard]] std::filesystem::path FindHeaderToolExecutable() const;
@@ -32,6 +38,7 @@ namespace Mofai::Scripting
 
     private:
         std::filesystem::path m_ProjectDirectory;
+        std::filesystem::path m_BuildDirectory;
         BuildSystem m_BuildSystem;
     };
 }

@@ -43,12 +43,23 @@ namespace Mofai
             return false;
         }
 
+        bool EndsWithIgnoreCase(std::string_view value, std::string_view suffix) noexcept
+        {
+            if (value.size() < suffix.size())
+                return false;
+            return EqualsIgnoreCase(value.substr(value.size() - suffix.size()), suffix);
+        }
+
         bool IsIgnoredFile(const std::filesystem::path& path, const AssetIgnoreRules& rules) noexcept
         {
             const std::string extension = path.extension().string();
+            const std::string filename = path.filename().string();
             for (const std::string& ignored : rules.IgnoredFileExtensions)
             {
                 if (EqualsIgnoreCase(extension, ignored))
+                    return true;
+                // Project-file backups such as Game.mofai.bak are metadata, not assets.
+                if (EndsWithIgnoreCase(filename, ignored + ".bak"))
                     return true;
             }
             return false;

@@ -265,32 +265,39 @@ namespace Mofai::Editor
     {
         if (!m_EditScene || m_PlayState != PlayState::Editing)
         { if (error) *error = "Stop Play Mode before opening a scene."; return false; }
+        std::filesystem::path resolvedFile = file;
+        if (resolvedFile.is_relative() && !GetProjectRoot().empty())
+            resolvedFile = GetProjectRoot() / resolvedFile;
         RegisterRuntimeComponents();
         Scene validation;
         std::vector<std::string> warnings;
-        if (!validation.LoadFromFile(file, error, &warnings)) return false;
+        if (!validation.LoadFromFile(resolvedFile, error, &warnings)) return false;
         m_EditRuntime.reset();
         m_PreviewRetry = 0;
         m_PreviewErrorReported = false;
-        if (!m_EditScene->LoadFromFile(file, error)) return false;
+        if (!m_EditScene->LoadFromFile(resolvedFile, error)) return false;
         for (const auto& warning : warnings) AddConsoleMessage(warning);
         m_ViewportController.CancelInteraction();
         m_Selection = {};
         m_SelectedEntities.clear();
-        m_SceneFile = file;
+        m_SceneFile = resolvedFile;
         ClearUndoHistory();
         SyncHistoryBaseline();
         return true;
     }
 
-    bool Editor::SaveScene(std::string* error)
+    bool Editor::SaveSceneToFile(const std::filesystem::path& file, std::string* error)
     {
         if (!m_EditScene || m_PlayState != PlayState::Editing || GetProjectRoot().empty())
         { if (error) *error = "An editable scene and project are required."; return false; }
-        auto file = m_SceneFile.empty() ? GetProjectRoot() / "scenes/Untitled.scene" : m_SceneFile;
+        if (file.empty())
+        { if (error) *error = "Enter a scene file name."; return false; }
         std::error_code ec;
-        std::filesystem::create_directories(file.parent_path(), ec);
-        if (ec) { if (error) *error = ec.message(); return false; }
+        if (!file.parent_path().empty())
+        {
+            std::filesystem::create_directories(file.parent_path(), ec);
+            if (ec) { if (error) *error = ec.message(); return false; }
+        }
         RegisterRuntimeComponents();
         if (!m_EditScene->SaveToFile(file, error)) return false;
         m_SceneFile = file;
@@ -304,9 +311,198 @@ namespace Mofai::Editor
         return true;
     }
 
+    bool Editor::SaveScene(std::string* error)
+    {
+        if (!m_EditScene || m_PlayState != PlayState::Editing || GetProjectRoot().empty())
+        { if (error) *error = "An editable scene and project are required."; return false; }
+        if (m_SceneFile.empty())
+        {
+            RequestSaveSceneDialog();
+            if (error)
+                *error = "Choose a destination in the Save Scene dialog.";
+            return false;
+        }
+        return SaveSceneToFile(m_SceneFile, error);
+    }
+
+    bool Editor::SaveSceneAs(
+        const std::filesystem::path& destination,
+        std::string* error)
+    {
+        if (!m_EditScene || m_PlayState != PlayState::Editing || GetProjectRoot().empty())
+        { if (error) *error = "An editable scene and project are required."; return false; }
+        std::filesystem::path relative;
+        if (!NormalizeSceneDestination(GetProjectRoot(), destination, relative, error))
+            return false;
+        const std::filesystem::path absolute = (GetProjectRoot() / relative).lexically_normal();
+        if (!SaveSceneToFile(absolute, error))
+            return false;
+        if (Project* project = m_ProjectManager.GetActiveProject();
+            project && project->GetSettings().StartupScene.empty())
+        {
+            ProjectSettings updated = project->GetSettings();
+            updated.StartupScene = relative;
+            std::string settingsError;
+            if (!m_ProjectManager.UpdateProjectSettings(updated, &settingsError))
+                AddConsoleMessage("Scene saved, but project startup scene could not be updated: " +
+                    settingsError);
+        }
+        return true;
+    }
+
+    void Editor::RequestSaveSceneDialog()
+    {
+        if (m_PlayState != PlayState::Editing || !m_EditScene)
+            return;
+        const std::filesystem::path root = GetProjectRoot();
+        if (root.empty())
+        {
+            AddConsoleMessage("Save scene failed: Open a project before saving scenes.");
+            return;
+        }
+        std::filesystem::path initialFolder;
+        std::string initialName = "Untitled.scene";
+        if (!m_SceneFile.empty())
+        {
+            std::error_code ec;
+            const auto relative = std::filesystem::weakly_canonical(m_SceneFile, ec)
+                .lexically_relative(std::filesystem::weakly_canonical(root, ec));
+            if (!ec && !relative.empty() && relative.generic_string().find("..") != 0 &&
+                !relative.generic_string().starts_with(".."))
+            {
+                initialFolder = relative.parent_path();
+                if (initialFolder == ".")
+                    initialFolder.clear();
+                if (!relative.filename().empty())
+                    initialName = relative.filename().string();
+            }
+        }
+        else
+        {
+            initialFolder = GetProjectLocations().Scenes;
+        }
+        std::string error;
+        if (!m_SceneSaveDialog.Open(root, initialFolder, initialName, &error))
+        {
+            AddConsoleMessage("Could not open Save Scene dialog: " + error);
+            return;
+        }
+        m_SceneSaveDialogError.clear();
+        m_NewSceneFolderName[0] = '\0';
+    }
+
+    void Editor::CloseSceneSaveDialog() noexcept
+    {
+        m_SceneSaveDialog.Close();
+        m_SceneSaveDialogError.clear();
+        m_NewSceneFolderName[0] = '\0';
+    }
+
+    void Editor::RenderSceneSaveDialog()
+    {
+        if (!m_SceneSaveDialog.IsOpen())
+            return;
+        if (!ImGui::IsPopupOpen("Save Scene##SceneSaveDialog", ImGuiPopupFlags_None))
+            ImGui::OpenPopup("Save Scene##SceneSaveDialog");
+        ImGui::SetNextWindowSize(ImVec2(520.0f, 420.0f), ImGuiCond_FirstUseEver);
+        if (!ImGui::BeginPopupModal("Save Scene##SceneSaveDialog", nullptr,
+                ImGuiWindowFlags_NoResize))
+        {
+            return;
+        }
+        ProjectFolderBrowser& browser = m_SceneSaveDialog.GetBrowser();
+        ImGui::TextWrapped("Project: %s", browser.GetProjectRoot().string().c_str());
+        if (ImGui::Button("Up##SceneSave"))
+        {
+            std::string error;
+            if (!browser.NavigateUp(&error))
+                m_SceneSaveDialogError = error;
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted("/");
+        ImGui::SameLine();
+        ImGui::TextUnformatted(
+            browser.GetCurrentFolder().empty()
+                ? "(project root)"
+                : browser.GetCurrentFolder().generic_string().c_str());
+
+        ImGui::Separator();
+        if (ImGui::BeginChild("##SceneSaveFolders", ImVec2(0.0f, 170.0f), ImGuiChildFlags_Borders))
+        {
+            const auto& folders = browser.GetChildFolders();
+            if (folders.empty())
+                ImGui::TextDisabled("No subfolders. Use New Folder below to create one.");
+            for (const auto& folder : folders)
+            {
+                const std::string label = folder.generic_string();
+                ImGui::PushID(label.c_str());
+                if (ImGui::Selectable(label.c_str(), false,
+                        ImGuiSelectableFlags_AllowDoubleClick) &&
+                    ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                {
+                    std::string error;
+                    if (!browser.NavigateInto(folder, &error))
+                        m_SceneSaveDialogError = error;
+                    else
+                        m_SceneSaveDialogError.clear();
+                }
+                ImGui::PopID();
+            }
+        }
+        ImGui::EndChild();
+
+        ImGui::SetNextItemWidth(240.0f);
+        ImGui::InputText("New folder name", m_NewSceneFolderName, sizeof(m_NewSceneFolderName));
+        ImGui::SameLine();
+        if (ImGui::Button("Create Folder"))
+        {
+            std::string error;
+            if (!browser.CreateFolder(m_NewSceneFolderName, &error))
+                m_SceneSaveDialogError = error;
+            else
+            {
+                m_SceneSaveDialogError.clear();
+                m_NewSceneFolderName[0] = '\0';
+            }
+        }
+
+        ImGui::Separator();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputText("Scene file name", m_SceneSaveDialog.GetFilenameBuffer(),
+            m_SceneSaveDialog.GetFilenameBufferSize());
+        if (ImGui::Button("Save"))
+        {
+            std::filesystem::path relative;
+            std::string error;
+            if (m_SceneSaveDialog.BuildDestination(relative, &error) &&
+                SaveSceneAs(relative, &error))
+            {
+                CloseSceneSaveDialog();
+                ImGui::CloseCurrentPopup();
+            }
+            else
+            {
+                m_SceneSaveDialogError = error;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel"))
+        {
+            CloseSceneSaveDialog();
+            ImGui::CloseCurrentPopup();
+        }
+        if (!m_SceneSaveDialogError.empty())
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s",
+                m_SceneSaveDialogError.c_str());
+        }
+        ImGui::EndPopup();
+    }
+
     void Editor::LoadProjectScene()
     {
         if (!m_EditScene) return;
+        CloseSceneSaveDialog();
         m_EditRuntime.reset();
         m_PreviewRetry = 0;
         m_PreviewErrorReported = false;
@@ -473,7 +669,7 @@ namespace Mofai::Editor
 
         PrimitiveAssetIds assetIds;
         std::string message;
-        if (!EnsurePrimitiveAssets(*assets, type, assetIds, &message))
+        if (!EnsurePrimitiveAssets(*assets, type, GetProjectLocations(), assetIds, &message))
         {
             if (error)
                 *error = message;
@@ -546,7 +742,7 @@ namespace Mofai::Editor
         }
 
         AssetId materialAsset;
-        if (!EnsureDefaultPrimitiveMaterial(*assets, materialAsset, &message))
+        if (!EnsureDefaultPrimitiveMaterial(*assets, GetProjectLocations(), materialAsset, &message))
         {
             (void)resources.Release(modelHandle);
             if (error)
@@ -556,7 +752,8 @@ namespace Mofai::Editor
 
         std::vector<AssetId> importedMaterials;
         if (!PrepareImportedModelMaterials(
-                *assets, modelRelativePath, *model, materialAsset, importedMaterials, &message))
+                *assets, GetProjectLocations(), modelRelativePath, *model, materialAsset,
+                importedMaterials, &message))
         {
             (void)resources.Release(modelHandle);
             if (error)
@@ -1147,12 +1344,21 @@ namespace Mofai::Editor
         std::string_view projectName,
         std::string* error)
     {
+        return CreateProject(location, projectName, ProjectCreationOptions{}, error);
+    }
+
+    bool Editor::CreateProject(
+        const std::filesystem::path& location,
+        std::string_view projectName,
+        const ProjectCreationOptions& options,
+        std::string* error)
+    {
         StopPlay();
         m_EditRuntime.reset();
         if (error)
             error->clear();
         std::string message;
-        if (!m_ProjectManager.CreateProject(location, projectName, &message))
+        if (!m_ProjectManager.CreateProject(location, projectName, options, &message))
         {
             if (error)
                 *error = message;
@@ -1165,6 +1371,22 @@ namespace Mofai::Editor
         LogProjectWarnings(*project);
         LoadProjectScene();
         MarkProjectHubCloseRequested();
+        return true;
+    }
+
+    bool Editor::UpdateProjectSettings(
+        const ProjectSettings& settings,
+        std::string* error)
+    {
+        if (!m_ProjectManager.GetActiveProject())
+        {
+            if (error)
+                *error = "No active project to update.";
+            return false;
+        }
+        if (!m_ProjectManager.UpdateProjectSettings(settings, error))
+            return false;
+        AddConsoleMessage("Project settings updated.");
         return true;
     }
 
@@ -1322,6 +1544,14 @@ namespace Mofai::Editor
         return registry ? registry->GetRoot() : std::filesystem::path{};
     }
 
+    ProjectResourceLocations Editor::GetProjectLocations() const
+    {
+        const std::filesystem::path root = GetProjectRoot();
+        if (const Project* project = m_ProjectManager.GetActiveProject())
+            return ResolveProjectLocations(project->GetSettings(), project->GetRoot());
+        return ResolveProjectLocations(ProjectSettings{}, root);
+    }
+
     std::filesystem::path Editor::GetDefaultLayoutFilePath()
     {
 #ifdef _WIN32
@@ -1446,7 +1676,8 @@ namespace Mofai::Editor
             gamePanel.RequestPanelRedock();
         gamePanel.SetOpen(true);
         AddConsoleMessage("Starting project build...");
-        Scripting::ScriptEngine engine(root);
+        const ProjectResourceLocations locations = GetProjectLocations();
+        Scripting::ScriptEngine engine(root, locations.Build);
         m_ActiveBuild = engine.BuildCurrentProjectAsync();
         m_BuildInProgress = true;
     }
@@ -1520,10 +1751,16 @@ namespace Mofai::Editor
             !ImGui::GetIO().WantTextInput &&
             ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
         {
-            std::string error;
-            if (!SaveScene(&error))
-                AddConsoleMessage("Save scene failed: " + error);
+            if (m_SceneFile.empty())
+                RequestSaveSceneDialog();
+            else
+            {
+                std::string error;
+                if (!SaveScene(&error))
+                    AddConsoleMessage("Save scene failed: " + error);
+            }
         }
+        RenderSceneSaveDialog();
         if (m_PlayState == PlayState::Editing && m_ActiveScene && !ImGui::GetIO().WantTextInput &&
             !m_ViewportController.IsInteracting())
         {
@@ -1978,8 +2215,18 @@ namespace Mofai::Editor
                 if (ImGui::MenuItem("Save Scene", "Ctrl+S", false,
                         m_PlayState == PlayState::Editing && HasActiveProject()))
                 {
-                    std::string error;
-                    if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);
+                    if (m_SceneFile.empty())
+                        RequestSaveSceneDialog();
+                    else
+                    {
+                        std::string error;
+                        if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);
+                    }
+                }
+                if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S", false,
+                        m_PlayState == PlayState::Editing && HasActiveProject()))
+                {
+                    RequestSaveSceneDialog();
                 }
                 if (ImGui::MenuItem("Create Entity...", nullptr, false,
                         m_PlayState == PlayState::Editing && m_ActiveScene))

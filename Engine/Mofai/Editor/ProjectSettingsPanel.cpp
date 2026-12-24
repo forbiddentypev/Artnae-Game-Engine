@@ -1,6 +1,8 @@
 #include "ProjectSettingsPanel.h"
+#include "Editor.h"
 #include "EditorDock.h"
 
+#include <Project/ProjectLayout.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -28,6 +30,44 @@ namespace Mofai::Editor
                 }
             }
         }
+
+        std::filesystem::path PathFromBuffer(const char* buffer)
+        {
+            std::string text = buffer ? buffer : "";
+            const auto first = text.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos)
+                return {};
+            const auto last = text.find_last_not_of(" \t\r\n");
+            text = text.substr(first, last - first + 1);
+            return std::filesystem::path{text};
+        }
+    }
+
+    void ProjectSettingsPanel::CopyToBuffer(
+        char* buffer,
+        std::size_t size,
+        const std::filesystem::path& value)
+    {
+        if (!buffer || size == 0)
+            return;
+        const std::string text = value.generic_string();
+        const std::size_t length = std::min(text.size(), size - 1);
+        std::copy_n(text.data(), length, buffer);
+        buffer[length] = '\0';
+    }
+
+    void ProjectSettingsPanel::SyncBuffers(const ProjectSettings& settings)
+    {
+        CopyToBuffer(m_MaterialsDirectory, sizeof(m_MaterialsDirectory), settings.MaterialsDirectory);
+        CopyToBuffer(m_ShadersDirectory, sizeof(m_ShadersDirectory), settings.ShadersDirectory);
+        CopyToBuffer(m_TexturesDirectory, sizeof(m_TexturesDirectory), settings.TexturesDirectory);
+        CopyToBuffer(m_ModelsDirectory, sizeof(m_ModelsDirectory), settings.ModelsDirectory);
+        CopyToBuffer(m_ScenesDirectory, sizeof(m_ScenesDirectory), settings.ScenesDirectory);
+        CopyToBuffer(m_ScriptsDirectory, sizeof(m_ScriptsDirectory), settings.ScriptsDirectory);
+        CopyToBuffer(m_TerrainDirectory, sizeof(m_TerrainDirectory), settings.TerrainDirectory);
+        CopyToBuffer(m_BuildDirectory, sizeof(m_BuildDirectory), settings.BuildDirectory);
+        m_LoadedSettings = settings;
+        m_SettingsError.clear();
     }
 
     void ProjectSettingsPanel::Render(PanelContext& context)
@@ -53,6 +93,13 @@ namespace Mofai::Editor
         if (project)
         {
             const ProjectSettings& settings = project->GetSettings();
+            if (m_LoadedProjectFile != project->GetProjectFilePath().generic_string() ||
+                !(m_LoadedSettings == settings))
+            {
+                m_LoadedProjectFile = project->GetProjectFilePath().generic_string();
+                SyncBuffers(settings);
+            }
+
             ImGui::Text("Project: %s", settings.Name.c_str());
             ImGui::Text("Version: %s", settings.Version.c_str());
             ImGui::Text("Project ID: %s", settings.Id.ToString().c_str());
@@ -70,6 +117,77 @@ namespace Mofai::Editor
             ImGui::Text("Database state: %s",
                 registry.IsDirty() ? "modified (unsaved)" : "up to date");
             ImGui::Text("Database file: %s", databaseExists && !filesystemError ? "present" : "missing");
+
+            ImGui::Separator();
+            ImGui::TextUnformatted("Resource Locations");
+            ImGui::TextDisabled("Leave a field empty to use an existing matching project folder or a default on demand.");
+            ImGui::TextDisabled("Paths are relative to the project root. No folders are created until assets are written.");
+
+            bool changed = false;
+            changed |= ImGui::InputTextWithHint("Materials", "materials", m_MaterialsDirectory,
+                sizeof(m_MaterialsDirectory));
+            changed |= ImGui::InputTextWithHint("Shaders", "shaders", m_ShadersDirectory,
+                sizeof(m_ShadersDirectory));
+            changed |= ImGui::InputTextWithHint("Textures", "textures", m_TexturesDirectory,
+                sizeof(m_TexturesDirectory));
+            changed |= ImGui::InputTextWithHint("Models", "models", m_ModelsDirectory,
+                sizeof(m_ModelsDirectory));
+            changed |= ImGui::InputTextWithHint("Scenes", "scenes (empty = project root)", m_ScenesDirectory,
+                sizeof(m_ScenesDirectory));
+            changed |= ImGui::InputTextWithHint("Scripts", "src", m_ScriptsDirectory,
+                sizeof(m_ScriptsDirectory));
+            changed |= ImGui::InputTextWithHint("Terrain", "terrain", m_TerrainDirectory,
+                sizeof(m_TerrainDirectory));
+            changed |= ImGui::InputTextWithHint("Build", "build", m_BuildDirectory,
+                sizeof(m_BuildDirectory));
+            if (changed)
+                m_SettingsError.clear();
+
+            const ProjectResourceLocations resolved = ResolveProjectLocations(settings, project->GetRoot());
+            ImGui::TextDisabled("Resolved: materials=%s shaders=%s scenes=%s scripts=%s build=%s",
+                resolved.Materials.generic_string().c_str(),
+                resolved.Shaders.generic_string().c_str(),
+                resolved.Scenes.empty() ? "." : resolved.Scenes.generic_string().c_str(),
+                resolved.Scripts.generic_string().c_str(),
+                resolved.Build.generic_string().c_str());
+
+            if (ImGui::Button("Save Project Settings") && context.Owner)
+            {
+                ProjectSettings updated = settings;
+                updated.MaterialsDirectory = PathFromBuffer(m_MaterialsDirectory);
+                updated.ShadersDirectory = PathFromBuffer(m_ShadersDirectory);
+                updated.TexturesDirectory = PathFromBuffer(m_TexturesDirectory);
+                updated.ModelsDirectory = PathFromBuffer(m_ModelsDirectory);
+                updated.ScenesDirectory = PathFromBuffer(m_ScenesDirectory);
+                updated.ScriptsDirectory = PathFromBuffer(m_ScriptsDirectory);
+                updated.TerrainDirectory = PathFromBuffer(m_TerrainDirectory);
+                updated.BuildDirectory = PathFromBuffer(m_BuildDirectory);
+                std::string error;
+                if (context.Owner->UpdateProjectSettings(updated, &error))
+                {
+                    m_LoadedSettings = updated;
+                    m_SettingsError.clear();
+                    if (context.ConsoleMessages)
+                        context.ConsoleMessages->push_back("Saved project settings.");
+                }
+                else
+                {
+                    m_SettingsError = error;
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Clear Locations"))
+            {
+                SyncBuffers(ProjectSettings{
+                    .Id = settings.Id,
+                    .Name = settings.Name,
+                    .Version = settings.Version,
+                    .StartupScene = settings.StartupScene,
+                    .AssetDatabase = settings.AssetDatabase
+                });
+            }
+            if (!m_SettingsError.empty())
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", m_SettingsError.c_str());
         }
         else
         {
@@ -79,6 +197,7 @@ namespace Mofai::Editor
             ImGui::TextDisabled("Transient scans stay in memory and are not written to .mofai.");
         }
 
+        ImGui::Separator();
         ImGui::Text("Indexed assets: %zu", registry.GetRecords().size());
         if (ImGui::Button("Rescan Assets"))
         {

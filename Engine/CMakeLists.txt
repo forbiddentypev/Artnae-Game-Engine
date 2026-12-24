@@ -172,9 +172,13 @@ mofai_configure_target(MofaiAssets)
 add_library(MofaiProject STATIC
     Mofai/Project/Project.cpp
     Mofai/Project/ProjectFile.cpp
+    Mofai/Project/ProjectLayout.cpp
     Mofai/Project/ProjectManager.cpp
+    Mofai/Project/ProjectTemplate.cpp
 )
 mofai_configure_target(MofaiProject)
+get_filename_component(MF_ENGINE_SOURCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+target_compile_definitions(MofaiProject PRIVATE "MF_ENGINE_SOURCE_DIR=\"${MF_ENGINE_SOURCE_ROOT}\"")
 target_link_libraries(MofaiProject PUBLIC MofaiAssets)
 
 # Scene, ECS components and component serialization.
@@ -370,6 +374,9 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/ObjectCreationWindow.cpp
     Mofai/Editor/PrimitiveAssets.cpp
     Mofai/Editor/MaterialAuthoring.cpp
+    Mofai/Editor/ShaderAuthoring.cpp
+    Mofai/Editor/ProjectFolderBrowser.cpp
+    Mofai/Editor/SceneSaveDialog.cpp
     Mofai/Editor/AssetsBrowserPanel.cpp
     Mofai/Editor/ConsolePanel.cpp
     Mofai/Editor/CodeEditorPanel.cpp

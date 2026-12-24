@@ -296,8 +296,8 @@ must not depend on the Editor, UI, ImGui, or OpenGL.
     asset does not rewrite references inside source files such as
     `.artmat` files; those paths can remain broken until edited
     manually. The default ignore rules skip VCS/build directories,
-    `.mofai` (and legacy `.artnae`), hidden entries, and `.mofai`
-    (and legacy `.art`) project files.
+    `.mofai` (and legacy `.artnae`), hidden entries, `.mofai` (and
+    legacy `.art`) project files, and their `.bak` project-file backups.
 
 Assets provide identity, metadata, dependency tracking, and persistence.
 The runtime resource manager resolves these identities, and renderer bindings
@@ -310,25 +310,54 @@ UI, ImGui, or OpenGL.
 
 -   **ProjectSettings:** Persisted project metadata stored in a
     human-readable `.mofai` file at the project root: project GUID, name,
-    version, optional startup scene, and asset database path (default
-    `.mofai/assets.artdb`). The `.mofai` file uses the `mofai_project 1`
-    header and `key = value` lines. Legacy `.art` files with the
-    `artnae_project 1` header remain supported; saving a legacy `.art`
-    project keeps its legacy extension and header.
+    version, optional startup scene, asset database path (default
+    `.mofai/assets.artdb`), and optional project-relative resource
+    locations for materials, shaders, textures, models, scenes, scripts,
+    terrain, and build output. Optional locations are omitted when empty,
+    preserving compatibility with existing project files. The `.mofai`
+    file uses the `mofai_project 1` header and `key = value` lines.
+    Legacy `.art` files with the `artnae_project 1` header remain
+    supported; saving a legacy `.art` project keeps its legacy extension
+    and header.
 -   **ProjectFile:** Validates and atomically reads/writes `.mofai` files
     (and legacy `.art` files), requiring a valid project GUID, name,
     version, relative root, asset database path, and startup scene key.
-    Writes go through a temporary file before replacement.
+    Optional `*_directory` keys must be relative, non-empty when present,
+    and free of traversal, absolute/root paths, and line breaks or nulls.
+    Writes go through a temporary file before replacement and keep a
+    `.bak` copy of an existing project file.
+-   **ProjectLayout:** `ResolveProjectLocations` computes effective
+    project-relative resource directories from explicit settings first,
+    then detects existing conventional folders (for example `materials`,
+    `assets/materials`, `shaders`, `textures`, `models`, `src`/`scripts`,
+    existing scene folders, `terrain`, `build`), and otherwise uses
+    compatibility fallbacks (`assets/materials`, `assets/shaders`,
+    `assets/textures`, `assets/models`, project root for scenes, `src`,
+    `assets/terrain`, `build`). Resolution is pure and creates no
+    directories; asset- and editor-authoring paths create directories only
+    when writing a file. Helpers derive imported-material,
+    imported-texture, primitive-model, and relative-reference paths from
+    the resolved locations.
+-   **ProjectTemplate:** Optional pure generator for a minimal C++ project:
+    writes a root `CMakeLists.txt` referencing a resolved Mofai engine
+    source directory and `MofaiRuntime`, plus a minimal
+    `RuntimeApplication` `main.cpp` under the configured scripts location.
+    Existing files are never overwritten; creation fails before writing if
+    a target conflicts.
 -   **Project:** An active project model combining resolved settings,
     resolved root and project file path, project-level warnings, and an
     owned `AssetRegistry`. Warnings merge project and registry warnings
     without duplicates.
 -   **ProjectManager:** Headless project lifecycle operations:
     -   `CreateProject` validates the name and existing empty directory,
-        creates `assets/`, `scenes/`, `scripts/`, and `.mofai/`, writes
-        the `.mofai`, initializes and scans the registry, saves the
-        database, and makes the project active. Failures roll back new
-        files/directories and preserve any prior active project.
+        creates only `.mofai/` and the `.mofai` project file/database
+        (without forcing resource folders), initializes and scans the
+        registry, saves the database, and makes the project active. An
+        options overload accepts custom resource directories and an
+        optional C++ CMake template generation flag; failures roll back
+        new files/directories and preserve any prior active project.
+        `UpdateProjectSettings` validates and persists changed settings
+        for the active project.
     -   `OpenProject` validates the project file, resolves the root,
         loads the asset database, reconciles by scanning, saves only when
         dirty, and makes the project active. Corrupt databases are backed
@@ -607,7 +636,15 @@ remains a transient in-memory root mode without creating project files.
 Panels use registry records/GUIDs, show project metadata, database
 state, rescan controls, and warnings, and allow rename/move only for
 saved projects while re-keying open code documents. Warnings from
-scan/import/dependencies flow into the Console. `ProjectHub` provides
+scan/import/dependencies flow into the Console. Project Settings exposes
+editable persisted resource locations and resolved effective paths.
+The Project Hub collects optional resource locations and optional C++
+CMake template generation. Content Browser and Properties material/shader
+creation use resolved layout defaults, and `ShaderAuthoring` writes
+default-lit `.vert`/`.frag` pairs without overwriting existing files.
+Scene saving uses `SceneSaveDialog` and `ProjectFolderBrowser` for
+project-scoped folder navigation, folder creation, filename validation,
+and `SaveSceneAs` destination normalization. `ProjectHub` provides
 Create/Open/Import tabs with native SDL3 dialogs when available,
 text-field fallback in headless environments, and main-thread-only ImGui
 result marshaling. The Viewport and Game panels display Renderer-owned
@@ -1112,12 +1149,14 @@ A directory's existence does not mean its subsystem is implemented.
     warnings but requires manual editing. Runtime resource
     loading and scene asset references are described in the v0.1 section below.
 -   Project creation/opening/import is headless-safe; Project Hub fields
-    are simple text fields, there is no recent-project list or project
-    template system, and native SDL3 dialogs require a real windowed
-    video driver.
+    are simple text fields, there is no recent-project list or custom
+    template gallery, and native SDL3 dialogs require a real windowed
+    video driver. Scene saving uses an in-editor project-scoped folder
+    browser and filename field rather than a native OS save dialog.
 -   Building a user project requires a `CMakeLists.txt` at the project
-    root; Mofai does not generate CMake configuration for arbitrary
-    user projects.
+    root; Mofai can optionally generate a minimal root CMake/C++ starter
+    on request, but does not generate arbitrary build configurations and
+    does not overwrite existing files.
 -   No OS file-association registration/installer is provided; `.mofai`
     (or legacy `.art`) files can be passed to Sandbox via CLI or an
     existing association.

@@ -2,6 +2,7 @@
 
 #include <Assets/Assets.h>
 #include <Math/Math.h>
+#include <Project/ProjectLayout.h>
 
 #include <array>
 #include <cstddef>
@@ -41,9 +42,20 @@ namespace Mofai::Editor
     // Builds a triangulated Wavefront OBJ for a unit primitive centered on the origin.
     [[nodiscard]] std::string GeneratePrimitiveObj(PrimitiveType type);
 
+    // Shared GLSL sources for the default lit material shaders.
+    [[nodiscard]] std::string_view GetDefaultLitVertexShaderSource() noexcept;
+    [[nodiscard]] std::string_view GetDefaultLitFragmentShaderSource() noexcept;
+
     // Ensures and validates the shared default material and shaders under a project root.
+    // The overload without explicit locations resolves existing/configured project folders.
     [[nodiscard]] bool EnsureDefaultPrimitiveMaterial(
         AssetRegistry& registry,
+        AssetId& outMaterial,
+        std::string* error = nullptr);
+
+    [[nodiscard]] bool EnsureDefaultPrimitiveMaterial(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
         AssetId& outMaterial,
         std::string* error = nullptr);
 
@@ -59,6 +71,13 @@ namespace Mofai::Editor
     [[nodiscard]] bool EnsurePrimitiveAssets(
         AssetRegistry& registry,
         PrimitiveType type,
+        PrimitiveAssetIds& outAssets,
+        std::string* error = nullptr);
+
+    [[nodiscard]] bool EnsurePrimitiveAssets(
+        AssetRegistry& registry,
+        PrimitiveType type,
+        const ProjectResourceLocations& locations,
         PrimitiveAssetIds& outAssets,
         std::string* error = nullptr);
 }

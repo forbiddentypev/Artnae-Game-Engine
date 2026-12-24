@@ -950,3 +950,28 @@ SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --ou
 - Tangents and bitangents are preserved in CPU/GPU vertex data, but the default lit shader does not yet perform normal mapping.
 - No compiled/binary model asset format was added; `.mofai` remains the native project/scene format and external models are imported from source assets on demand.
 - Most test fixtures use Assimp's bundled sample models; interactive desktop visual inspection of imported models was not performed.
+
+
+## Project Workflow Flexibility — Sub-task 4 (2026-12-24)
+
+### Delivered
+
+- Added optional project-relative resource locations to `ProjectSettings` and `.mofai` persistence (`materials_directory`, `shaders_directory`, `textures_directory`, `models_directory`, `scenes_directory`, `scripts_directory`, `terrain_directory`, `build_directory`). Empty fields are omitted to keep existing project files and legacy `.art` headers compatible; invalid absolute/traversal keys are rejected transactionally.
+- Added `ProjectLayout` resolution with explicit settings first, detection of existing conventional project folders second, and compatibility fallbacks last. Resolution never creates directories; asset/editor authoring creates missing parents only when writing files. Layout-aware overloads now drive primitive assets, default materials/shaders, imported model materials/textures, material authoring, terrain export, Content Browser/Properties defaults, and build output paths while preserving existing call signatures.
+- Changed project creation to stop imposing `assets/`, `scenes/`, and `scripts/`. `ProjectManager` now creates only `.mofai/` metadata and the project file/database, supports custom location options, persists settings through `UpdateProjectSettings`, and can optionally generate a minimal C++ CMake starter (`CMakeLists.txt` plus `RuntimeApplication` `main.cpp`) without overwriting existing files; failures roll back generated files.
+- Added `ProjectFolderBrowser` and `SceneSaveDialog` for project-scoped navigation, folder creation, filename validation, and explicit scene destinations. Replaced untitled scene auto-saving to `scenes/Untitled.scene`: `SaveScene` now opens the dialog, `SaveSceneAs` normalizes and writes explicit destinations, and the menu exposes `Save Scene As...` while `Ctrl+S` opens the dialog for unsaved scenes. Saving updates an unset startup scene and refreshes the asset registry.
+- Made Project Settings resource locations editable and persisted, Project Hub creation fields configurable (including resource locations and C++ template generation), Content Browser support `New Shader` `.vert`/`.frag` pair creation, and build coordination honor configured build directories while retaining the no-walk-up `CMakeLists.txt` guard.
+- Asset catalog scanning now ignores `.mofai.bak`/`.art.bak` project backups as metadata.
+
+### Verification
+
+- Added `Tests/ProjectWorkflowTests.cpp` (MofaiTests) and `Tests/ProjectWorkflowEditorTests.cpp` (MofaiEditorTests) covering layout detection/fallbacks, persisted settings and legacy minimal files, invalid path rejection, backup ignore, template generation/non-overwrite/rollback, folder browser/save dialog validation, custom scene save/reopen/startup-scene restoration, layout-aware material/shader/primitive authoring, and Project Hub options.
+- Updated prior manager/editor/graphics tests that asserted imposed directories or untitled save paths to assert the new flexible behavior.
+- Full workspace build succeeded; offscreen CTest passed 4/4 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`).
+
+### Known limitations
+
+- Resource locations are project-relative directories edited in text fields (Project Hub or Project Settings); there is no per-asset relocation browser or native OS save dialog for scenes.
+- Automatic folder detection covers conventional names only. Unusual existing layouts should set explicit locations in Project Settings.
+- The generated C++ CMake template is a single built-in starter; it does not offer multiple templates or overwrite existing build files. Arbitrary build configuration remains user-managed, and `ScriptEngine` still requires a root `CMakeLists.txt` rather than walking up to a parent.
+- Scene save dialog navigation is headless-testable state in the Editor modal; interactive desktop visual inspection was not performed.

@@ -1,5 +1,7 @@
 #include "ProjectFile.h"
 
+#include "ProjectLayout.h"
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -161,6 +163,21 @@ namespace Mofai
         {
             return false;
         }
+        const std::pair<const std::filesystem::path*, const char*> resourceDirectories[] = {
+            {&settings.MaterialsDirectory, "Project materials directory"},
+            {&settings.ShadersDirectory, "Project shaders directory"},
+            {&settings.TexturesDirectory, "Project textures directory"},
+            {&settings.ModelsDirectory, "Project models directory"},
+            {&settings.ScenesDirectory, "Project scenes directory"},
+            {&settings.ScriptsDirectory, "Project scripts directory"},
+            {&settings.TerrainDirectory, "Project terrain directory"},
+            {&settings.BuildDirectory, "Project build directory"}
+        };
+        for (const auto& [directory, label] : resourceDirectories)
+        {
+            if (!ValidateProjectResourceDirectory(*directory, label, error))
+                return false;
+        }
         return true;
     }
 
@@ -284,12 +301,28 @@ namespace Mofai
         std::string version;
         std::filesystem::path assetDatabase;
         std::filesystem::path startupScene;
+        std::filesystem::path materialsDirectory;
+        std::filesystem::path shadersDirectory;
+        std::filesystem::path texturesDirectory;
+        std::filesystem::path modelsDirectory;
+        std::filesystem::path scenesDirectory;
+        std::filesystem::path scriptsDirectory;
+        std::filesystem::path terrainDirectory;
+        std::filesystem::path buildDirectory;
         bool seenId = false;
         bool seenName = false;
         bool seenVersion = false;
         bool seenRoot = false;
         bool seenAssetDatabase = false;
         bool seenStartupScene = false;
+        bool seenMaterialsDirectory = false;
+        bool seenShadersDirectory = false;
+        bool seenTexturesDirectory = false;
+        bool seenModelsDirectory = false;
+        bool seenScenesDirectory = false;
+        bool seenScriptsDirectory = false;
+        bool seenTerrainDirectory = false;
+        bool seenBuildDirectory = false;
 
         std::size_t lineNumber = 1;
         while (std::getline(file, line))
@@ -391,6 +424,54 @@ namespace Mofai
                     return false;
                 startupScene = value;
             }
+            else if (key == "materials_directory")
+            {
+                if (!markSeen(seenMaterialsDirectory, "materials_directory"))
+                    return false;
+                materialsDirectory = value;
+            }
+            else if (key == "shaders_directory")
+            {
+                if (!markSeen(seenShadersDirectory, "shaders_directory"))
+                    return false;
+                shadersDirectory = value;
+            }
+            else if (key == "textures_directory")
+            {
+                if (!markSeen(seenTexturesDirectory, "textures_directory"))
+                    return false;
+                texturesDirectory = value;
+            }
+            else if (key == "models_directory")
+            {
+                if (!markSeen(seenModelsDirectory, "models_directory"))
+                    return false;
+                modelsDirectory = value;
+            }
+            else if (key == "scenes_directory")
+            {
+                if (!markSeen(seenScenesDirectory, "scenes_directory"))
+                    return false;
+                scenesDirectory = value;
+            }
+            else if (key == "scripts_directory")
+            {
+                if (!markSeen(seenScriptsDirectory, "scripts_directory"))
+                    return false;
+                scriptsDirectory = value;
+            }
+            else if (key == "terrain_directory")
+            {
+                if (!markSeen(seenTerrainDirectory, "terrain_directory"))
+                    return false;
+                terrainDirectory = value;
+            }
+            else if (key == "build_directory")
+            {
+                if (!markSeen(seenBuildDirectory, "build_directory"))
+                    return false;
+                buildDirectory = value;
+            }
             else
             {
                 if (error)
@@ -423,12 +504,23 @@ namespace Mofai
             }
         }
 
+        auto normalizeOptional = [](const std::filesystem::path& path) {
+            return path.empty() ? std::filesystem::path{} : path.lexically_normal();
+        };
         ProjectSettings settings{
             .Id = id,
             .Name = std::move(name),
             .Version = std::move(version),
-            .StartupScene = startupScene.empty() ? std::filesystem::path{} : startupScene.lexically_normal(),
-            .AssetDatabase = assetDatabase.lexically_normal()
+            .StartupScene = normalizeOptional(startupScene),
+            .AssetDatabase = assetDatabase.lexically_normal(),
+            .MaterialsDirectory = normalizeOptional(materialsDirectory),
+            .ShadersDirectory = normalizeOptional(shadersDirectory),
+            .TexturesDirectory = normalizeOptional(texturesDirectory),
+            .ModelsDirectory = normalizeOptional(modelsDirectory),
+            .ScenesDirectory = normalizeOptional(scenesDirectory),
+            .ScriptsDirectory = normalizeOptional(scriptsDirectory),
+            .TerrainDirectory = normalizeOptional(terrainDirectory),
+            .BuildDirectory = normalizeOptional(buildDirectory)
         };
         if (!ValidateSettings(settings, error))
         {
@@ -489,6 +581,21 @@ namespace Mofai
             if (!settings.StartupScene.empty())
                 stream << settings.StartupScene.lexically_normal().generic_string();
             stream << '\n';
+            const std::pair<const char*, const std::filesystem::path*> optionalPaths[] = {
+                {"materials_directory", &settings.MaterialsDirectory},
+                {"shaders_directory", &settings.ShadersDirectory},
+                {"textures_directory", &settings.TexturesDirectory},
+                {"models_directory", &settings.ModelsDirectory},
+                {"scenes_directory", &settings.ScenesDirectory},
+                {"scripts_directory", &settings.ScriptsDirectory},
+                {"terrain_directory", &settings.TerrainDirectory},
+                {"build_directory", &settings.BuildDirectory}
+            };
+            for (const auto& [key, path] : optionalPaths)
+            {
+                if (!path->empty())
+                    stream << key << " = " << path->lexically_normal().generic_string() << '\n';
+            }
             stream.flush();
             if (!stream.good())
             {

@@ -374,7 +374,20 @@ namespace Mofai::Editor
                 ImGui::EndCombo();
             }
             if (ImGui::Button("New Material..."))
+            {
+                const ProjectResourceLocations locations = context.Owner
+                    ? context.Owner->GetProjectLocations()
+                    : ResolveProjectLocations(ProjectSettings{}, context.Assets->GetRoot());
+                const std::filesystem::path suggestion = locations.Materials / "Material.artmat";
+                const std::string suggestionText = suggestion.generic_string();
+                std::copy_n(suggestionText.data(),
+                    std::min(suggestionText.size(), sizeof(m_NewMaterialPath) - 1),
+                    m_NewMaterialPath);
+                m_NewMaterialPath[std::min(suggestionText.size(), sizeof(m_NewMaterialPath) - 1)] = '\0';
+                m_MaterialEditorError.clear();
+                m_MaterialEditorErrorReported = false;
                 m_RequestNewMaterialPopup = true;
+            }
             if (m_RequestNewMaterialPopup)
             {
                 ImGui::OpenPopup("Create Material##Properties");
@@ -391,7 +404,11 @@ namespace Mofai::Editor
                     MaterialFileData data;
                     AssetId created;
                     std::string error;
-                    if (CreateMaterialAsset(*context.Assets, m_NewMaterialPath, data, created, &error))
+                    const ProjectResourceLocations locations = context.Owner
+                        ? context.Owner->GetProjectLocations()
+                        : ResolveProjectLocations(ProjectSettings{}, context.Assets->GetRoot());
+                    if (CreateMaterialAsset(*context.Assets, locations, m_NewMaterialPath,
+                            data, created, &error))
                     {
                         renderable.Material = created;
                         LoadMaterialEditor(*context.Assets, created);

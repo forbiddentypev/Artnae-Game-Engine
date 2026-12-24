@@ -19,9 +19,14 @@ namespace Mofai::Editor
 {
     namespace
     {
-        constexpr const char* DefaultMaterialRelativePath = "assets/materials/DefaultLit.artmat";
-        constexpr const char* DefaultVertexRelativePath = "assets/shaders/DefaultLit.vert";
-        constexpr const char* DefaultFragmentRelativePath = "assets/shaders/DefaultLit.frag";
+        constexpr const char* DefaultMaterialFileName = "DefaultLit.artmat";
+        constexpr const char* DefaultVertexFileName = "DefaultLit.vert";
+        constexpr const char* DefaultFragmentFileName = "DefaultLit.frag";
+
+        ProjectResourceLocations DefaultLocationsForRegistry(const AssetRegistry& registry)
+        {
+            return ResolveProjectLocations(ProjectSettings{}, registry.GetRoot());
+        }
 
         std::string Lowercase(std::string value)
         {
@@ -361,6 +366,17 @@ namespace Mofai::Editor
         MaterialFileData& data,
         std::string* error)
     {
+        return EnsureMaterialShaderDefaults(
+            registry, DefaultLocationsForRegistry(registry), materialRelativePath, data, error);
+    }
+
+    bool EnsureMaterialShaderDefaults(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        const std::filesystem::path& materialRelativePath,
+        MaterialFileData& data,
+        std::string* error)
+    {
         if (!registry.IsInitialized())
         {
             if (error)
@@ -370,14 +386,18 @@ namespace Mofai::Editor
         if (data.VertexShader.empty() && data.FragmentShader.empty())
         {
             AssetId defaultMaterial;
-            if (!EnsureDefaultPrimitiveMaterial(registry, defaultMaterial, error))
+            if (!EnsureDefaultPrimitiveMaterial(registry, locations, defaultMaterial, error))
                 return false;
-            if (const AssetRecord* shaderRecord = registry.FindByPath(DefaultVertexRelativePath))
+            const std::filesystem::path vertexRelative =
+                (locations.Shaders / DefaultVertexFileName).lexically_normal();
+            const std::filesystem::path fragmentRelative =
+                (locations.Shaders / DefaultFragmentFileName).lexically_normal();
+            if (const AssetRecord* shaderRecord = registry.FindByPath(vertexRelative))
             {
                 data.VertexShader = RelativeReference(
                     registry.GetRoot(), materialRelativePath, shaderRecord->RelativePath);
             }
-            if (const AssetRecord* shaderRecord = registry.FindByPath(DefaultFragmentRelativePath))
+            if (const AssetRecord* shaderRecord = registry.FindByPath(fragmentRelative))
             {
                 data.FragmentShader = RelativeReference(
                     registry.GetRoot(), materialRelativePath, shaderRecord->RelativePath);
@@ -407,6 +427,18 @@ namespace Mofai::Editor
         AssetId& outAsset,
         std::string* error)
     {
+        return CreateMaterialAsset(
+            registry, DefaultLocationsForRegistry(registry), relativePath, data, outAsset, error);
+    }
+
+    bool CreateMaterialAsset(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        std::string_view relativePath,
+        MaterialFileData& data,
+        AssetId& outAsset,
+        std::string* error)
+    {
         outAsset = {};
         if (error)
             error->clear();
@@ -431,7 +463,7 @@ namespace Mofai::Editor
                 *error = "A file already exists at " + normalized.generic_string() + ".";
             return false;
         }
-        if (!EnsureMaterialShaderDefaults(registry, normalized, data, error))
+        if (!EnsureMaterialShaderDefaults(registry, locations, normalized, data, error))
             return false;
         if (!WriteFileContents(absolute, SerializeMaterialFileText(data), error))
             return false;
@@ -578,6 +610,22 @@ namespace Mofai::Editor
         std::filesystem::path& outTextureReference,
         std::string* error)
     {
+        return ImportModelTexture(
+            registry, DefaultLocationsForRegistry(registry), modelRelativePath, materialRelativePath,
+            materialIndex, semantic, reference, outTextureReference, error);
+    }
+
+    bool ImportModelTexture(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        const std::filesystem::path& modelRelativePath,
+        const std::filesystem::path& materialRelativePath,
+        std::size_t materialIndex,
+        const std::string_view semantic,
+        const TextureReference& reference,
+        std::filesystem::path& outTextureReference,
+        std::string* error)
+    {
         outTextureReference.clear();
         if (!registry.IsInitialized())
         {
@@ -605,8 +653,7 @@ namespace Mofai::Editor
             if (reference.EmbeddedFormat == "raw_rgba8" ||
                 (reference.EmbeddedFormat.empty() ? !extension.empty() : false))
                 extension = ".png";
-            textureRelative = std::filesystem::path{"assets"} / "textures" / "imported" /
-                (textureStem + extension);
+            textureRelative = locations.ImportedTextures() / (textureStem + extension);
             const std::filesystem::path absolute = root / textureRelative;
             std::error_code filesystemError;
             if (!std::filesystem::is_regular_file(absolute, filesystemError) || filesystemError)
@@ -646,7 +693,7 @@ namespace Mofai::Editor
             else
             {
                 const std::string extension = Lowercase(source.extension().string());
-                textureRelative = std::filesystem::path{"assets"} / "textures" / "imported" /
+                textureRelative = locations.ImportedTextures() /
                     (textureStem + (extension.empty() ? ".png" : extension));
                 const std::filesystem::path destination = root / textureRelative;
                 std::error_code existsError;
@@ -670,6 +717,20 @@ namespace Mofai::Editor
 
     bool PrepareImportedModelMaterials(
         AssetRegistry& registry,
+        const std::filesystem::path& modelRelativePath,
+        const ModelData& model,
+        const AssetId& fallbackMaterial,
+        std::vector<AssetId>& outMaterials,
+        std::string* error)
+    {
+        return PrepareImportedModelMaterials(
+            registry, DefaultLocationsForRegistry(registry), modelRelativePath, model,
+            fallbackMaterial, outMaterials, error);
+    }
+
+    bool PrepareImportedModelMaterials(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
         const std::filesystem::path& modelRelativePath,
         const ModelData& model,
         const AssetId& fallbackMaterial,
@@ -700,12 +761,12 @@ namespace Mofai::Editor
             const std::string materialName = SanitizeMaterialAssetName(
                 source.Name.empty() ? "Material" : source.Name);
             const std::filesystem::path materialRelative =
-                std::filesystem::path{"assets"} / "materials" / "imported" /
+                locations.ImportedMaterials() /
                 (modelStem + "_" + std::to_string(index) + "_" + materialName + ".artmat");
             materialPaths.push_back(materialRelative);
             definitions.push_back({});
             MaterialFileData& definition = definitions.back();
-            if (!EnsureMaterialShaderDefaults(registry, materialRelative, definition, error))
+            if (!EnsureMaterialShaderDefaults(registry, locations, materialRelative, definition, error))
                 return false;
             definition.Tint = {source.BaseColor.r, source.BaseColor.g,
                 source.BaseColor.b, source.BaseColor.a};
@@ -720,7 +781,7 @@ namespace Mofai::Editor
             {
                 std::filesystem::path referencePath;
                 std::string textureError;
-                if (ImportModelTexture(registry, modelRelativePath, materialRelative, index,
+                if (ImportModelTexture(registry, locations, modelRelativePath, materialRelative, index,
                         "basecolor", *texture, referencePath, &textureError))
                 {
                     definition.Texture = referencePath;
@@ -731,7 +792,7 @@ namespace Mofai::Editor
             {
                 std::filesystem::path referencePath;
                 std::string normalError;
-                if (ImportModelTexture(registry, modelRelativePath, materialRelative, index,
+                if (ImportModelTexture(registry, locations, modelRelativePath, materialRelative, index,
                         "normal", *normal, referencePath, &normalError))
                 {
                     definition.NormalMap = referencePath;
@@ -786,7 +847,7 @@ namespace Mofai::Editor
             (void)validation.Release(handle);
         }
         (void)modelStem;
-        (void)DefaultMaterialRelativePath;
+        (void)DefaultMaterialFileName;
         return true;
     }
 }

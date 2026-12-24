@@ -1,5 +1,6 @@
 #include "PrimitiveAssets.h"
 
+#include <Resources/MaterialFile.h>
 #include <Resources/Resources.h>
 
 #include <algorithm>
@@ -17,9 +18,9 @@ namespace Mofai::Editor
 {
     namespace
     {
-        constexpr const char* MaterialRelativePath = "assets/materials/DefaultLit.artmat";
-        constexpr const char* VertexShaderRelativePath = "assets/shaders/DefaultLit.vert";
-        constexpr const char* FragmentShaderRelativePath = "assets/shaders/DefaultLit.frag";
+        constexpr const char* DefaultMaterialFileName = "DefaultLit.artmat";
+        constexpr const char* DefaultVertexShaderFileName = "DefaultLit.vert";
+        constexpr const char* DefaultFragmentShaderFileName = "DefaultLit.frag";
 
         constexpr const char* DefaultVertexShader = R"glsl(#version 330 core
 layout (location = 0) in vec3 a_Position;
@@ -151,15 +152,21 @@ void main()
 }
 )glsl";
 
-        constexpr const char* DefaultMaterial = R"(# Mofai default lit material for generated primitives.
-vertex = ../shaders/DefaultLit.vert
-fragment = ../shaders/DefaultLit.frag
-tint = 0.82, 0.84, 0.88, 1.0
-emissive = 0.0, 0.0, 0.0, 1.0
-metallic = 0.0
-roughness = 0.65
-opacity = 1.0
-)";
+        std::string DefaultMaterialText(
+            const std::filesystem::path& materialRelative,
+            const std::filesystem::path& vertexRelative,
+            const std::filesystem::path& fragmentRelative)
+        {
+            MaterialFileData data;
+            data.VertexShader = MakeProjectRelativeReference(materialRelative, vertexRelative).generic_string();
+            data.FragmentShader = MakeProjectRelativeReference(materialRelative, fragmentRelative).generic_string();
+            data.Tint = {0.82f, 0.84f, 0.88f, 1.0f};
+            data.Emissive = {0.0f, 0.0f, 0.0f, 1.0f};
+            data.Metallic = 0.0f;
+            data.Roughness = 0.65f;
+            data.Opacity = 1.0f;
+            return SerializeMaterialFileText(data);
+        }
 
         constexpr float Pi = 3.14159265358979323846f;
 
@@ -518,10 +525,17 @@ opacity = 1.0
             return true;
         }
 
-        std::filesystem::path PrimitiveModelRelativePath(PrimitiveType type)
+        std::filesystem::path PrimitiveModelRelativePath(
+            PrimitiveType type,
+            const ProjectResourceLocations& locations)
         {
-            return std::filesystem::path{"assets"} / "models" / "primitives" /
-                (std::string(GetPrimitiveDefaultName(type)) + ".obj");
+            return (locations.PrimitiveModels() /
+                (std::string{GetPrimitiveDefaultName(type)} + ".obj")).lexically_normal();
+        }
+
+        ProjectResourceLocations DefaultLocationsForRegistry(const AssetRegistry& registry)
+        {
+            return ResolveProjectLocations(ProjectSettings{}, registry.GetRoot());
         }
     }
 
@@ -569,6 +583,16 @@ opacity = 1.0
         return {0.0f, 0.5f, 0.0f};
     }
 
+    std::string_view GetDefaultLitVertexShaderSource() noexcept
+    {
+        return DefaultVertexShader;
+    }
+
+    std::string_view GetDefaultLitFragmentShaderSource() noexcept
+    {
+        return DefaultFragmentShader;
+    }
+
     std::string GeneratePrimitiveObj(PrimitiveType type)
     {
         ObjMeshBuilder builder;
@@ -589,6 +613,16 @@ opacity = 1.0
         AssetId& outMaterial,
         std::string* error)
     {
+        return EnsureDefaultPrimitiveMaterial(
+            registry, DefaultLocationsForRegistry(registry), outMaterial, error);
+    }
+
+    bool EnsureDefaultPrimitiveMaterial(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        AssetId& outMaterial,
+        std::string* error)
+    {
         outMaterial = {};
         if (error)
             error->clear();
@@ -600,10 +634,17 @@ opacity = 1.0
         }
 
         const std::filesystem::path root = registry.GetRoot();
+        const std::filesystem::path vertexRelative =
+            (locations.Shaders / DefaultVertexShaderFileName).lexically_normal();
+        const std::filesystem::path fragmentRelative =
+            (locations.Shaders / DefaultFragmentShaderFileName).lexically_normal();
+        const std::filesystem::path materialRelative =
+            (locations.Materials / DefaultMaterialFileName).lexically_normal();
+        const std::string materialText = DefaultMaterialText(materialRelative, vertexRelative, fragmentRelative);
         const std::array<std::pair<std::filesystem::path, std::string_view>, 3> files{{
-            {VertexShaderRelativePath, DefaultVertexShader},
-            {FragmentShaderRelativePath, DefaultFragmentShader},
-            {MaterialRelativePath, DefaultMaterial}
+            {vertexRelative, DefaultVertexShader},
+            {fragmentRelative, DefaultFragmentShader},
+            {materialRelative, materialText}
         }};
         bool anyWritten = false;
         for (const auto& [relativePath, contents] : files)
@@ -620,10 +661,10 @@ opacity = 1.0
         }
 
         const auto recordsReady = [&]() {
-            const AssetRecord* material = registry.FindByPath(MaterialRelativePath);
+            const AssetRecord* material = registry.FindByPath(materialRelative);
             return material && material->Type == AssetType::Material &&
-                registry.FindByPath(VertexShaderRelativePath) &&
-                registry.FindByPath(FragmentShaderRelativePath);
+                registry.FindByPath(vertexRelative) &&
+                registry.FindByPath(fragmentRelative);
         };
         if (anyWritten || !recordsReady())
         {
@@ -636,7 +677,7 @@ opacity = 1.0
             }
         }
 
-        const AssetRecord* materialRecord = registry.FindByPath(MaterialRelativePath);
+        const AssetRecord* materialRecord = registry.FindByPath(materialRelative);
         if (!materialRecord || materialRecord->Type != AssetType::Material)
         {
             if (error)
@@ -665,6 +706,17 @@ opacity = 1.0
         PrimitiveAssetIds& outAssets,
         std::string* error)
     {
+        return EnsurePrimitiveAssets(
+            registry, type, DefaultLocationsForRegistry(registry), outAssets, error);
+    }
+
+    bool EnsurePrimitiveAssets(
+        AssetRegistry& registry,
+        PrimitiveType type,
+        const ProjectResourceLocations& locations,
+        PrimitiveAssetIds& outAssets,
+        std::string* error)
+    {
         outAssets = {};
         if (error)
             error->clear();
@@ -676,7 +728,13 @@ opacity = 1.0
         }
 
         const std::filesystem::path root = registry.GetRoot();
-        const std::filesystem::path modelRelative = PrimitiveModelRelativePath(type);
+        const std::filesystem::path modelRelative = PrimitiveModelRelativePath(type, locations);
+        const std::filesystem::path vertexRelative =
+            (locations.Shaders / DefaultVertexShaderFileName).lexically_normal();
+        const std::filesystem::path fragmentRelative =
+            (locations.Shaders / DefaultFragmentShaderFileName).lexically_normal();
+        const std::filesystem::path materialRelative =
+            (locations.Materials / DefaultMaterialFileName).lexically_normal();
         bool anyWritten = false;
         bool written = false;
         const auto ensure = [&](const std::filesystem::path& relativePath,
@@ -692,16 +750,16 @@ opacity = 1.0
             return true;
         };
 
-        if (!EnsureDefaultPrimitiveMaterial(registry, outAssets.Material, error) ||
+        if (!EnsureDefaultPrimitiveMaterial(registry, locations, outAssets.Material, error) ||
             !ensure(modelRelative, GeneratePrimitiveObj(type)))
             return false;
 
         const AssetRecord* modelRecord = registry.FindByPath(modelRelative);
-        const AssetRecord* materialRecord = registry.FindByPath(MaterialRelativePath);
+        const AssetRecord* materialRecord = registry.FindByPath(materialRelative);
         const bool recordsReady = modelRecord && modelRecord->Type == AssetType::Model &&
             materialRecord && materialRecord->Type == AssetType::Material &&
-            registry.FindByPath(VertexShaderRelativePath) != nullptr &&
-            registry.FindByPath(FragmentShaderRelativePath) != nullptr;
+            registry.FindByPath(vertexRelative) != nullptr &&
+            registry.FindByPath(fragmentRelative) != nullptr;
         if (anyWritten || !recordsReady)
         {
             std::string scanError;
@@ -719,7 +777,7 @@ opacity = 1.0
                 return false;
             }
             modelRecord = registry.FindByPath(modelRelative);
-            materialRecord = registry.FindByPath(MaterialRelativePath);
+            materialRecord = registry.FindByPath(materialRelative);
         }
         if (!modelRecord || modelRecord->Type != AssetType::Model)
         {
@@ -732,7 +790,7 @@ opacity = 1.0
         {
             if (error)
                 *error = "Default primitive material is not registered as a material asset: " +
-                    std::string{MaterialRelativePath};
+                    materialRelative.generic_string();
             return false;
         }
 

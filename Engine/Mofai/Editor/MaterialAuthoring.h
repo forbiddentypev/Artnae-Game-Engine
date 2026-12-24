@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Assets/Assets.h>
+#include <Project/ProjectLayout.h>
 #include <Resources/MaterialFile.h>
 #include <Resources/ResourceTypes.h>
 
@@ -26,9 +27,24 @@ namespace Mofai::Editor
         MaterialFileData& data,
         std::string* error = nullptr);
 
+    [[nodiscard]] bool EnsureMaterialShaderDefaults(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        const std::filesystem::path& materialRelativePath,
+        MaterialFileData& data,
+        std::string* error = nullptr);
+
     // Creates a new .artmat asset, registers it, and returns its persistent AssetId.
     [[nodiscard]] bool CreateMaterialAsset(
         AssetRegistry& registry,
+        std::string_view relativePath,
+        MaterialFileData& data,
+        AssetId& outAsset,
+        std::string* error = nullptr);
+
+    [[nodiscard]] bool CreateMaterialAsset(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
         std::string_view relativePath,
         MaterialFileData& data,
         AssetId& outAsset,
@@ -69,10 +85,30 @@ namespace Mofai::Editor
         std::filesystem::path& outTextureReference,
         std::string* error = nullptr);
 
+    [[nodiscard]] bool ImportModelTexture(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        const std::filesystem::path& modelRelativePath,
+        const std::filesystem::path& materialRelativePath,
+        std::size_t materialIndex,
+        const std::string_view semantic,
+        const TextureReference& reference,
+        std::filesystem::path& outTextureReference,
+        std::string* error = nullptr);
+
     // Generates or reuses .artmat assets for every material in an imported model and returns
     // the AssetId list indexed by ModelMaterial index (unresolved entries use fallbackMaterial).
     [[nodiscard]] bool PrepareImportedModelMaterials(
         AssetRegistry& registry,
+        const std::filesystem::path& modelRelativePath,
+        const ModelData& model,
+        const AssetId& fallbackMaterial,
+        std::vector<AssetId>& outMaterials,
+        std::string* error = nullptr);
+
+    [[nodiscard]] bool PrepareImportedModelMaterials(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
         const std::filesystem::path& modelRelativePath,
         const ModelData& model,
         const AssetId& fallbackMaterial,

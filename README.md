@@ -178,11 +178,13 @@ for shader types and conventions.
 
 Mofai projects store human-readable settings in a `.mofai` file at the project root and generated asset metadata in `.mofai/`.
 
-- **Create:** In the Editor's **Project** menu or **Project Hub**, enter a **Project Name** and an existing **Location** folder. The location must be empty; Mofai creates `assets/`, `scenes/`, `scripts/`, and `.mofai/`, writes the `.mofai` file, and builds the initial asset database. Spaces in the project name become `-` in the `.mofai` filename.
+- **Create:** In the Editor's **Project** menu or **Project Hub**, enter a **Project Name** and an existing **Location** folder. The location must be empty; Mofai creates only `.mofai/` metadata and the `.mofai` project file and database. It does not impose `assets/`, `scenes/`, or `scripts/` folders. Optional resource locations can be entered during creation or later in Project Settings, and an optional C++ CMake project template writes a root `CMakeLists.txt` plus a minimal `RuntimeApplication` `main.cpp` under the configured scripts location without overwriting existing files. Spaces in the project name become `-` in the `.mofai` filename.
 - **Open:** Choose an existing `.mofai` file (or a legacy `.art` project file). Its containing folder is the project root. The asset registry reconciles the database with files on disk. Corrupt databases are backed up and rebuilt with a warning; unsupported database versions fail without overwriting the file.
 - **Import:** Choose an existing folder. If it already contains one project file (`.mofai`, or a legacy `.art` file), that project is opened. Otherwise Mofai adds only a `.mofai` file and `.mofai/` metadata folder, scans existing files without moving, overwriting, or deleting them, and preserves their bytes. An optional project name can be supplied; otherwise a valid name is derived from the folder name.
 
-Project settings persist in the `.mofai` file (GUID, name, version, asset database path, optional startup scene) using the `mofai_project 1` format. New asset databases default to `.mofai/assets.artdb` with the `mofai_assets 1` header and store GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Content Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
+Project settings persist in the `.mofai` file (GUID, name, version, asset database path, optional startup scene, and optional resource locations) using the `mofai_project 1` format. Optional location keys cover materials, shaders, textures, models, scenes, scripts, terrain, and build output; omitted keys mean Mofai detects existing conventional folders (`materials`, `shaders`, `assets/materials`, `src`, `scenes`, and similar) or falls back to `assets/...`/`src`/`build` on demand without creating folders eagerly. Configured paths must stay project-relative and outside traversal. New asset databases default to `.mofai/assets.artdb` with the `mofai_assets 1` header and store GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Content Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
+
+**Scene saving:** Saving an untitled scene opens a project-scoped Save Scene dialog instead of writing into a fixed `scenes/` folder. The dialog lets you navigate existing project folders, create a new folder, and enter a `.scene` filename; `Save Scene As...` also uses it. Missing destination folders are created only when you save, the selected scene path becomes the active scene file, and an unset project startup scene is updated to the saved path. `Scene → Save Scene` and `Ctrl+S` save to that chosen file. Materials and shaders use the same resolved locations: creating a material or shader writes into the configured/current location, and Content Browser **New Shader** creates a default-lit `.vert`/`.frag` pair at a project-relative path.
 
 **Legacy project compatibility:** Existing `.art` projects remain usable. Mofai recognizes `artnae_project 1` project files, `.artnae/` metadata directories, `artnae_assets 1` asset databases, `.artnae/navigation.artnav` navigation grids, and `ARTNAE_SCENE` scene files. Opening or importing an existing legacy project does not overwrite its project file, metadata, or assets; saving a legacy `.art` project keeps its legacy `.art`/`artnae_project 1` identity so older data is not silently replaced.
 
@@ -200,9 +202,11 @@ Multi-mesh models use a root entity with the first mesh's accumulated transform
 and child entities with relative transforms preserving each mesh's imported
 world placement; every entity keeps persistent model GUIDs and mesh indices.
 Spawned meshes preserve imported material assignments per mesh/submesh.
-The editor creates or reuses per-material `.artmat` assets under
-`assets/materials/imported/`, extracts embedded model textures (PNG/JPG/BMP/TGA
-or raw RGBA) to PNG files under `assets/textures/imported/`, references
+The editor creates or reuses per-material `.artmat` assets under the resolved
+materials location's `imported/` folder (default `assets/materials/imported/`),
+extracts embedded model textures (PNG/JPG/BMP/TGA or raw RGBA) to PNG files
+under the resolved textures location's `imported/` folder (default
+`assets/textures/imported/`), references
 existing project textures in place, and falls back to the default lit material
 when no usable imported material exists. The default lit shader supports normal
 maps, metallic/roughness, emissive output, and opacity. The selected renderable's
@@ -260,11 +264,11 @@ The current OpenGL 3.3 renderer is a focused implementation with persistent mesh
 Current limitations:
 - Renaming/moving a dependency asset can leave relative `.artmat` paths broken. Dependency tracking reports affected assets as warnings but does not rewrite source files.
 - External file rewrite detection is refresh/frame-based (no background file watcher).
-- Building a user project requires a root `CMakeLists.txt`; Mofai does not generate project build configuration.
+- Building a user project requires a root `CMakeLists.txt`. Mofai can optionally generate a minimal CMake/C++ starter when creating a project, but it does not manage arbitrary build configurations or custom template selection; the build system still refuses to walk up to a parent project's `CMakeLists.txt`.
 - Undo/redo tracks editor-originated scene mutations through serialized snapshots; it does not capture arbitrary game-code or external scene changes, and selection restoration after snapshot reload is best-effort by entity index.
 - Native dialogs require a real windowed video driver; headless modes use text fields.
-- No recent-project list, project templates, multi-project editing, or OS file-association installer is provided.
-- New material assets are created under the project's existing `assets/materials/` convention; configurable project resource locations are not yet implemented.
+- No recent-project list, configurable template gallery, multi-project editing, or OS file-association installer is provided. The generated C++ template uses the built-in minimal runtime `main.cpp` and does not overwrite an existing `CMakeLists.txt` or `main.cpp`.
+- Resource locations are configured as project-relative directories in Project Settings (or during project creation) and persist in `.mofai`; they are not managed through per-asset move dialogs, and the scene save dialog is an in-editor project-scoped browser rather than a native OS file picker.
 - There is no compiled/binary model asset format; `.mofai` remains the native project/scene format.
 - Material changes are applied by reloading resource/GPU bindings; there is no advanced shader-graph editor or material-instance override layer.
 - Render graphs, advanced animation graphs and keyframe authoring, networking, terrain GPU integration, 3D particle rendering, and full scripting bindings remain future work.

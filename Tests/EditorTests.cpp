@@ -1775,8 +1775,13 @@ TEST_CASE("Editor creates primitive and empty entities with persisted renderable
     const Mofai::RenderableComponent persistedRenderable =
         scene.GetRegistry().Get<Mofai::RenderableComponent>(cube);
     const std::size_t persistedEntityCount = scene.GetEntities().size();
-    REQUIRE(editor.SaveScene(&error));
+    REQUIRE_FALSE(editor.SaveScene(&error));
+    REQUIRE(error.find("destination") != std::string::npos);
+    REQUIRE(editor.GetSceneSaveDialog().IsOpen());
+    REQUIRE_FALSE(std::filesystem::exists(root / "scenes"));
+    REQUIRE(editor.SaveSceneAs("scenes/Untitled.scene", &error));
     REQUIRE(error.empty());
+    editor.CloseSceneSaveDialog();
     const auto sceneFile = root / "scenes/Untitled.scene";
     REQUIRE(std::filesystem::is_regular_file(sceneFile));
     const std::string savedText = ReadText(sceneFile);
@@ -1940,7 +1945,8 @@ TEST_CASE("Editor spawns every imported model mesh through persistent asset refe
     REQUIRE_FALSE(error.empty());
     REQUIRE(scene.GetEntities().size() == entitiesBeforeFailure);
 
-    REQUIRE(editor.SaveScene(&error));
+    REQUIRE(editor.SaveSceneAs("scenes/Untitled.scene", &error));
+    REQUIRE(error.empty());
     Mofai::Scene reopenedScene;
     Mofai::Editor::Editor reopened;
     reopened.SetActiveScene(&reopenedScene);

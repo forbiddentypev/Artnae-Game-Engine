@@ -1,6 +1,8 @@
 #include "ProjectManager.h"
 
 #include "ProjectFile.h"
+#include "ProjectLayout.h"
+#include "ProjectTemplate.h"
 
 #include <algorithm>
 #include <cctype>
@@ -151,6 +153,15 @@ namespace Mofai
         std::string_view projectName,
         std::string* error)
     {
+        return CreateProject(location, projectName, ProjectCreationOptions{}, error);
+    }
+
+    bool ProjectManager::CreateProject(
+        const std::filesystem::path& location,
+        std::string_view projectName,
+        const ProjectCreationOptions& options,
+        std::string* error)
+    {
         if (error)
             error->clear();
 
@@ -183,42 +194,67 @@ namespace Mofai
             return false;
         }
 
-        const std::filesystem::path directories[] = {
-            canonicalRoot / "assets",
-            canonicalRoot / "scenes",
-            canonicalRoot / "scripts",
-            canonicalRoot / ".mofai"
-        };
-
-        auto rollback = [&]() {
-            std::error_code removeError;
-            std::filesystem::remove(projectFilePath, removeError);
-            for (const auto& directory : directories)
-                std::filesystem::remove_all(directory, removeError);
-        };
-
-        for (const auto& directory : directories)
-        {
-            if (!CreateDirectoryChecked(directory, &message))
-            {
-                rollback();
-                AssignError(error, message);
-                return false;
-            }
-        }
-
+        // Only project metadata is mandatory. Resource locations are persisted for later use and
+        // their directories are created on demand only when assets are actually written.
+        const std::filesystem::path metadataDirectory = canonicalRoot / ".mofai";
         ProjectSettings settings{
             .Id = AssetId::Generate(),
             .Name = std::string{projectName},
             .Version = "0.1.0",
             .StartupScene = {},
-            .AssetDatabase = ".mofai/assets.artdb"
+            .AssetDatabase = ".mofai/assets.artdb",
+            .MaterialsDirectory = options.MaterialsDirectory,
+            .ShadersDirectory = options.ShadersDirectory,
+            .TexturesDirectory = options.TexturesDirectory,
+            .ModelsDirectory = options.ModelsDirectory,
+            .ScenesDirectory = options.ScenesDirectory,
+            .ScriptsDirectory = options.ScriptsDirectory,
+            .TerrainDirectory = options.TerrainDirectory,
+            .BuildDirectory = options.BuildDirectory
         };
+
+        std::filesystem::path templateSourceDirectory;
+        auto rollback = [&]() {
+            std::error_code removeError;
+            std::filesystem::remove(projectFilePath, removeError);
+            std::filesystem::remove(std::filesystem::path{projectFilePath.string() + ".bak"}, removeError);
+            std::filesystem::remove(canonicalRoot / "CMakeLists.txt", removeError);
+            if (!templateSourceDirectory.empty() &&
+                templateSourceDirectory != canonicalRoot &&
+                templateSourceDirectory.lexically_relative(canonicalRoot).string().find("..") != 0)
+            {
+                std::filesystem::remove_all(templateSourceDirectory, removeError);
+            }
+            std::filesystem::remove_all(metadataDirectory, removeError);
+        };
+
+        if (!CreateDirectoryChecked(metadataDirectory, &message))
+        {
+            rollback();
+            AssignError(error, message);
+            return false;
+        }
+
         if (!ProjectFile::Save(projectFilePath, settings, &message))
         {
             rollback();
             AssignError(error, message);
             return false;
+        }
+
+        if (options.GenerateCppCMakeProject)
+        {
+            const ProjectResourceLocations locations = ResolveProjectLocations(settings, canonicalRoot);
+            templateSourceDirectory = (canonicalRoot / locations.Scripts).lexically_normal();
+            GeneratedProjectTemplate generatedTemplate;
+            if (!GenerateCppProjectTemplate(
+                    canonicalRoot, settings, DiscoverEngineSourceDirectory(), &generatedTemplate, &message))
+            {
+                rollback();
+                AssignError(error, message);
+                return false;
+            }
+            templateSourceDirectory = generatedTemplate.MainSource.parent_path();
         }
 
         AssetRegistry registry;
@@ -443,5 +479,22 @@ namespace Mofai
     bool ProjectManager::ImportFolder(const std::filesystem::path& folder, std::string* error)
     {
         return ImportFolder(folder, std::string_view{}, error);
+    }
+
+    bool ProjectManager::UpdateProjectSettings(
+        const ProjectSettings& settings,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (!m_ActiveProject)
+        {
+            AssignError(error, "No active project to update.");
+            return false;
+        }
+        if (!ProjectFile::Save(m_ActiveProject->m_ProjectFilePath, settings, error))
+            return false;
+        m_ActiveProject->m_Settings = settings;
+        return true;
     }
 }
