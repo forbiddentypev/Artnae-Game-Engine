@@ -306,8 +306,10 @@ TEST_CASE("Scene camera visualization shows icons for all cameras and frustums o
     REQUIRE(bothSelected.size() > oneSelected.size());
 
     // Primary camera icon is visually distinct (amber/gold) from secondary camera (cool slate).
-    const auto iconA = Ed::BuildCameraIconLines(a, Math::Matrix4{1.0f}, false);
-    const auto iconB = Ed::BuildCameraIconLines(b, Math::Matrix4{1.0f}, false);
+    const auto iconA = Ed::BuildCameraIconLines(
+        scene.GetRegistry().Get<CameraComponent>(camA), Math::Matrix4{1.0f}, false);
+    const auto iconB = Ed::BuildCameraIconLines(
+        scene.GetRegistry().Get<CameraComponent>(camB), Math::Matrix4{1.0f}, false);
     REQUIRE(iconA.front().Color.R != iconB.front().Color.R);
 
     // Editor camera preview toggle defaults off and tracks selected Camera3D entity.

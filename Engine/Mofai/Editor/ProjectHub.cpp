@@ -87,8 +87,6 @@ namespace Mofai::Editor
         CopyToBuffer(m_CreateScenes, sizeof(m_CreateScenes), options.ScenesDirectory.generic_string());
         CopyToBuffer(m_CreateScripts, sizeof(m_CreateScripts), options.ScriptsDirectory.generic_string());
         CopyToBuffer(m_CreateTerrain, sizeof(m_CreateTerrain), options.TerrainDirectory.generic_string());
-        CopyToBuffer(m_CreateBuild, sizeof(m_CreateBuild), options.BuildDirectory.generic_string());
-        CopyToBuffer(m_CreateCMakeRoot, sizeof(m_CreateCMakeRoot), options.CMakeRoot.generic_string());
         CopyToBuffer(m_CreateBuildConfiguration, sizeof(m_CreateBuildConfiguration),
             options.BuildConfiguration);
         m_CreateGenerateCpp = options.GenerateCppCMakeProject;
@@ -105,22 +103,9 @@ namespace Mofai::Editor
         options.ScenesDirectory = PathFromBuffer(m_CreateScenes);
         options.ScriptsDirectory = PathFromBuffer(m_CreateScripts);
         options.TerrainDirectory = PathFromBuffer(m_CreateTerrain);
-        options.BuildDirectory = PathFromBuffer(m_CreateBuild);
-        options.CMakeRoot = PathFromBuffer(m_CreateCMakeRoot);
         options.BuildConfiguration = TextFromBuffer(m_CreateBuildConfiguration);
         options.GenerateCppCMakeProject = m_CreateGenerateCpp;
         return options;
-    }
-
-    void ProjectHub::SetCreateCMakeRoot(const std::filesystem::path& cmakeRoot)
-    {
-        CopyToBuffer(m_CreateCMakeRoot, sizeof(m_CreateCMakeRoot), cmakeRoot.generic_string());
-        m_CreateError.clear();
-    }
-
-    std::filesystem::path ProjectHub::GetCreateCMakeRoot() const
-    {
-        return PathFromBuffer(m_CreateCMakeRoot);
     }
 
     void ProjectHub::SetCreateBuildConfiguration(std::string_view configuration)
@@ -140,17 +125,6 @@ namespace Mofai::Editor
         m_OpenError.clear();
     }
 
-    void ProjectHub::SetOpenCMakeRoot(const std::filesystem::path& cmakeRoot)
-    {
-        CopyToBuffer(m_OpenCMakeRoot, sizeof(m_OpenCMakeRoot), cmakeRoot.generic_string());
-        m_OpenError.clear();
-    }
-
-    std::filesystem::path ProjectHub::GetOpenCMakeRoot() const
-    {
-        return PathFromBuffer(m_OpenCMakeRoot);
-    }
-
     void ProjectHub::SetImportFolder(const std::filesystem::path& folder)
     {
         CopyToBuffer(m_ImportFolder, sizeof(m_ImportFolder), folder.string());
@@ -161,17 +135,6 @@ namespace Mofai::Editor
     {
         CopyToBuffer(m_ImportName, sizeof(m_ImportName), name);
         m_ImportError.clear();
-    }
-
-    void ProjectHub::SetImportCMakeRoot(const std::filesystem::path& cmakeRoot)
-    {
-        CopyToBuffer(m_ImportCMakeRoot, sizeof(m_ImportCMakeRoot), cmakeRoot.generic_string());
-        m_ImportError.clear();
-    }
-
-    std::filesystem::path ProjectHub::GetImportCMakeRoot() const
-    {
-        return PathFromBuffer(m_ImportCMakeRoot);
     }
 
     bool ProjectHub::SubmitCreate(Editor& editor, std::string* error)
@@ -196,7 +159,7 @@ namespace Mofai::Editor
     bool ProjectHub::SubmitOpen(Editor& editor, std::string* error)
     {
         std::string message;
-        if (!editor.OpenProject(std::filesystem::path{m_OpenProjectFile}, GetOpenCMakeRoot(), &message))
+        if (!editor.OpenProject(std::filesystem::path{m_OpenProjectFile}, &message))
         {
             m_OpenError = message;
             m_Visible = true;
@@ -214,8 +177,7 @@ namespace Mofai::Editor
     bool ProjectHub::SubmitImport(Editor& editor, std::string* error)
     {
         std::string message;
-        if (!editor.ImportFolder(std::filesystem::path{m_ImportFolder}, m_ImportName,
-                GetImportCMakeRoot(), &message))
+        if (!editor.ImportFolder(std::filesystem::path{m_ImportFolder}, m_ImportName, &message))
         {
             m_ImportError = message;
             m_Visible = true;
@@ -287,20 +249,16 @@ namespace Mofai::Editor
 
     void ProjectHub::RequestFileDialog(
         DialogKind kind,
-        const char* defaultLocation,
-        bool cmakeRootSelection)
+        const char* defaultLocation)
     {
         if (m_PendingDialog)
             return;
         if (!CanUseNativeDialogs())
         {
-            const std::string message = cmakeRootSelection
-                ? "Native file dialog is unavailable; enter the CMakeLists.txt path manually."
-                : "Native file dialog is unavailable; enter the .mofai path manually.";
-            if (kind == DialogKind::OpenProjectFile || kind == DialogKind::OpenCMakeRoot)
+            const std::string message =
+                "Native file dialog is unavailable; enter the .mofai path manually.";
+            if (kind == DialogKind::OpenProjectFile)
                 m_OpenError = message;
-            else if (kind == DialogKind::ImportCMakeRoot)
-                m_ImportError = message;
             else
                 m_CreateError = message;
             return;
@@ -308,10 +266,6 @@ namespace Mofai::Editor
 
         static const SDL_DialogFileFilter projectFilters[] = {
             {"Mofai Project", "mofai;art"},
-            {"All Files", "*"}
-        };
-        static const SDL_DialogFileFilter cmakeFilters[] = {
-            {"CMakeLists.txt", "txt"},
             {"All Files", "*"}
         };
         auto state = std::make_shared<DialogState>();
@@ -340,7 +294,7 @@ namespace Mofai::Editor
             },
             holder,
             static_cast<SDL_Window*>(m_NativeWindowHandle),
-            cmakeRootSelection ? cmakeFilters : projectFilters,
+            projectFilters,
             2,
             defaultLocation && *defaultLocation ? defaultLocation : nullptr,
             false);
@@ -381,9 +335,9 @@ namespace Mofai::Editor
         if (!error.empty())
         {
             const std::string message = "Dialog failed: " + error;
-            if (kind == DialogKind::CreateLocation || kind == DialogKind::CreateCMakeRoot)
+            if (kind == DialogKind::CreateLocation)
                 m_CreateError = message;
-            else if (kind == DialogKind::OpenProjectFile || kind == DialogKind::OpenCMakeRoot)
+            else if (kind == DialogKind::OpenProjectFile)
                 m_OpenError = message;
             else
                 m_ImportError = message;
@@ -403,18 +357,6 @@ namespace Mofai::Editor
                 break;
             case DialogKind::ImportFolder:
                 CopyToBuffer(m_ImportFolder, sizeof(m_ImportFolder), path);
-                m_ImportError.clear();
-                break;
-            case DialogKind::CreateCMakeRoot:
-                CopyToBuffer(m_CreateCMakeRoot, sizeof(m_CreateCMakeRoot), path);
-                m_CreateError.clear();
-                break;
-            case DialogKind::OpenCMakeRoot:
-                CopyToBuffer(m_OpenCMakeRoot, sizeof(m_OpenCMakeRoot), path);
-                m_OpenError.clear();
-                break;
-            case DialogKind::ImportCMakeRoot:
-                CopyToBuffer(m_ImportCMakeRoot, sizeof(m_ImportCMakeRoot), path);
                 m_ImportError.clear();
                 break;
         }
@@ -449,19 +391,10 @@ namespace Mofai::Editor
             ImGui::InputTextWithHint("Scenes", "scenes (empty = project root)", m_CreateScenes, sizeof(m_CreateScenes));
             ImGui::InputTextWithHint("Scripts", "src", m_CreateScripts, sizeof(m_CreateScripts));
             ImGui::InputTextWithHint("Terrain", "terrain", m_CreateTerrain, sizeof(m_CreateTerrain));
-            ImGui::InputTextWithHint("Build", "build", m_CreateBuild, sizeof(m_CreateBuild));
         }
         ImGui::Spacing();
-        ImGui::TextUnformatted("CMake Build (optional)");
-        ImGui::TextDisabled("Select an existing CMakeLists.txt or use the generated/root CMakeLists.txt.");
-        if (ImGui::InputTextWithHint("CMake Root (CMakeLists.txt)", "CMakeLists.txt (project root by default)",
-                m_CreateCMakeRoot, sizeof(m_CreateCMakeRoot)))
-            m_CreateError.clear();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(IsNativeDialogPending());
-        if (ImGui::Button("Browse##CreateCMakeRoot"))
-            RequestFileDialog(DialogKind::CreateCMakeRoot, m_CreateCMakeRoot, true);
-        ImGui::EndDisabled();
+        ImGui::TextUnformatted("CMake Build");
+        ImGui::TextDisabled("Projects build from CMakeLists.txt at the project root into .build/.");
         if (ImGui::InputTextWithHint("Build Configuration", "Debug, Release, or custom (optional)",
                 m_CreateBuildConfiguration, sizeof(m_CreateBuildConfiguration)))
             m_CreateError.clear();
@@ -487,15 +420,6 @@ namespace Mofai::Editor
         if (ImGui::Button("Browse##OpenProjectFile"))
             RequestFileDialog(DialogKind::OpenProjectFile, m_OpenProjectFile);
         ImGui::EndDisabled();
-        ImGui::TextUnformatted("CMake Root (optional)");
-        ImGui::TextDisabled("Leave empty to keep the project's configured CMake root or its root CMakeLists.txt.");
-        if (ImGui::InputTextWithHint("##OpenCMakeRoot", "/path/to/CMakeLists.txt", m_OpenCMakeRoot, sizeof(m_OpenCMakeRoot)))
-            m_OpenError.clear();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(IsNativeDialogPending());
-        if (ImGui::Button("Browse##OpenCMakeRoot"))
-            RequestFileDialog(DialogKind::OpenCMakeRoot, m_OpenCMakeRoot, true);
-        ImGui::EndDisabled();
         ImGui::Spacing();
         if (ImGui::Button("Open Project") || ImGui::IsKeyPressed(ImGuiKey_Enter))
             (void)SubmitOpen(editor);
@@ -518,15 +442,6 @@ namespace Mofai::Editor
         ImGui::TextUnformatted("Project Name (optional)");
         if (ImGui::InputTextWithHint("##ImportName", "Leave empty to derive from folder name", m_ImportName, sizeof(m_ImportName)))
             m_ImportError.clear();
-        ImGui::TextUnformatted("CMake Root (optional)");
-        ImGui::TextDisabled("Select an existing CMakeLists.txt for building this folder.");
-        if (ImGui::InputTextWithHint("##ImportCMakeRoot", "/path/to/CMakeLists.txt", m_ImportCMakeRoot, sizeof(m_ImportCMakeRoot)))
-            m_ImportError.clear();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(IsNativeDialogPending());
-        if (ImGui::Button("Browse##ImportCMakeRoot"))
-            RequestFileDialog(DialogKind::ImportCMakeRoot, m_ImportCMakeRoot, true);
-        ImGui::EndDisabled();
         ImGui::Spacing();
         if (ImGui::Button("Import Folder") || ImGui::IsKeyPressed(ImGuiKey_Enter))
             (void)SubmitImport(editor);

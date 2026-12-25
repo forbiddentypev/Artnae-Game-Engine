@@ -178,8 +178,6 @@ namespace Mofai
             if (!ValidateProjectResourceDirectory(*directory, label, error))
                 return false;
         }
-        if (!ValidateProjectCMakeRootSetting(settings.CMakeRoot, error))
-            return false;
         for (const char character : settings.BuildConfiguration)
         {
             const bool allowed =
@@ -326,7 +324,6 @@ namespace Mofai
         std::filesystem::path scriptsDirectory;
         std::filesystem::path terrainDirectory;
         std::filesystem::path buildDirectory;
-        std::filesystem::path cmakeRoot;
         std::string buildConfiguration;
         bool seenId = false;
         bool seenName = false;
@@ -342,7 +339,6 @@ namespace Mofai
         bool seenScriptsDirectory = false;
         bool seenTerrainDirectory = false;
         bool seenBuildDirectory = false;
-        bool seenCMakeRoot = false;
         bool seenBuildConfiguration = false;
 
         std::size_t lineNumber = 1;
@@ -495,9 +491,8 @@ namespace Mofai
             }
             else if (key == "cmake_root")
             {
-                if (!markSeen(seenCMakeRoot, "cmake_root"))
-                    return false;
-                cmakeRoot = value;
+                // Obsolete external CMake root setting: ignore safely so legacy .mofai files still open.
+                continue;
             }
             else if (key == "build_configuration")
             {
@@ -554,7 +549,6 @@ namespace Mofai
             .ScriptsDirectory = normalizeOptional(scriptsDirectory),
             .TerrainDirectory = normalizeOptional(terrainDirectory),
             .BuildDirectory = normalizeOptional(buildDirectory),
-            .CMakeRoot = normalizeOptional(cmakeRoot),
             .BuildConfiguration = std::move(buildConfiguration)
         };
         if (!ValidateSettings(settings, error))
@@ -631,8 +625,6 @@ namespace Mofai
                 if (!path->empty())
                     stream << key << " = " << path->lexically_normal().generic_string() << '\n';
             }
-            if (!settings.CMakeRoot.empty())
-                stream << "cmake_root = " << settings.CMakeRoot.lexically_normal().generic_string() << '\n';
             if (!settings.BuildConfiguration.empty())
                 stream << "build_configuration = " << settings.BuildConfiguration << '\n';
             stream.flush();

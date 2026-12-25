@@ -23,6 +23,7 @@ namespace Mofai
         // Directory names compared case-insensitively at any depth below the scan root.
         std::vector<std::string> IgnoredDirectoryNames{
             ".mofai",
+            ".build",
             ".artnae", // Legacy Artnae project metadata directory.
 
             ".git",

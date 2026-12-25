@@ -26,10 +26,9 @@ namespace Mofai
         std::filesystem::path ScenesDirectory;
         std::filesystem::path ScriptsDirectory;
         std::filesystem::path TerrainDirectory;
+        // Legacy/optional field retained for backward-compatible .mofai validation; project builds
+        // always use the hidden ".build" directory inside the project root.
         std::filesystem::path BuildDirectory;
-        // Optional path to the CMakeLists.txt used by Build. Empty keeps the default
-        // <project root>/CMakeLists.txt behavior. Relative paths are resolved from the project root.
-        std::filesystem::path CMakeRoot;
         // Optional CMake build configuration (for example Debug, Release, or a custom config).
         // Empty uses the CMake project's default configuration.
         std::string BuildConfiguration;
