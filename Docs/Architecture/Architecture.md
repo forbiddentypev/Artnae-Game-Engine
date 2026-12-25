@@ -1323,6 +1323,17 @@ components produce load warnings. Camera data is registered by Scene. Shared
 `Scene/CameraUtils` helpers locate the single Primary camera, transfer Primary
 status without allowing duplicates, and normalize conflicting primaries when a
 scene loads (keeping the first camera and recording a warning).
+In the editor viewport, `Editor/CameraDebug` generates editor-only wireframe
+camera icons (body, flared lens hood, up indicator, and short forward arrow
+along `-Z`, color-coded for Primary vs. secondary) for all live
+`CameraComponent` entities, plus full near/far clipping-plane frustums and
+forward arrows for selected cameras. These overlays reuse `ViewportRenderer`'s
+existing `MeshPrimitive::Lines` debug-line pipeline and are excluded from game
+rendering. `ViewportPicking` exposes the icon's orthonormalized local bounds so
+cameras can be picked directly in the viewport. An optional picture-in-picture
+camera preview renders the selected camera through a dedicated offscreen target
+(`ViewportRenderer::RenderCameraPreview`) with sky, lighting, and scene geometry
+only—no editor icons, frustums, grid, physics debug wireframes, or gizmos.
 Bullet owns rigid bodies and emits contact transitions during fixed steps;
 each `CollisionEvent` carries the contact point and First-to-Second normal in
 addition to the entity pair and Began/Ended flag. Rigid-body restitution,

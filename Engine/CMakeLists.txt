@@ -370,6 +370,7 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/AssetTreePanel.cpp
     Mofai/Editor/ViewportController.cpp
     Mofai/Editor/ViewportPanel.cpp
+    Mofai/Editor/CameraDebug.cpp
     Mofai/Editor/ViewportRenderer.cpp
     Mofai/Editor/SceneHierarchyPanel.cpp
     Mofai/Editor/InspectorPanel.cpp
