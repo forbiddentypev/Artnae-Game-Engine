@@ -1,5 +1,7 @@
 #include "Scene.h"
 
+#include "CameraUtils.h"
+
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -112,7 +114,10 @@ namespace Mofai
                         }
                         if (!reader.Finish(error))
                             return false;
-                        if (camera.VerticalFovDegrees <= 0.0f || camera.VerticalFovDegrees >= 180.0f ||
+                        if (!std::isfinite(camera.VerticalFovDegrees) ||
+                            !std::isfinite(camera.OrthographicHeight) ||
+                            !std::isfinite(camera.NearPlane) || !std::isfinite(camera.FarPlane) ||
+                            camera.VerticalFovDegrees <= 0.0f || camera.VerticalFovDegrees >= 180.0f ||
                             camera.OrthographicHeight <= 0.0f || camera.NearPlane <= 0.0f ||
                             camera.FarPlane <= camera.NearPlane)
                         {
@@ -509,6 +514,10 @@ namespace Mofai
             setError(std::string("Could not load scene data: ") + exception.what());
             return false;
         }
+
+        std::string primaryWarning;
+        if (EnforceSinglePrimaryCamera(*this, &primaryWarning) > 0)
+            AddWarning(warnings, std::move(primaryWarning));
 
         if (error)
             error->clear();

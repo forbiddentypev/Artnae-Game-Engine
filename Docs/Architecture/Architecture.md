@@ -801,9 +801,12 @@ panel advances a preview simulation and draws the live particle state in a
 
 The Scene menu and Hierarchy open the Object Creation window. Its
 Objects category creates an empty entity or one of six unit primitives:
-Cube/Box, Sphere, Cylinder, Capsule, Plane, and Quad. Light, Camera, and
-UI categories reserve the future grouping and currently report that no
-objects are available. Primitive OBJ geometry is generated lazily under
+Cube/Box, Sphere, Cylinder, Capsule, Plane, and Quad. Its Cameras category,
+the Hierarchy context menu's Create Entity submenu, and the Scene/Hierarchy
+Create Entity → Cameras → Camera3D actions create real scene entities with a
+Transform and `CameraComponent`; the first camera becomes Primary and later
+cameras start non-Primary. Light and UI categories reserve the future
+grouping and currently report that no objects are available. Primitive OBJ geometry is generated lazily under
 `assets/models/primitives/`; a shared default lit material and its GLSL
 files are added under `assets/` when first needed. Existing files are
 preserved. The asset registry scans and saves the generated assets, and
@@ -1256,7 +1259,10 @@ and material properties through the default lit shader.
 Scenes persist names, hierarchy, transforms and registered versioned component
 records. Call `RegisterRuntimeComponents` before reading or writing runtime
 components outside the application. Unsupported component versions and unknown
-components produce load warnings. Camera data is registered by Scene.
+components produce load warnings. Camera data is registered by Scene. Shared
+`Scene/CameraUtils` helpers locate the single Primary camera, transfer Primary
+status without allowing duplicates, and normalize conflicting primaries when a
+scene loads (keeping the first camera and recording a warning).
 Bullet owns rigid bodies and emits contact transitions during fixed steps;
 each `CollisionEvent` carries the contact point and First-to-Second normal in
 addition to the entity pair and Began/Ended flag. Rigid-body restitution,
@@ -1280,7 +1286,10 @@ bindings, which are refreshed without advancing physics or audio.
 
 Play serializes the registered scene components into an in-memory snapshot and
 loads a separate runtime scene. Fixed physics steps, animation and audio run
-on that copy. The Game panel uses the primary scene camera. Pause freezes
+on that copy. The Game panel renders through the scene's Primary
+`Camera3D`, selected via `Scene/CameraUtils`; the runtime and Editor log a
+clear warning when no Primary camera exists instead of silently rendering an
+empty screen. Pause freezes
 simulation and active audio sources, and Resume continues the same copy.
 Stop releases runtime resources and restores the original scene and selection.
 Saving is available only in Edit mode through Scene → Save Scene.

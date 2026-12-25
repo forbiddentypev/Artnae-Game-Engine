@@ -3,6 +3,9 @@
 
 #include <Animation/Animation.h>
 #include <Audio/Audio.h>
+#include <Core/Logging/Logger.h>
+#include <Scene/CameraUtils.h>
+
 #include <glm/gtc/matrix_inverse.hpp>
 #include <map>
 #include <mutex>
@@ -94,6 +97,7 @@ namespace Mofai
         std::map<std::pair<std::uint64_t, std::uint32_t>, std::weak_ptr<GpuMesh>> Meshes;
         std::map<std::uint64_t, std::weak_ptr<GpuMaterial>> Materials;
         bool AudioReady = false;
+        bool WarnedMissingPrimaryCamera = false;
     };
 
 
@@ -183,16 +187,36 @@ namespace Mofai
     {
         auto& s = *m_Impl;
         if (!s.ScenePtr || width <= 0 || height <= 0) return;
-        bool cameraFound = false;
-        s.ScenePtr->GetRegistry().Each<CameraComponent, Transform>([&](Entity entity, const CameraComponent& c, const Transform&) {
-            if (!c.Primary || cameraFound) return;
-            cameraFound = true;
-            Camera camera;
-            const float aspect = float(width) / float(height);
+        const Entity primaryCamera = FindPrimaryCamera(*s.ScenePtr);
+        if (!primaryCamera)
+        {
+            if (!s.WarnedMissingPrimaryCamera)
+            {
+                MF_CORE_WARN("SceneRuntime: no Primary camera is set; mark a Camera3D entity as Primary to render the game.");
+                s.WarnedMissingPrimaryCamera = true;
+            }
+            return;
+        }
+        s.WarnedMissingPrimaryCamera = false;
+
+        const auto& registry = s.ScenePtr->GetRegistry();
+        if (!registry.Has<CameraComponent>(primaryCamera) || !registry.Has<Transform>(primaryCamera))
+            return;
+        const CameraComponent& c = registry.Get<CameraComponent>(primaryCamera);
+        const float aspect = float(width) / float(height);
+        Camera camera;
+        try
+        {
             if (c.Orthographic) camera.SetOrthographic(c.OrthographicHeight, aspect, c.NearPlane, c.FarPlane);
             else camera.SetPerspective(c.VerticalFovDegrees, aspect, c.NearPlane, c.FarPlane);
-            (void)s.RendererPtr->DrawScene(*s.ScenePtr, glm::inverse(s.ScenePtr->GetWorldTransform(entity)), camera.GetProjectionMatrix());
-        });
+        }
+        catch (const std::exception& error)
+        {
+            MF_CORE_WARN("SceneRuntime: Primary camera has invalid projection settings: {}", error.what());
+            return;
+        }
+        (void)s.RendererPtr->DrawScene(*s.ScenePtr,
+            glm::inverse(s.ScenePtr->GetWorldTransform(primaryCamera)), camera.GetProjectionMatrix());
     }
 
     void SceneRuntime::ClearBindings() noexcept
