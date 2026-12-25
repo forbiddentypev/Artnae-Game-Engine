@@ -145,6 +145,7 @@ namespace Mofai::Editor
         m_Browser = {};
         m_Filename.clear();
         m_FilenameBuffer[0] = '\0';
+        m_SetAsPrimary = false;
     }
 
     void SceneSaveDialog::SetFilename(std::string_view filename) noexcept

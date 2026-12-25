@@ -71,7 +71,23 @@ namespace Mofai
             s.UIReady = true;
         }
         const auto& startup = project->GetSettings().StartupScene;
-        if (!startup.empty() && !s.World.LoadFromFile(project->GetRoot() / startup, &error)) return false;
+        if (!startup.empty())
+        {
+            const std::filesystem::path startupFile = project->GetRoot() / startup;
+            std::error_code filesystemError;
+            if (!std::filesystem::is_regular_file(startupFile, filesystemError))
+            {
+                error = "Primary Scene file not found: " + startup.generic_string() +
+                    ". Save a scene with Set as Primary Scene in the editor.";
+                return false;
+            }
+            std::string sceneError;
+            if (!s.World.LoadFromFile(startupFile, &sceneError))
+            {
+                error = "Could not load Primary Scene '" + startup.generic_string() + "': " + sceneError;
+                return false;
+            }
+        }
         if (!s.Runtime.Initialize(s.World, s.Render, project->GetAssetRegistry(), project->GetRoot(), s.Options, &error)) return false;
         s.Initialized = true;
         if (!OnGameStart(error)) return false;

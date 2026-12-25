@@ -681,7 +681,17 @@ creation use resolved layout defaults, and `ShaderAuthoring` writes
 default-lit `.vert`/`.frag` pairs without overwriting existing files.
 Scene saving uses `SceneSaveDialog` and `ProjectFolderBrowser` for
 project-scoped folder navigation, folder creation, filename validation,
-and `SaveSceneAs` destination normalization. `ProjectHub` provides
+and `SaveSceneAs` destination normalization. `Ctrl+Shift+S` (or Scene →
+Save Scene As) opens the dialog; its `Set as Primary Scene` checkbox
+persists the saved scene's project-relative path as the project's
+`StartupScene`. Unchecked saves preserve the existing Primary Scene,
+except that moving/renaming the Primary Scene through Save As retargets
+the reference to its new path. Content Browser asset renames/moves call
+`Editor::HandleAssetPathMoved` to keep the open scene path and matching
+`StartupScene` reference synchronized. On project open, a missing
+Primary Scene file clears the dangling reference with Console feedback;
+standalone runtime startup reports a specific Primary Scene error if the
+file is missing or unreadable. `ProjectHub` provides
 Create/Open/Import tabs with native SDL3 dialogs when available,
 text-field fallback in headless environments, and main-thread-only ImGui
 result marshaling. The Viewport and Game panels display Renderer-owned
@@ -1280,9 +1290,11 @@ graphics backends, profiling and a complete scripting language are deferred.
 ## Editor Play Mode
 
 The Editor uses the shared `SceneRuntime` for simulation and renderer bindings.
-Opening a project loads its startup scene when configured. Scene assets can
-also be opened from the Content Browser. The editable scene owns its preview
-bindings, which are refreshed without advancing physics or audio.
+Opening a project loads its configured Primary Scene (`StartupScene`) when the
+file exists; a missing file is cleared with feedback instead of leaving a
+dangling reference. Scene assets can also be opened from the Content Browser.
+The editable scene owns its preview bindings, which are refreshed without
+advancing physics or audio.
 
 Play serializes the registered scene components into an in-memory snapshot and
 loads a separate runtime scene. Fixed physics steps, animation and audio run
