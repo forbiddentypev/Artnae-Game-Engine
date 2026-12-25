@@ -107,8 +107,27 @@ namespace Mofai::Editor
             ImGui::TextWrapped("%s", project->GetProjectFilePath().string().c_str());
             ImGui::TextUnformatted("Asset root:");
             ImGui::TextWrapped("%s", project->GetRoot().string().c_str());
-            ImGui::Text("Startup scene: %s",
+            ImGui::Text("Primary Scene: %s",
                 settings.StartupScene.empty() ? "(not set)" : settings.StartupScene.generic_string().c_str());
+            if (!settings.StartupScene.empty() && context.Owner)
+            {
+                ImGui::SameLine();
+                if (ImGui::Button("Clear Primary Scene"))
+                {
+                    ProjectSettings cleared = settings;
+                    cleared.StartupScene.clear();
+                    std::string clearError;
+                    if (context.Owner->UpdateProjectSettings(cleared, &clearError))
+                    {
+                        if (context.ConsoleMessages)
+                            context.ConsoleMessages->push_back("Cleared Primary Scene.");
+                    }
+                    else
+                    {
+                        m_SettingsError = clearError;
+                    }
+                }
+            }
             ImGui::TextUnformatted("Asset database:");
             ImGui::TextWrapped("%s", project->GetDatabasePath().string().c_str());
 

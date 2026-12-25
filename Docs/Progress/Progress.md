@@ -2,6 +2,30 @@
 
 Updated: 2026-12-25
 
+## Primary Scene Selection and Save Workflow — 2026-12-25
+
+### Delivered
+
+- `Ctrl+Shift+S` now always opens the Save Scene dialog for an existing or untitled scene; `Ctrl+S` still saves an existing scene directly and opens the dialog only for untitled scenes.
+- Added a `Set as Primary Scene` checkbox to the Save Scene dialog. Saving with it checked writes the scene and persists its project-relative path as `StartupScene` in the project's `.mofai` file; saving unchecked preserves the configured Primary Scene (while still retargeting the path when the currently configured Primary Scene itself is renamed/moved through Save As).
+- Added explicit `Editor::SaveSceneAs(destination, setAsPrimary, error)` behavior while retaining the legacy `SaveSceneAs(destination, error)` helper that auto-registers a first Primary Scene. `SaveSceneDialog` owns the resettable checkbox state.
+- Content Browser rename/move operations now notify the Editor through `HandleAssetPathMoved`, updating both the open scene file path and any matching Primary Scene reference. Save As already retargets renamed/moved primary scenes and logs the old and new paths.
+- Missing Primary Scene files detected on project open are cleared safely from the project settings with clear Console feedback instead of repeatedly failing to open a dangling reference. Project Settings exposes a `Clear Primary Scene` action, and the standalone runtime now reports specific missing/unreadable Primary Scene errors instead of a generic file-open failure.
+- Added tests covering the dialog checkbox state, explicit checked/unchecked Save As behavior, switching and renaming/moving Primary Scenes, persistence across project reopen, Content Browser path updates, missing Primary Scene cleanup, and `Ctrl+Shift+S` opening the dialog for an existing scene.
+- Updated `Docs/Architecture/Architecture.md` for the Save Scene/Primary Scene workflow and startup reference handling.
+
+### Verification
+
+- Full workspace build succeeded.
+- `MofaiEditorTests` passed 78 cases / 44,355 assertions.
+- `MofaiRuntimeTests` passed with 816 assertions (2 pre-existing OrbitDemo fixture cases skipped).
+- Offscreen `MofaiGraphicsTests` "Editor default dock layout..." case passed 268 assertions including `Ctrl+Shift+S` and default unchecked checkbox.
+
+### Known limitations
+
+- The scene file deletion UI is not part of the Content Browser; deletion of the Primary Scene file is handled safely when the project is next opened or when the runtime starts.
+- The dialog checkbox defaults to unchecked on every open rather than pre-checking the currently configured Primary Scene.
+
 ## Camera3D and Primary Camera Management — 2026-12-25
 
 ### Delivered

@@ -37,6 +37,10 @@ namespace Mofai::Editor
         [[nodiscard]] char* GetFilenameBuffer() noexcept { return m_FilenameBuffer; }
         [[nodiscard]] std::size_t GetFilenameBufferSize() const noexcept { return sizeof(m_FilenameBuffer); }
 
+        // "Set as Primary Scene" checkbox state. Closed/opened dialogs default to false.
+        void SetSetAsPrimary(bool setAsPrimary) noexcept { m_SetAsPrimary = setAsPrimary; }
+        [[nodiscard]] bool GetSetAsPrimary() const noexcept { return m_SetAsPrimary; }
+
         [[nodiscard]] bool BuildDestination(
             std::filesystem::path& outRelative,
             std::string* error = nullptr) const;
@@ -45,6 +49,7 @@ namespace Mofai::Editor
         ProjectFolderBrowser m_Browser;
         std::string m_Filename;
         char m_FilenameBuffer[256]{};
+        bool m_SetAsPrimary = false;
         bool m_Open = false;
     };
 }

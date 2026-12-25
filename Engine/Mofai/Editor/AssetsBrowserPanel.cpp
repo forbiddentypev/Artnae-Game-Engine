@@ -577,6 +577,8 @@ namespace Mofai::Editor
             else
             {
                 const AssetRecord* updated = registry.Find(selectedId);
+                if (updated && context.Owner)
+                    context.Owner->HandleAssetPathMoved(oldRelative, updated->RelativePath);
                 CodeEditorPanel* codeEditor = context.Owner ? context.Owner->GetCodeEditorPanel() : nullptr;
                 if (updated && codeEditor)
                 {
@@ -624,6 +626,8 @@ namespace Mofai::Editor
             else
             {
                 const AssetRecord* updated = registry.Find(selectedId);
+                if (updated && context.Owner)
+                    context.Owner->HandleAssetPathMoved(oldRelative, updated->RelativePath);
                 CodeEditorPanel* codeEditor = context.Owner ? context.Owner->GetCodeEditorPanel() : nullptr;
                 if (updated && codeEditor)
                 {

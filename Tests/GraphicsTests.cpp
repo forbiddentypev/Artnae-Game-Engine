@@ -1874,6 +1874,21 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         REQUIRE(std::filesystem::is_regular_file(projectDir / "CustomScene.scene"));
         REQUIRE_FALSE(std::filesystem::exists(projectDir / "scenes"));
 
+        // Ctrl+Shift+S always opens the Save Scene dialog for an existing scene too, with the
+        // Set as Primary Scene checkbox unchecked by default.
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_S, true);
+        renderFrame();
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_S, false);
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, false);
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+        REQUIRE(editor.GetSceneSaveDialog().IsOpen());
+        REQUIRE(editor.GetSceneSaveDialog().GetFilename() == "CustomScene.scene");
+        REQUIRE_FALSE(editor.GetSceneSaveDialog().GetSetAsPrimary());
+        editor.CloseSceneSaveDialog();
+        renderFrame();
+
         ImGuiWindow* hierarchy = ImGui::FindWindowByName("Hierarchy");
         ImGuiWindow* inspector = ImGui::FindWindowByName("Properties");
         ImGuiWindow* viewport = ImGui::FindWindowByName("Viewport");

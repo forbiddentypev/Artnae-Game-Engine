@@ -60,9 +60,23 @@ namespace Mofai::Editor
         [[nodiscard]] bool SaveScene(std::string* error = nullptr);
         // Saves to an explicit project-contained destination (relative to project root or absolute).
         // Missing parent directories are created on demand and the .scene extension is added if omitted.
+        // The legacy overload automatically registers the destination as Primary Scene when the
+        // project has no Primary Scene yet (preserving older workflows).
         [[nodiscard]] bool SaveSceneAs(
             const std::filesystem::path& destination,
             std::string* error = nullptr);
+        // Explicit Primary Scene choice: setAsPrimary registers/updates the project's Primary Scene
+        // to the destination; false preserves the configured Primary Scene, except that saving the
+        // existing Primary Scene under a new name/location updates its path so the reference stays valid.
+        [[nodiscard]] bool SaveSceneAs(
+            const std::filesystem::path& destination,
+            bool setAsPrimary,
+            std::string* error = nullptr);
+        // Keeps the open scene path and Primary Scene reference synchronized after a project asset
+        // is renamed or moved through the Content Browser.
+        void HandleAssetPathMoved(
+            const std::filesystem::path& oldRelative,
+            const std::filesystem::path& newRelative);
         void RequestSaveSceneDialog();
         void CloseSceneSaveDialog() noexcept;
         [[nodiscard]] SceneSaveDialog& GetSceneSaveDialog() noexcept { return m_SceneSaveDialog; }
@@ -251,8 +265,19 @@ namespace Mofai::Editor
         }
 
     private:
+        enum class PrimarySceneSaveMode
+        {
+            LegacyAutoWhenUnset,
+            PreserveExisting,
+            SetAsPrimary
+        };
+
         void LoadProjectScene();
         [[nodiscard]] bool SaveSceneToFile(const std::filesystem::path& file, std::string* error);
+        [[nodiscard]] bool SaveSceneAsInternal(
+            const std::filesystem::path& destination,
+            PrimarySceneSaveMode primaryMode,
+            std::string* error);
         void RenderSceneSaveDialog();
         void RenderDockspace();
         void PollBuildCompletion();

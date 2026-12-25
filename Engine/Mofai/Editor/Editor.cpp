@@ -332,25 +332,181 @@ namespace Mofai::Editor
         const std::filesystem::path& destination,
         std::string* error)
     {
+        return SaveSceneAsInternal(destination, PrimarySceneSaveMode::LegacyAutoWhenUnset, error);
+    }
+
+    bool Editor::SaveSceneAs(
+        const std::filesystem::path& destination,
+        bool setAsPrimary,
+        std::string* error)
+    {
+        return SaveSceneAsInternal(destination,
+            setAsPrimary ? PrimarySceneSaveMode::SetAsPrimary : PrimarySceneSaveMode::PreserveExisting,
+            error);
+    }
+
+    bool Editor::SaveSceneAsInternal(
+        const std::filesystem::path& destination,
+        PrimarySceneSaveMode primaryMode,
+        std::string* error)
+    {
         if (!m_EditScene || m_PlayState != PlayState::Editing || GetProjectRoot().empty())
         { if (error) *error = "An editable scene and project are required."; return false; }
+        const std::filesystem::path root = GetProjectRoot();
         std::filesystem::path relative;
-        if (!NormalizeSceneDestination(GetProjectRoot(), destination, relative, error))
+        if (!NormalizeSceneDestination(root, destination, relative, error))
             return false;
-        const std::filesystem::path absolute = (GetProjectRoot() / relative).lexically_normal();
+        relative = relative.lexically_normal();
+
+        // Track the previous scene path so renaming/moving the Primary Scene can retarget its
+        // reference instead of leaving a dangling StartupScene entry.
+        std::filesystem::path previousRelative;
+        if (!m_SceneFile.empty())
+        {
+            std::error_code ec;
+            const auto canonicalRoot = std::filesystem::weakly_canonical(root, ec);
+            if (!ec)
+            {
+                const auto canonicalScene = std::filesystem::weakly_canonical(m_SceneFile, ec);
+                if (!ec)
+                {
+                    const auto candidate = canonicalScene.lexically_relative(canonicalRoot).lexically_normal();
+                    if (!candidate.empty() && candidate != "." &&
+                        !candidate.generic_string().starts_with(".."))
+                        previousRelative = candidate;
+                }
+            }
+        }
+
+        Project* project = m_ProjectManager.GetActiveProject();
+        const std::filesystem::path previousStartup =
+            project ? project->GetSettings().StartupScene.lexically_normal()
+                    : std::filesystem::path{};
+        const bool wasPrimary = !previousStartup.empty() && !previousRelative.empty() &&
+            previousStartup.generic_string() == previousRelative.generic_string();
+
+        const std::filesystem::path absolute = (root / relative).lexically_normal();
         if (!SaveSceneToFile(absolute, error))
             return false;
-        if (Project* project = m_ProjectManager.GetActiveProject();
-            project && project->GetSettings().StartupScene.empty())
+
+        if (!project)
         {
-            ProjectSettings updated = project->GetSettings();
-            updated.StartupScene = relative;
-            std::string settingsError;
-            if (!m_ProjectManager.UpdateProjectSettings(updated, &settingsError))
-                AddConsoleMessage("Scene saved, but project startup scene could not be updated: " +
-                    settingsError);
+            if (primaryMode == PrimarySceneSaveMode::SetAsPrimary)
+                AddConsoleMessage(
+                    "Scene saved, but no .mofai project is active to register a Primary Scene.");
+            return true;
+        }
+
+        const bool pathChanged = previousRelative.generic_string() != relative.generic_string();
+        bool updatePrimary = false;
+        bool primaryPathMoved = false;
+        const char* updateLabel = "Updated Primary Scene";
+        switch (primaryMode)
+        {
+            case PrimarySceneSaveMode::SetAsPrimary:
+                updatePrimary = true;
+                updateLabel = "Primary Scene";
+                break;
+            case PrimarySceneSaveMode::PreserveExisting:
+                // Preserve a different existing Primary Scene, but keep the reference valid if the
+                // scene being saved was itself the Primary Scene and moved to a new path.
+                updatePrimary = wasPrimary && pathChanged;
+                primaryPathMoved = updatePrimary;
+                updateLabel = "Updated Primary Scene path";
+                break;
+            case PrimarySceneSaveMode::LegacyAutoWhenUnset:
+                if (previousStartup.empty())
+                {
+                    updatePrimary = true;
+                    updateLabel = "Primary Scene";
+                }
+                else if (wasPrimary && pathChanged)
+                {
+                    updatePrimary = true;
+                    primaryPathMoved = true;
+                    updateLabel = "Updated Primary Scene path";
+                }
+                break;
+        }
+        if (!updatePrimary)
+            return true;
+
+        if (!previousStartup.empty() &&
+            previousStartup.generic_string() == relative.generic_string())
+        {
+            if (primaryMode == PrimarySceneSaveMode::SetAsPrimary)
+                AddConsoleMessage("Primary Scene: " + relative.generic_string());
+            return true;
+        }
+
+        ProjectSettings updated = project->GetSettings();
+        updated.StartupScene = relative;
+        std::string settingsError;
+        if (!m_ProjectManager.UpdateProjectSettings(updated, &settingsError))
+        {
+            AddConsoleMessage("Scene saved, but the Primary Scene could not be updated: " +
+                settingsError);
+            return true;
+        }
+        if (primaryPathMoved)
+        {
+            AddConsoleMessage(std::string(updateLabel) + ": " + previousStartup.generic_string() +
+                " -> " + relative.generic_string());
+        }
+        else
+        {
+            AddConsoleMessage(std::string(updateLabel) + ": " + relative.generic_string());
         }
         return true;
+    }
+
+    void Editor::HandleAssetPathMoved(
+        const std::filesystem::path& oldRelative,
+        const std::filesystem::path& newRelative)
+    {
+        const std::filesystem::path oldPath = oldRelative.lexically_normal();
+        const std::filesystem::path newPath = newRelative.lexically_normal();
+        if (oldPath.empty() || newPath.empty() ||
+            oldPath.generic_string() == newPath.generic_string())
+            return;
+
+        const std::filesystem::path root = GetProjectRoot();
+        if (!m_SceneFile.empty() && !root.empty())
+        {
+            std::error_code ec;
+            const auto canonicalRoot = std::filesystem::weakly_canonical(root, ec);
+            if (!ec)
+            {
+                const auto canonicalScene = std::filesystem::weakly_canonical(m_SceneFile, ec);
+                if (!ec)
+                {
+                    const auto sceneRelative =
+                        canonicalScene.lexically_relative(canonicalRoot).lexically_normal();
+                    if (sceneRelative.generic_string() == oldPath.generic_string())
+                        m_SceneFile = (root / newPath).lexically_normal();
+                }
+            }
+        }
+
+        Project* project = m_ProjectManager.GetActiveProject();
+        if (!project)
+            return;
+        const std::filesystem::path startup =
+            project->GetSettings().StartupScene.lexically_normal();
+        if (startup.empty() || startup.generic_string() != oldPath.generic_string())
+            return;
+
+        ProjectSettings updated = project->GetSettings();
+        updated.StartupScene = newPath;
+        std::string settingsError;
+        if (!m_ProjectManager.UpdateProjectSettings(updated, &settingsError))
+        {
+            AddConsoleMessage("Primary Scene path could not be updated after asset move: " +
+                settingsError);
+            return;
+        }
+        AddConsoleMessage("Updated Primary Scene path: " + oldPath.generic_string() + " -> " +
+            newPath.generic_string());
     }
 
     void Editor::RequestSaveSceneDialog()
@@ -473,12 +629,22 @@ namespace Mofai::Editor
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputText("Scene file name", m_SceneSaveDialog.GetFilenameBuffer(),
             m_SceneSaveDialog.GetFilenameBufferSize());
+        bool setAsPrimary = m_SceneSaveDialog.GetSetAsPrimary();
+        if (ImGui::Checkbox("Set as Primary Scene", &setAsPrimary))
+            m_SceneSaveDialog.SetSetAsPrimary(setAsPrimary);
+        ImGui::SetItemTooltip("Save this scene as the project's Primary Scene (used when the game starts).");
+        const std::filesystem::path currentPrimary =
+            GetActiveProject() ? GetActiveProject()->GetSettings().StartupScene : std::filesystem::path{};
+        if (!currentPrimary.empty())
+            ImGui::TextDisabled("Current Primary Scene: %s", currentPrimary.generic_string().c_str());
+        else
+            ImGui::TextDisabled("Current Primary Scene: (not set)");
         if (ImGui::Button("Save"))
         {
             std::filesystem::path relative;
             std::string error;
             if (m_SceneSaveDialog.BuildDestination(relative, &error) &&
-                SaveSceneAs(relative, &error))
+                SaveSceneAs(relative, m_SceneSaveDialog.GetSetAsPrimary(), &error))
             {
                 CloseSceneSaveDialog();
                 ImGui::CloseCurrentPopup();
@@ -517,9 +683,34 @@ namespace Mofai::Editor
         SyncHistoryBaseline();
         if (const auto* project = GetActiveProject(); project && !project->GetSettings().StartupScene.empty())
         {
-            std::string error;
-            if (!OpenScene(project->GetRoot() / project->GetSettings().StartupScene, &error))
-                AddConsoleMessage("Could not open startup scene: " + error);
+            const std::filesystem::path startupRelative =
+                project->GetSettings().StartupScene.lexically_normal();
+            const std::filesystem::path root = project->GetRoot();
+            std::error_code filesystemError;
+            const bool exists = std::filesystem::is_regular_file(root / startupRelative, filesystemError);
+            const bool missing = !exists &&
+                (!filesystemError ||
+                 filesystemError == std::errc::no_such_file_or_directory ||
+                 filesystemError == std::errc::not_a_directory);
+            if (missing)
+            {
+                AddConsoleMessage("Primary Scene is missing: " + startupRelative.generic_string() +
+                    ". Clear the reference or save a scene with Set as Primary Scene.");
+                ProjectSettings updated = project->GetSettings();
+                updated.StartupScene.clear();
+                std::string settingsError;
+                if (!m_ProjectManager.UpdateProjectSettings(updated, &settingsError))
+                    AddConsoleMessage("Could not clear the missing Primary Scene reference: " +
+                        settingsError);
+                else
+                    AddConsoleMessage("Cleared missing Primary Scene reference.");
+            }
+            else
+            {
+                std::string error;
+                if (!OpenScene(root / startupRelative, &error))
+                    AddConsoleMessage("Could not open Primary Scene: " + error);
+            }
         }
     }
 
@@ -1786,16 +1977,23 @@ namespace Mofai::Editor
         }
         FlushPendingSceneChange();
         if (m_PlayState == PlayState::Editing && HasActiveProject() &&
-            !ImGui::GetIO().WantTextInput &&
-            ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
+            !ImGui::GetIO().WantTextInput)
         {
-            if (m_SceneFile.empty())
-                RequestSaveSceneDialog();
-            else
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S))
             {
-                std::string error;
-                if (!SaveScene(&error))
-                    AddConsoleMessage("Save scene failed: " + error);
+                if (!m_SceneSaveDialog.IsOpen())
+                    RequestSaveSceneDialog();
+            }
+            else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
+            {
+                if (m_SceneFile.empty())
+                    RequestSaveSceneDialog();
+                else
+                {
+                    std::string error;
+                    if (!SaveScene(&error))
+                        AddConsoleMessage("Save scene failed: " + error);
+                }
             }
         }
         RenderSceneSaveDialog();

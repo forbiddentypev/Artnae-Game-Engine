@@ -258,3 +258,144 @@ TEST_CASE("Project hub carries optional resource locations and C++ generation se
     REQUIRE(hub.GetCreateOptions() == options);
     REQUIRE(hub.GetCreateOptions().GenerateCppCMakeProject);
 }
+
+namespace
+{
+    bool EditorConsoleContains(const Mofai::Editor::Editor& editor, std::string_view needle)
+    {
+        for (const std::string& message : editor.GetConsoleMessages())
+        {
+            if (message.find(needle) != std::string::npos)
+                return true;
+        }
+        return false;
+    }
+}
+
+TEST_CASE("Save Scene As Primary Scene choice persists and tracks primary scene renames")
+{
+    EditorWorkflowTempDir root{"primary_scene_save"};
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    std::string error;
+    REQUIRE(editor.CreateProject(root.Path, "Primary Scene Project", &error));
+    REQUIRE(editor.CreateEmptyEntity(&error));
+    const Mofai::Entity marker = editor.GetSelection();
+    REQUIRE(marker);
+    scene.SetName(marker, "Initial");
+    const auto projectFile = editor.GetActiveProject()->GetProjectFilePath();
+
+    // Dialog checkbox resets to unchecked each time the dialog opens.
+    editor.RequestSaveSceneDialog();
+    REQUIRE(editor.GetSceneSaveDialog().IsOpen());
+    REQUIRE_FALSE(editor.GetSceneSaveDialog().GetSetAsPrimary());
+    editor.GetSceneSaveDialog().SetSetAsPrimary(true);
+    editor.CloseSceneSaveDialog();
+    editor.RequestSaveSceneDialog();
+    REQUIRE_FALSE(editor.GetSceneSaveDialog().GetSetAsPrimary());
+    editor.CloseSceneSaveDialog();
+
+    // Explicit unchecked Save As does not create a Primary Scene when none is set.
+    REQUIRE(editor.SaveSceneAs("levels/Main", false, &error));
+    REQUIRE(error.empty());
+    REQUIRE(editor.GetActiveProject()->GetSettings().StartupScene.empty());
+
+    // Checking Set as Primary Scene registers the saved path and persists it.
+    REQUIRE(editor.SaveSceneAs("levels/Main", true, &error));
+    REQUIRE(error.empty());
+    REQUIRE(editor.GetActiveProject()->GetSettings().StartupScene.generic_string() ==
+        "levels/Main.scene");
+    REQUIRE(EditorConsoleContains(editor, "Primary Scene: levels/Main.scene"));
+
+    // Open a copied non-primary scene and save it under another name unchecked: the existing
+    // Primary Scene must remain unchanged.
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "levels/Main.scene"));
+    std::filesystem::copy_file(root.Path / "levels/Main.scene",
+        root.Path / "levels/Other.scene");
+    REQUIRE(editor.OpenScene(root.Path / "levels/Other.scene", &error));
+    REQUIRE(error.empty());
+    REQUIRE(editor.SaveSceneAs("levels/OtherRenamed", false, &error));
+    REQUIRE(error.empty());
+    REQUIRE(editor.GetActiveProject()->GetSettings().StartupScene.generic_string() ==
+        "levels/Main.scene");
+
+    // Checking the box switches the Primary Scene to the newly saved path.
+    REQUIRE(editor.SaveSceneAs("levels/Chosen.scene", true, &error));
+    REQUIRE(error.empty());
+    REQUIRE(editor.GetActiveProject()->GetSettings().StartupScene.generic_string() ==
+        "levels/Chosen.scene");
+
+    // Renaming/moving the currently configured Primary Scene keeps the reference valid even
+    // when the checkbox is unchecked.
+    REQUIRE(editor.SaveSceneAs("levels/Moved.scene", false, &error));
+    REQUIRE(error.empty());
+    REQUIRE(editor.GetActiveProject()->GetSettings().StartupScene.generic_string() ==
+        "levels/Moved.scene");
+    REQUIRE(EditorConsoleContains(editor, "Updated Primary Scene path: levels/Chosen.scene -> levels/Moved.scene"));
+
+    // The persisted Primary Scene survives closing and reopening the project.
+    Mofai::Scene reopenedScene;
+    Mofai::Editor::Editor reopened;
+    reopened.SetActiveScene(&reopenedScene);
+    REQUIRE(reopened.OpenProject(projectFile, &error));
+    REQUIRE(error.empty());
+    REQUIRE(reopened.GetActiveProject()->GetSettings().StartupScene.generic_string() ==
+        "levels/Moved.scene");
+    REQUIRE(reopenedScene.FindEntityByName("Initial").has_value());
+
+    // Renaming/moving the scene file through the Content Browser updates the Primary Scene
+    // reference and the open scene path.
+    std::filesystem::rename(root.Path / "levels/Moved.scene", root.Path / "levels/Renamed.scene");
+    reopened.HandleAssetPathMoved("levels/Moved.scene", "levels/Renamed.scene");
+    REQUIRE(reopened.GetActiveProject()->GetSettings().StartupScene.generic_string() ==
+        "levels/Renamed.scene");
+    REQUIRE(EditorConsoleContains(reopened, "Updated Primary Scene path: levels/Moved.scene -> levels/Renamed.scene"));
+    REQUIRE(reopened.SaveScene(&error));
+    REQUIRE(error.empty());
+    REQUIRE_FALSE(std::filesystem::exists(root.Path / "levels/Moved.scene"));
+    REQUIRE(std::filesystem::is_regular_file(root.Path / "levels/Renamed.scene"));
+
+    Mofai::Scene persistedScene;
+    Mofai::Editor::Editor persisted;
+    persisted.SetActiveScene(&persistedScene);
+    REQUIRE(persisted.OpenProject(projectFile, &error));
+    REQUIRE(persisted.GetActiveProject()->GetSettings().StartupScene.generic_string() ==
+        "levels/Renamed.scene");
+    REQUIRE(persistedScene.FindEntityByName("Initial").has_value());
+}
+
+TEST_CASE("Deleting the configured Primary Scene clears the dangling reference with feedback")
+{
+    EditorWorkflowTempDir root{"primary_scene_missing"};
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    std::string error;
+    REQUIRE(editor.CreateProject(root.Path, "Missing Primary Project", &error));
+    REQUIRE(editor.SaveSceneAs("levels/Main.scene", true, &error));
+    REQUIRE(error.empty());
+    const auto projectFile = editor.GetActiveProject()->GetProjectFilePath();
+    const auto sceneFile = root.Path / "levels/Main.scene";
+    REQUIRE(std::filesystem::is_regular_file(sceneFile));
+    REQUIRE(std::filesystem::remove(sceneFile));
+
+    Mofai::Scene reopenedScene;
+    Mofai::Editor::Editor reopened;
+    reopened.SetActiveScene(&reopenedScene);
+    REQUIRE(reopened.OpenProject(projectFile, &error));
+    REQUIRE(error.empty());
+    REQUIRE(reopened.GetActiveProject()->GetSettings().StartupScene.empty());
+    REQUIRE(EditorConsoleContains(reopened, "Primary Scene is missing: levels/Main.scene"));
+    REQUIRE(EditorConsoleContains(reopened, "Cleared missing Primary Scene reference"));
+    REQUIRE(reopenedScene.GetEntities().empty());
+
+    // The cleared reference was persisted; reopening again starts cleanly without warnings.
+    Mofai::Scene cleanScene;
+    Mofai::Editor::Editor clean;
+    clean.SetActiveScene(&cleanScene);
+    REQUIRE(clean.OpenProject(projectFile, &error));
+    REQUIRE(error.empty());
+    REQUIRE(clean.GetActiveProject()->GetSettings().StartupScene.empty());
+    REQUIRE_FALSE(EditorConsoleContains(clean, "Primary Scene is missing"));
+}
