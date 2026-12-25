@@ -196,6 +196,21 @@ namespace Mofai
 
         // Only project metadata is mandatory. Resource locations are persisted for later use and
         // their directories are created on demand only when assets are actually written.
+        std::filesystem::path storedCMakeRoot;
+        if (!options.CMakeRoot.empty())
+        {
+            if (options.GenerateCppCMakeProject)
+            {
+                AssignError(error,
+                    "Choose either Generate C++ CMake project or an existing CMake root file, not both.");
+                return false;
+            }
+            if (!ResolveProjectCMakeRootSelection(canonicalRoot, options.CMakeRoot, storedCMakeRoot, &message))
+            {
+                AssignError(error, message);
+                return false;
+            }
+        }
         const std::filesystem::path metadataDirectory = canonicalRoot / ".mofai";
         ProjectSettings settings{
             .Id = AssetId::Generate(),
@@ -210,8 +225,15 @@ namespace Mofai
             .ScenesDirectory = options.ScenesDirectory,
             .ScriptsDirectory = options.ScriptsDirectory,
             .TerrainDirectory = options.TerrainDirectory,
-            .BuildDirectory = options.BuildDirectory
+            .BuildDirectory = options.BuildDirectory,
+            .CMakeRoot = storedCMakeRoot,
+            .BuildConfiguration = options.BuildConfiguration
         };
+        if (!ProjectFile::ValidateSettings(settings, &message))
+        {
+            AssignError(error, message);
+            return false;
+        }
 
         std::filesystem::path templateSourceDirectory;
         auto rollback = [&]() {
@@ -281,6 +303,14 @@ namespace Mofai
         const std::filesystem::path& projectFile,
         std::string* error)
     {
+        return OpenProject(projectFile, std::filesystem::path{}, error);
+    }
+
+    bool ProjectManager::OpenProject(
+        const std::filesystem::path& projectFile,
+        const std::filesystem::path& cmakeRootFile,
+        std::string* error)
+    {
         if (error)
             error->clear();
 
@@ -290,6 +320,22 @@ namespace Mofai
         {
             AssignError(error, message);
             return false;
+        }
+
+        bool settingsChanged = false;
+        if (!cmakeRootFile.empty())
+        {
+            std::filesystem::path storedCMakeRoot;
+            if (!ResolveProjectCMakeRootSelection(fileData.Root, cmakeRootFile, storedCMakeRoot, &message))
+            {
+                AssignError(error, message);
+                return false;
+            }
+            if (fileData.Settings.CMakeRoot != storedCMakeRoot)
+            {
+                fileData.Settings.CMakeRoot = storedCMakeRoot;
+                settingsChanged = true;
+            }
         }
 
         AssetRegistry registry;
@@ -340,6 +386,13 @@ namespace Mofai
             }
         }
 
+        if (settingsChanged &&
+            !ProjectFile::Save(fileData.FilePath, fileData.Settings, &message))
+        {
+            AssignError(error, message);
+            return false;
+        }
+
         Project candidate;
         candidate.m_Settings = fileData.Settings;
         candidate.m_ProjectFilePath = fileData.FilePath;
@@ -353,6 +406,15 @@ namespace Mofai
     bool ProjectManager::ImportFolder(
         const std::filesystem::path& folder,
         std::string_view projectName,
+        std::string* error)
+    {
+        return ImportFolder(folder, projectName, std::filesystem::path{}, error);
+    }
+
+    bool ProjectManager::ImportFolder(
+        const std::filesystem::path& folder,
+        std::string_view projectName,
+        const std::filesystem::path& cmakeRootFile,
         std::string* error)
     {
         if (error)
@@ -378,7 +440,15 @@ namespace Mofai
             return false;
         }
         if (projectFiles.size() == 1)
-            return OpenProject(projectFiles.front(), error);
+            return OpenProject(projectFiles.front(), cmakeRootFile, error);
+
+        std::filesystem::path storedCMakeRoot;
+        if (!cmakeRootFile.empty() &&
+            !ResolveProjectCMakeRootSelection(canonicalRoot, cmakeRootFile, storedCMakeRoot, &message))
+        {
+            AssignError(error, message);
+            return false;
+        }
 
         std::string resolvedName;
         if (!projectName.empty())
@@ -447,7 +517,8 @@ namespace Mofai
             .Name = resolvedName,
             .Version = "0.1.0",
             .StartupScene = {},
-            .AssetDatabase = ".mofai/assets.artdb"
+            .AssetDatabase = ".mofai/assets.artdb",
+            .CMakeRoot = storedCMakeRoot
         };
         if (!ProjectFile::Save(projectFilePath, settings, &message))
         {
@@ -492,9 +563,27 @@ namespace Mofai
             AssignError(error, "No active project to update.");
             return false;
         }
-        if (!ProjectFile::Save(m_ActiveProject->m_ProjectFilePath, settings, error))
+        ProjectSettings normalized = settings;
+        if (settings.CMakeRoot != m_ActiveProject->m_Settings.CMakeRoot)
+        {
+            if (settings.CMakeRoot.empty())
+            {
+                normalized.CMakeRoot.clear();
+            }
+            else
+            {
+                std::string message;
+                if (!ResolveProjectCMakeRootSelection(
+                        m_ActiveProject->m_Root, settings.CMakeRoot, normalized.CMakeRoot, &message))
+                {
+                    AssignError(error, message);
+                    return false;
+                }
+            }
+        }
+        if (!ProjectFile::Save(m_ActiveProject->m_ProjectFilePath, normalized, error))
             return false;
-        m_ActiveProject->m_Settings = settings;
+        m_ActiveProject->m_Settings = std::move(normalized);
         return true;
     }
 }

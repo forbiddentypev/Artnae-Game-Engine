@@ -350,19 +350,22 @@ UI, ImGui, or OpenGL.
     version, optional startup scene, asset database path (default
     `.mofai/assets.artdb`), and optional project-relative resource
     locations for materials, shaders, textures, models, scenes, scripts,
-    terrain, and build output. Optional locations are omitted when empty,
-    preserving compatibility with existing project files. The `.mofai`
-    file uses the `mofai_project 1` header and `key = value` lines.
-    Legacy `.art` files with the `artnae_project 1` header remain
-    supported; saving a legacy `.art` project keeps its legacy extension
-    and header.
+    terrain, and build output, plus optional `CMakeRoot` (`cmake_root`)
+    and `BuildConfiguration` (`build_configuration`) build settings.
+    Optional values are omitted when empty, preserving compatibility with
+    existing project files. The `.mofai` file uses the `mofai_project 1`
+    header and `key = value` lines. Legacy `.art` files with the
+    `artnae_project 1` header remain supported; saving a legacy `.art`
+    project keeps its legacy extension and header.
 -   **ProjectFile:** Validates and atomically reads/writes `.mofai` files
     (and legacy `.art` files), requiring a valid project GUID, name,
     version, relative root, asset database path, and startup scene key.
     Optional `*_directory` keys must be relative, non-empty when present,
     and free of traversal, absolute/root paths, and line breaks or nulls.
-    Writes go through a temporary file before replacement and keep a
-    `.bak` copy of an existing project file.
+    `cmake_root` accepts an existing `CMakeLists.txt` path (project-relative
+    or absolute) and `build_configuration` accepts CMake configuration
+    characters. Writes go through a temporary file before replacement and
+    keep a `.bak` copy of an existing project file.
 -   **ProjectLayout:** `ResolveProjectLocations` computes effective
     project-relative resource directories from explicit settings first,
     then detects existing conventional folders (for example `materials`,
@@ -374,7 +377,11 @@ UI, ImGui, or OpenGL.
     directories; asset- and editor-authoring paths create directories only
     when writing a file. Helpers derive imported-material,
     imported-texture, primitive-model, and relative-reference paths from
-    the resolved locations.
+    the resolved locations. `ValidateProjectCMakeRootSetting` checks
+    persisted CMake root syntax, `ResolveProjectCMakeRootSelection`
+    validates an existing `CMakeLists.txt` and stores in-project paths
+    relative (external paths absolute), and `ResolveProjectCMakeRootFile`
+    resolves the effective file, defaulting to `<project>/CMakeLists.txt`.
 -   **ProjectTemplate:** Optional pure generator for a minimal C++ project:
     writes a root `CMakeLists.txt` referencing a resolved Mofai engine
     source directory and `MofaiRuntime`, plus a minimal
@@ -390,16 +397,21 @@ UI, ImGui, or OpenGL.
         creates only `.mofai/` and the `.mofai` project file/database
         (without forcing resource folders), initializes and scans the
         registry, saves the database, and makes the project active. An
-        options overload accepts custom resource directories and an
-        optional C++ CMake template generation flag; failures roll back
-        new files/directories and preserve any prior active project.
+        options overload accepts custom resource directories, an optional
+        existing CMake root (`CMakeRoot`) and build configuration, and an
+        optional C++ CMake template generation flag; selecting a CMake root
+        together with template generation is rejected, and failures roll
+        back new files/directories and preserve any prior active project.
         `UpdateProjectSettings` validates and persists changed settings
-        for the active project.
+        for the active project, including CMake root selection.
     -   `OpenProject` validates the project file, resolves the root,
         loads the asset database, reconciles by scanning, saves only when
-        dirty, and makes the project active. Corrupt databases are backed
-        up and rebuilt with a warning that GUIDs may change; unsupported
-        versions fail without overwriting the database.
+        dirty, and makes the project active. An overload accepts an
+        optional CMake root selection, validates it, persists it in the
+        project file, and fails without activating on invalid selection.
+        Corrupt databases are backed up and rebuilt with a warning that
+        GUIDs may change; unsupported versions fail without overwriting
+        the database.
     -   `ImportFolder` opens an existing `.mofai` (or legacy `.art`)
         project when exactly one is present, or turns an existing folder
         into a project by adding only the `.mofai` file and `.mofai/`
@@ -407,7 +419,9 @@ UI, ImGui, or OpenGL.
         byte-for-byte and scanning them read-only. Ambiguous multiple
         project files and invalid folders are rejected; failed imports
         preserve the active project. Importing an existing legacy `.art`
-        project preserves its `.art`/`.artnae/` layout unchanged.
+        project preserves its `.art`/`.artnae/` layout unchanged. An
+        overload accepts and persists an optional existing CMake root
+        selected during import.
 
 The Project system owns project state while Assets owns asset identity
 and metadata. The dependency direction is
@@ -614,19 +628,33 @@ separate.
 -   **Header Tool:** `MofaiHeaderTool` is a standalone build executable
     that uses Clang parsing and emits generated output outside
     handwritten sources.
--   **BuildSystem:** Runs CMake builds and captures/parses compiler
-    output.
--   **ScriptEngine:** Coordinates C++ project build operations.
+-   **BuildSystem:** Runs CMake configure/build commands and
+    captures/parses compiler output. Configure accepts an optional build
+    configuration (`-DCMAKE_BUILD_TYPE=`) and build passes the matching
+    `--config`.
+-   **ScriptEngine:** Coordinates C++ project build operations using a
+    configurable CMake root and build configuration. `BuildCurrentProject`
+    resolves the configured `CMakeLists.txt` (or `<project>/CMakeLists.txt`
+    by default), verifies the existing build cache belongs to the same
+    CMake source directory, generates reflection metadata, configures and
+    builds, and reads CMake File API reply metadata (`codemodel-v2`) to
+    discover executable targets and their concrete paths without
+    hardcoding target or executable names. The latest successful build is
+    recorded in `.mofai/build_metadata.txt` (root, build directory,
+    configuration, target, executable(s)); `IsBuildOutdated` reports when
+    sources/CMake files are newer than the executable or when the
+    configured CMake root, build directory, or build configuration differ.
 -   **CodeEditorPanel:** Provides dockable, per-file source editing and
     unsaved-document state inside the Editor, including re-keying open
     documents after asset moves and warning about externally rewritten
     or removed files with explicit reload.
 
-`ScriptEngine::BuildCurrentProject` requires a `CMakeLists.txt` at the
-active project root and returns an explicit failure otherwise instead of
-walking up to build an enclosing workspace. Ordinary C++ classes do not
-inherit `NObject`. Reflected classes explicitly use `NCLASS()` and
-reflected infrastructure.
+`ScriptEngine::BuildCurrentProject` resolves the project's configured
+CMake root, defaulting to a `CMakeLists.txt` at the project root, and
+returns an explicit failure when it is missing instead of walking up to
+build an enclosing workspace. Ordinary C++ classes do not inherit
+`NObject`. Reflected classes explicitly use `NCLASS()` and reflected
+infrastructure.
 
 ### 2.22 UI
 
@@ -675,10 +703,14 @@ state, rescan controls, and warnings, and allow rename/move only for
 saved projects while re-keying open code documents. Warnings from
 scan/import/dependencies flow into the Console. Project Settings exposes
 editable persisted resource locations and resolved effective paths.
-The Project Hub collects optional resource locations and optional C++
-CMake template generation. Content Browser and Properties material/shader
-creation use resolved layout defaults, and `ShaderAuthoring` writes
-default-lit `.vert`/`.frag` pairs without overwriting existing files.
+The Project Hub collects optional resource locations, optional
+CMake root selections and build configuration (Create, Open, and Import),
+and optional C++ CMake template generation. Project Settings exposes
+editable persisted resource locations, CMake root, build configuration,
+resolved CMake file existence, built executable path, and build-freshness
+state. Content Browser and Properties material/shader creation use
+resolved layout defaults, and `ShaderAuthoring` writes default-lit
+`.vert`/`.frag` pairs without overwriting existing files.
 Scene saving uses `SceneSaveDialog` and `ProjectFolderBrowser` for
 project-scoped folder navigation, folder creation, filename validation,
 and `SaveSceneAs` destination normalization. `Ctrl+Shift+S` (or Scene →
@@ -773,7 +805,17 @@ creates/shows it again after destruction. The Game Panel is created on
 demand when first shown from the Panels menu, Start Play, or
 TriggerProjectBuild; its instance is reused, it docks as a tab beside
 the Viewport, and its render target is released when the panel size
-becomes zero or on shutdown. The C++ Editor is absent until a
+becomes zero or on shutdown. `Editor` also owns a `GameProcess`
+(POSIX fork/exec or Windows `CreateProcess`) for the separate Build/Play
+workflow: Build configures/builds the project's selected CMake root with
+the configured build configuration and tracks executable metadata;
+Play Built Project launches the latest recorded executable with the
+active `.mofai` file as `argv[1]` without rebuilding, rejecting missing
+or outdated executables with Console feedback; Stop Game Process
+terminates it. The process is polled non-blockingly each frame, exit
+codes are logged, and switching/closing projects or destroying the
+Editor stops it. The existing in-editor Play Mode remains a separate
+scene-simulation workflow. The C++ Editor is absent until a
 supported source file is opened; `PanelContext::Owner` resolves it
 through `Editor::OpenSourceFile`/`OpenSourceAtLocation` (Content Browser
 double-click and Console diagnostic jumps), one instance is reused
@@ -1172,8 +1214,11 @@ A directory's existence does not mean its subsystem is implemented.
     preservation. Project and Assets have no Editor/UI/ImGui/OpenGL
     dependencies.
 -   **Scripting/Reflection:** Header tool, reflection metadata
-    (`NObject`, `NCLASS`, descriptors), build system, and `ScriptEngine`
-    project build coordination with the missing-`CMakeLists.txt` guard.
+    (`NObject`, `NCLASS`, descriptors), build system with build
+    configuration flags, and `ScriptEngine` project build coordination
+    with configurable CMake root, missing-`CMakeLists.txt` guard, CMake
+    File API executable discovery, persisted build metadata, and
+    outdated-build detection.
 -   **UI:** Separate `MofaiUI` target wrapping ImGui docking with
     SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and
     input-capture queries.
@@ -1185,10 +1230,11 @@ A directory's existence does not mean its subsystem is implemented.
     right Hierarchy/Properties split, bottom Content Browser/Console tabs,
     Asset Tree hidden by default), versioned layout migration,
     project/registry-backed panels, warnings, rename/move with
-    code-editor re-keying, external file rewrite warnings/reload, and
-    Project menu with Switch Project. The Project Hub is the
-    first-launch interface and is destroyed after a successful project
-    operation.
+    code-editor re-keying, external file rewrite warnings/reload,
+    Project menu with Switch Project, and separate Build Current Project /
+    Play Built Project / Stop Game Process actions. The Project Hub is
+    the first-launch interface and is destroyed after a successful
+    project operation.
 -   **Sandbox:** Starts with an empty scene; accepts an optional `.mofai`
     (or legacy `.art`) path argument to open a project and otherwise shows
     only the Project
@@ -1211,10 +1257,14 @@ A directory's existence does not mean its subsystem is implemented.
     template gallery, and native SDL3 dialogs require a real windowed
     video driver. Scene saving uses an in-editor project-scoped folder
     browser and filename field rather than a native OS save dialog.
--   Building a user project requires a `CMakeLists.txt` at the project
-    root; Mofai can optionally generate a minimal root CMake/C++ starter
-    on request, but does not generate arbitrary build configurations and
-    does not overwrite existing files.
+-   Building a user project requires an existing `CMakeLists.txt` at the
+    project root by default, or at the configured `CMakeRoot`; Mofai can
+    optionally generate a minimal root CMake/C++ starter on request, but
+    does not overwrite existing CMake files. Projects with multiple
+    executable targets record all discovered executables but Play chooses
+    the newest executable artifact. Build freshness uses file timestamps
+    and configured root/build directory/configuration rather than content
+    hashes or a background watcher.
 -   No OS file-association registration/installer is provided; `.mofai`
     (or legacy `.art`) files can be passed to Sandbox via CLI or an
     existing association.
@@ -1308,4 +1358,7 @@ Saving is available only in Edit mode through Scene → Save Scene.
 
 Native `RuntimeApplication` game hooks run in standalone executables.
 Editor Play Mode currently simulates registered scene components. It does not
-load or execute a native game's executable or C++ hooks inside the Editor.
+load or execute a native game's executable or C++ hooks inside the Editor;
+the separate **Build → Play Built Project** action launches that standalone
+executable as an external process, passing the active `.mofai` file so the
+runtime loads the Primary Scene and renders through its Primary Camera.

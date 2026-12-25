@@ -3,6 +3,7 @@
 
 #include <Runtime/RuntimeComponents.h>
 #include <Scene/CameraUtils.h>
+#include <Project/ProjectLayout.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -87,6 +88,7 @@ namespace Mofai::Editor
 
     Editor::~Editor()
     {
+        StopProject();
         StopPlay();
         m_EditRuntime.reset();
         if (m_ActiveRenderer)
@@ -1534,6 +1536,7 @@ namespace Mofai::Editor
 
     bool Editor::SetProjectRoot(const std::filesystem::path& root, std::string* error)
     {
+        StopProject();
         StopPlay();
         m_EditRuntime.reset();
         if (error)
@@ -1556,6 +1559,7 @@ namespace Mofai::Editor
         }
         m_ProjectManager.CloseProject();
         m_TransientRegistry = std::move(replacement);
+        ResetBuildMetadata();
         AddConsoleMessage("Transient project asset root loaded: " + m_TransientRegistry.GetRoot().string());
         for (const std::string& warning : m_TransientRegistry.GetWarnings())
             AddConsoleMessage(warning);
@@ -1582,6 +1586,7 @@ namespace Mofai::Editor
         const ProjectCreationOptions& options,
         std::string* error)
     {
+        StopProject();
         StopPlay();
         m_EditRuntime.reset();
         if (error)
@@ -1598,6 +1603,7 @@ namespace Mofai::Editor
         AddConsoleMessage("Created project: " + project->GetSettings().Name + " (" +
             project->GetProjectFilePath().string() + ")");
         LogProjectWarnings(*project);
+        RefreshBuildMetadata();
         LoadProjectScene();
         MarkProjectHubCloseRequested();
         return true;
@@ -1621,12 +1627,21 @@ namespace Mofai::Editor
 
     bool Editor::OpenProject(const std::filesystem::path& projectFile, std::string* error)
     {
+        return OpenProject(projectFile, std::filesystem::path{}, error);
+    }
+
+    bool Editor::OpenProject(
+        const std::filesystem::path& projectFile,
+        const std::filesystem::path& cmakeRootFile,
+        std::string* error)
+    {
+        StopProject();
         StopPlay();
         m_EditRuntime.reset();
         if (error)
             error->clear();
         std::string message;
-        if (!m_ProjectManager.OpenProject(projectFile, &message))
+        if (!m_ProjectManager.OpenProject(projectFile, cmakeRootFile, &message))
         {
             if (error)
                 *error = message;
@@ -1637,6 +1652,7 @@ namespace Mofai::Editor
         AddConsoleMessage("Opened project: " + project->GetSettings().Name + " (" +
             project->GetProjectFilePath().string() + ")");
         LogProjectWarnings(*project);
+        RefreshBuildMetadata();
         LoadProjectScene();
         MarkProjectHubCloseRequested();
         return true;
@@ -1647,12 +1663,22 @@ namespace Mofai::Editor
         std::string_view projectName,
         std::string* error)
     {
+        return ImportFolder(folder, projectName, std::filesystem::path{}, error);
+    }
+
+    bool Editor::ImportFolder(
+        const std::filesystem::path& folder,
+        std::string_view projectName,
+        const std::filesystem::path& cmakeRootFile,
+        std::string* error)
+    {
+        StopProject();
         StopPlay();
         m_EditRuntime.reset();
         if (error)
             error->clear();
         std::string message;
-        if (!m_ProjectManager.ImportFolder(folder, projectName, &message))
+        if (!m_ProjectManager.ImportFolder(folder, projectName, cmakeRootFile, &message))
         {
             if (error)
                 *error = message;
@@ -1663,6 +1689,7 @@ namespace Mofai::Editor
         AddConsoleMessage("Imported project folder: " + project->GetRoot().string() + " as " +
             project->GetSettings().Name);
         LogProjectWarnings(*project);
+        RefreshBuildMetadata();
         LoadProjectScene();
         MarkProjectHubCloseRequested();
         return true;
@@ -1670,11 +1697,13 @@ namespace Mofai::Editor
 
     void Editor::CloseProject()
     {
+        StopProject();
         StopPlay();
         m_EditRuntime.reset();
         const bool hadProject = HasActiveProject() || IsTransientProjectRoot();
         m_ProjectManager.CloseProject();
         m_TransientRegistry.Clear();
+        ResetBuildMetadata();
         m_ObjectCreationWindow.Close();
         if (m_EditScene) m_EditScene->Clear();
         m_SceneFile.clear();
@@ -1900,13 +1929,18 @@ namespace Mofai::Editor
             return;
 
         m_BuildDiagnostics.clear();
+        m_LastBuildSuccessful = false;
+        m_LastBuildError.clear();
         GamePanel& gamePanel = EnsureGamePanel();
         if (!gamePanel.IsOpen())
             gamePanel.RequestPanelRedock();
         gamePanel.SetOpen(true);
         AddConsoleMessage("Starting project build...");
+        const Project* project = GetActiveProject();
+        const ProjectSettings settings = project ? project->GetSettings() : ProjectSettings{};
         const ProjectResourceLocations locations = GetProjectLocations();
-        Scripting::ScriptEngine engine(root, locations.Build);
+        Scripting::ScriptEngine engine(
+            root, locations.Build, settings.CMakeRoot, settings.BuildConfiguration);
         m_ActiveBuild = engine.BuildCurrentProjectAsync();
         m_BuildInProgress = true;
     }
@@ -1921,8 +1955,51 @@ namespace Mofai::Editor
         Scripting::BuildResult result = m_ActiveBuild.get();
         m_BuildInProgress = false;
         m_BuildDiagnostics = std::move(result.Diagnostics);
+        m_LastBuildSuccessful = result.Success;
+        m_LastBuildError.clear();
 
         AddConsoleMessage(result.Success ? "Build succeeded." : "Build failed.");
+        if (!result.Success)
+        {
+            if (!result.Diagnostics.empty())
+                m_LastBuildError = result.Diagnostics.front().Message;
+            if (m_LastBuildError.empty())
+                m_LastBuildError = "CMake configure or build failed. See the Console for output.";
+            AddConsoleMessage("Build error: " + m_LastBuildError);
+        }
+        else
+        {
+            const Project* project = GetActiveProject();
+            const ProjectSettings settings = project ? project->GetSettings() : ProjectSettings{};
+            const ProjectResourceLocations locations = GetProjectLocations();
+            Scripting::ProjectBuildMetadata builtMetadata;
+            builtMetadata.CMakeRootFile = project
+                ? ResolveProjectCMakeRootFile(settings, project->GetRoot())
+                : (GetProjectRoot().empty() ? std::filesystem::path{} : GetProjectRoot() / "CMakeLists.txt");
+            builtMetadata.BuildDirectory = locations.Build.empty()
+                ? std::filesystem::path{}
+                : (GetProjectRoot() / locations.Build).lexically_normal();
+            builtMetadata.BuildConfiguration = result.BuildConfiguration;
+            builtMetadata.TargetName = result.TargetName;
+            builtMetadata.Executable = result.Executable;
+            builtMetadata.Executables = result.Executables;
+            if (!result.Executable.empty())
+            {
+                AddConsoleMessage("Built executable: " + result.Executable.string());
+            }
+            else
+            {
+                AddConsoleMessage(
+                    "Build produced no executable target; Play Built Project will report it as unavailable.");
+            }
+            RefreshBuildMetadata();
+            if (!m_HasBuildMetadata)
+            {
+                m_BuildMetadata = std::move(builtMetadata);
+                m_HasBuildMetadata = true;
+            }
+        }
+
         if (!result.Output.empty())
         {
             std::istringstream stream(result.Output);
@@ -1932,11 +2009,133 @@ namespace Mofai::Editor
         }
     }
 
+    void Editor::RefreshBuildMetadata()
+    {
+        m_HasBuildMetadata = false;
+        m_BuildMetadata = {};
+        const std::filesystem::path root = GetProjectRoot();
+        if (root.empty() || !HasActiveProject())
+            return;
+        Scripting::ProjectBuildMetadata loaded;
+        std::string metadataError;
+        if (Scripting::ScriptEngine::LoadBuildMetadata(root, loaded, &metadataError))
+        {
+            m_BuildMetadata = std::move(loaded);
+            m_HasBuildMetadata = true;
+        }
+    }
+
+    void Editor::ResetBuildMetadata()
+    {
+        m_HasBuildMetadata = false;
+        m_BuildMetadata = {};
+        m_LastBuildSuccessful = false;
+        m_LastBuildError.clear();
+    }
+
+    void Editor::PollGameProcess()
+    {
+        if (!m_GameProcess.HasProcess() && !m_GameProcess.HasExitCode())
+            return;
+        if (m_GameProcess.IsRunning())
+            return;
+        if (m_GameProcess.HasExitCode())
+        {
+            const int exitCode = m_GameProcess.GetExitCode();
+            AddConsoleMessage("Game process exited with code " + std::to_string(exitCode) + ".");
+        }
+        m_GameProcess.Reset();
+    }
+
+    bool Editor::IsGameRunning()
+    {
+        PollGameProcess();
+        return m_GameProcess.HasProcess() && m_GameProcess.IsRunning();
+    }
+
+    bool Editor::IsProjectBuildOutdated() const
+    {
+        const Project* project = GetActiveProject();
+        if (!project || !m_HasBuildMetadata || m_BuildMetadata.Executable.empty())
+            return false;
+        const ProjectSettings& settings = project->GetSettings();
+        const std::filesystem::path expectedCMakeRoot =
+            ResolveProjectCMakeRootFile(settings, project->GetRoot());
+        const ProjectResourceLocations locations = GetProjectLocations();
+        const std::filesystem::path expectedBuildDirectory = locations.Build.empty()
+            ? std::filesystem::path{}
+            : (project->GetRoot() / locations.Build).lexically_normal();
+        return Scripting::ScriptEngine::IsBuildOutdated(
+            project->GetRoot(), m_BuildMetadata, expectedCMakeRoot,
+            settings.BuildConfiguration, expectedBuildDirectory);
+    }
+
+    bool Editor::PlayProject(std::string* error)
+    {
+        if (error)
+            error->clear();
+        auto fail = [&](std::string message) {
+            if (error)
+                *error = message;
+            AddConsoleMessage("Play failed: " + message);
+            return false;
+        };
+        if (!HasActiveProject())
+            return fail("No active project. Open a project before playing.");
+        if (m_BuildInProgress)
+            return fail("A project build is in progress. Wait for the build to finish before playing.");
+        PollGameProcess();
+        if (m_GameProcess.IsRunning())
+            return fail("A game process is already running. Stop it before playing again.");
+        m_GameProcess.Reset();
+        RefreshBuildMetadata();
+        const Project* project = GetActiveProject();
+        if (!project || !m_HasBuildMetadata || m_BuildMetadata.Executable.empty())
+            return fail("No built executable is available. Build the project before playing.");
+        std::error_code filesystemError;
+        if (!std::filesystem::is_regular_file(m_BuildMetadata.Executable, filesystemError) ||
+            filesystemError)
+        {
+            return fail("The built executable is missing: " +
+                m_BuildMetadata.Executable.string() + ". Rebuild the project before playing.");
+        }
+        if (IsProjectBuildOutdated())
+        {
+            return fail("The built executable is outdated because project sources or build settings changed. "
+                "Rebuild the project before playing.");
+        }
+        const std::filesystem::path projectFile = project->GetProjectFilePath();
+        const std::filesystem::path workingDirectory = project->GetRoot();
+        std::string launchError;
+        if (!m_GameProcess.Start(
+                m_BuildMetadata.Executable, {projectFile.string()}, workingDirectory, &launchError))
+        {
+            return fail("Could not start the built executable: " + launchError);
+        }
+        AddConsoleMessage("Launched game executable: " + m_BuildMetadata.Executable.string() +
+            " (project: " + projectFile.string() + ")");
+        return true;
+    }
+
+    void Editor::StopProject()
+    {
+        if (!m_GameProcess.HasProcess() && !m_GameProcess.HasExitCode())
+            return;
+        const bool wasRunning = m_GameProcess.IsRunning();
+        if (wasRunning)
+        {
+            m_GameProcess.Stop();
+            AddConsoleMessage("Stopped game process.");
+        }
+        m_GameProcess.Reset();
+    }
+
     void Editor::PrepareFrame(const UI::ImGuiLayer& ui)
     {
         if (!ui.IsFrameActive())
             return;
         PollBuildCompletion();
+        PollGameProcess();
         PollProjectHubLifecycle();
         if (m_ProjectHub)
             m_ProjectHub->PollNativeDialog();
@@ -2496,6 +2695,15 @@ namespace Mofai::Editor
                 const char* buildLabel = m_BuildInProgress ? "Building Project..." : "Build Current Project";
                 if (ImGui::MenuItem(buildLabel, nullptr, false, !projectRoot.empty() && !m_BuildInProgress))
                     TriggerProjectBuild();
+                if (ImGui::MenuItem("Play Built Project", nullptr, false,
+                        HasActiveProject() && !m_BuildInProgress))
+                {
+                    std::string error;
+                    if (!PlayProject(&error))
+                        AddConsoleMessage("Play failed: " + error);
+                }
+                if (ImGui::MenuItem("Stop Game Process", nullptr, false, m_GameProcess.HasProcess()))
+                    StopProject();
 
                 if (ImGui::MenuItem("Generate Reflection Metadata", nullptr, false, !projectRoot.empty() && !m_BuildInProgress))
                 {

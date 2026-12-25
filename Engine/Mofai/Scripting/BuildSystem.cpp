@@ -143,23 +143,28 @@ namespace Mofai::Scripting
 
     BuildResult BuildSystem::Configure(
         const std::filesystem::path& cmakeSourceDirectory,
-        const std::filesystem::path& buildDirectory)
+        const std::filesystem::path& buildDirectory,
+        std::string_view buildConfiguration)
     {
         if (cmakeSourceDirectory.empty() || buildDirectory.empty())
             return {false, "CMake source and build directories must be non-empty.", {}};
 
-        auto [output, success] = ExecuteProcess({
+        std::vector<std::string> args{
             "cmake",
             "-S", cmakeSourceDirectory.string(),
             "-B", buildDirectory.string()
-        });
+        };
+        if (!buildConfiguration.empty())
+            args.push_back("-DCMAKE_BUILD_TYPE=" + std::string{buildConfiguration});
+        auto [output, success] = ExecuteProcess(args);
         auto diagnostics = ParseDiagnostics(output);
         return {success, std::move(output), std::move(diagnostics)};
     }
 
     BuildResult BuildSystem::Build(
         const std::filesystem::path& buildDirectory,
-        const std::filesystem::path& cmakeSourceDirectory)
+        const std::filesystem::path& cmakeSourceDirectory,
+        std::string_view buildConfiguration)
     {
         std::string combinedOutput;
         std::error_code error;
@@ -170,7 +175,8 @@ namespace Mofai::Scripting
             if (!cmakeSourceDirectory.empty() &&
                 std::filesystem::exists(cmakeSourceDirectory / "CMakeLists.txt", error))
             {
-                BuildResult configureResult = Configure(cmakeSourceDirectory, buildDirectory);
+                BuildResult configureResult =
+                    Configure(cmakeSourceDirectory, buildDirectory, buildConfiguration);
                 combinedOutput += configureResult.Output;
                 if (!configureResult.Success)
                     return {false, std::move(combinedOutput), std::move(configureResult.Diagnostics)};
@@ -185,11 +191,17 @@ namespace Mofai::Scripting
             }
         }
 
-        auto [output, success] = ExecuteProcess({
+        std::vector<std::string> args{
             "cmake",
-            "--build", buildDirectory.string(),
-            "--parallel"
-        });
+            "--build", buildDirectory.string()
+        };
+        if (!buildConfiguration.empty())
+        {
+            args.push_back("--config");
+            args.push_back(std::string{buildConfiguration});
+        }
+        args.push_back("--parallel");
+        auto [output, success] = ExecuteProcess(args);
         if (!combinedOutput.empty() && !output.empty() && combinedOutput.back() != '\n')
             combinedOutput += '\n';
         combinedOutput += output;

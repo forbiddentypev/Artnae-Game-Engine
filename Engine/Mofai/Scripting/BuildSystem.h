@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Mofai::Scripting
@@ -20,6 +21,11 @@ namespace Mofai::Scripting
         bool Success = false;
         std::string Output;
         std::vector<BuildDiagnostic> Diagnostics;
+        // Populated by ScriptEngine after a successful build from CMake build output metadata.
+        std::filesystem::path Executable;
+        std::vector<std::filesystem::path> Executables;
+        std::string TargetName;
+        std::string BuildConfiguration;
     };
 
     class BuildSystem
@@ -27,11 +33,13 @@ namespace Mofai::Scripting
     public:
         [[nodiscard]] BuildResult Configure(
             const std::filesystem::path& cmakeSourceDirectory,
-            const std::filesystem::path& buildDirectory);
+            const std::filesystem::path& buildDirectory,
+            std::string_view buildConfiguration = {});
 
         [[nodiscard]] BuildResult Build(
             const std::filesystem::path& buildDirectory,
-            const std::filesystem::path& cmakeSourceDirectory = {});
+            const std::filesystem::path& cmakeSourceDirectory = {},
+            std::string_view buildConfiguration = {});
 
         [[nodiscard]] BuildResult RunHeaderTool(
             const std::filesystem::path& headerToolExecutable,

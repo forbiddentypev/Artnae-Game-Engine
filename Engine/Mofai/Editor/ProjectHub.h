@@ -45,9 +45,17 @@ namespace Mofai::Editor
         void SetCreateOptions(const ProjectCreationOptions& options);
         [[nodiscard]] ProjectCreationOptions GetCreateOptions() const;
         void SetCreateGenerateCppProject(bool generate) noexcept { m_CreateGenerateCpp = generate; }
+        void SetCreateCMakeRoot(const std::filesystem::path& cmakeRoot);
+        [[nodiscard]] std::filesystem::path GetCreateCMakeRoot() const;
+        void SetCreateBuildConfiguration(std::string_view configuration);
+        [[nodiscard]] std::string GetCreateBuildConfiguration() const;
         void SetOpenProjectPath(const std::filesystem::path& projectPath);
+        void SetOpenCMakeRoot(const std::filesystem::path& cmakeRoot);
+        [[nodiscard]] std::filesystem::path GetOpenCMakeRoot() const;
         void SetImportFolder(const std::filesystem::path& folder);
         void SetImportName(std::string_view name);
+        void SetImportCMakeRoot(const std::filesystem::path& cmakeRoot);
+        [[nodiscard]] std::filesystem::path GetImportCMakeRoot() const;
 
         [[nodiscard]] const std::string& GetCreateError() const noexcept { return m_CreateError; }
         [[nodiscard]] const std::string& GetOpenError() const noexcept { return m_OpenError; }
@@ -67,13 +75,16 @@ namespace Mofai::Editor
         {
             CreateLocation,
             OpenProjectFile,
-            ImportFolder
+            ImportFolder,
+            CreateCMakeRoot,
+            OpenCMakeRoot,
+            ImportCMakeRoot
         };
 
         struct DialogState;
 
         void RequestFolderDialog(DialogKind kind, const char* defaultLocation);
-        void RequestFileDialog(const char* defaultLocation);
+        void RequestFileDialog(DialogKind kind, const char* defaultLocation, bool cmakeRootSelection = false);
         void ApplyDialogResult(
             DialogKind kind,
             bool cancelled,
@@ -95,10 +106,14 @@ namespace Mofai::Editor
         char m_CreateScripts[256]{};
         char m_CreateTerrain[256]{};
         char m_CreateBuild[256]{};
+        char m_CreateCMakeRoot[512]{};
+        char m_CreateBuildConfiguration[128]{};
         bool m_CreateGenerateCpp = false;
         char m_OpenProjectFile[512]{};
+        char m_OpenCMakeRoot[512]{};
         char m_ImportFolder[512]{};
         char m_ImportName[128]{};
+        char m_ImportCMakeRoot[512]{};
         std::string m_CreateError;
         std::string m_OpenError;
         std::string m_ImportError;
