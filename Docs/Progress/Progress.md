@@ -1,6 +1,26 @@
 # Mofai Development Progress
 
-Updated: 2026-12-24
+Updated: 2026-12-25
+
+## Camera3D and Primary Camera Management — 2026-12-25
+
+### Delivered
+
+- Added shared `Scene/CameraUtils` helpers (`FindPrimaryCamera`, `HasPrimaryCamera`, `SetPrimaryCamera`, `EnforceSinglePrimaryCamera`) and wired them into Scene, Editor, Properties and runtime code. A scene can contain at most one Primary `CameraComponent`; marking a camera Primary clears the previous Primary, and loading a scene with conflicting primaries keeps the first camera in entity order and reports a load warning.
+- Added `Create Entity → Cameras → Camera3D` in the Hierarchy context menus and a working Cameras category in the Object Creation window. Created entities are real scene entities with `Transform`, `NameComponent` and `CameraComponent`; the first camera in a scene becomes Primary automatically, later cameras start non-Primary, and creation is undoable.
+- Expanded the Properties camera editor with projection mode, Primary toggle, Field of View, Orthographic height, Near plane and Far plane, with clamping/validation. Primary edits commit through the existing undoable scene-change path. Duplicating a camera never copies Primary status, and deleting a Primary camera clears primary state and logs guidance.
+- Updated `SceneRuntime::Draw` to render through the scene's primary camera and emit a clear warning once when no Primary camera exists instead of silently drawing an empty screen. Editor Play Mode also logs a warning when the played scene has no Primary camera. Editor viewport cameras remain separate from scene `Camera3D` entities.
+- Added `Tests/CameraTests.cpp` covering Camera3D creation and undo, primary switching/clearing/single-primary enforcement, camera serialization round-trip, duplicate/delete behavior, conflict normalization on load, and the Object Creation window path.
+- Updated `Docs/Architecture/Architecture.md` for camera helpers, Camera3D creation, Properties editing and runtime primary-camera behavior.
+
+### Verification
+
+- Built `MofaiEditorTests` and ran the complete suite: 76 test cases, 44,301 assertions passed.
+
+### Known limitations
+
+- Removing a Primary camera does not auto-promote another camera; the user selects another Camera3D and enables Primary (or creates a new first camera).
+- Camera preview thumbnails and frustum visualization in the viewport are not implemented yet.
 
 ## Rendering Pipeline Expansion — Sub-task 5 (2026-12-24)
 

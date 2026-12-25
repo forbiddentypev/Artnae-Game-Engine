@@ -23,7 +23,7 @@ namespace Mofai::Editor
             {
                 case ObjectCategory::Objects: return "Select a primitive or create an empty entity.";
                 case ObjectCategory::Lights: return "No light objects are available yet.";
-                case ObjectCategory::Cameras: return "No camera objects are available yet.";
+                case ObjectCategory::Cameras: return "Create a virtual camera with Transform and projection properties.";
                 case ObjectCategory::UI: return "No UI objects are available yet.";
             }
             return "No objects are available.";
@@ -79,6 +79,19 @@ namespace Mofai::Editor
             return true;
         }
         m_Error = error.empty() ? "Could not create an empty entity." : std::move(error);
+        return false;
+    }
+
+    bool ObjectCreationWindow::CreateCamera3D(PanelContext& context)
+    {
+        std::string error;
+        if (context.Owner && context.Owner->CreateCamera3D(&error))
+        {
+            m_Error.clear();
+            m_Open = false;
+            return true;
+        }
+        m_Error = error.empty() ? "Could not create a Camera3D entity." : std::move(error);
         return false;
     }
 
@@ -154,6 +167,19 @@ namespace Mofai::Editor
             ImGui::Separator();
             if (ImGui::Button("Empty Entity", ImVec2{PrimitiveButtonWidth, 0.0f}))
                 (void)CreateEmptyEntity(context);
+            ImGui::EndDisabled();
+            ImGui::Spacing();
+            const std::string hint{CategoryEmptyMessage(m_Category)};
+            ImGui::TextDisabled("%s", hint.c_str());
+        }
+        else if (m_Category == ObjectCategory::Cameras)
+        {
+            ImGui::TextUnformatted("Cameras");
+            ImGui::Separator();
+            const bool hasOwner = context.Owner != nullptr;
+            ImGui::BeginDisabled(!hasOwner);
+            if (ImGui::Button("Camera3D", ImVec2{PrimitiveButtonWidth, 0.0f}))
+                (void)CreateCamera3D(context);
             ImGui::EndDisabled();
             ImGui::Spacing();
             const std::string hint{CategoryEmptyMessage(m_Category)};

@@ -11,6 +11,7 @@
 #include <Animation/Animation.h>
 #include <Audio/Audio.h>
 #include <Particles/Particles.h>
+#include <Scene/CameraUtils.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -462,13 +463,52 @@ namespace Mofai::Editor
 
             CameraComponent& camera = registry.Get<CameraComponent>(entity);
             bool changed = false;
-            changed = ImGui::Checkbox("Orthographic", &camera.Orthographic) || changed;
-            changed = ImGui::Checkbox("Primary", &camera.Primary) || changed;
-            changed = ImGui::DragFloat("Vertical FOV", &camera.VerticalFovDegrees, 0.5f, 1.0f, 179.0f, "%.1f deg") || changed;
-            changed = ImGui::DragFloat("Ortho height", &camera.OrthographicHeight, 0.1f, 0.01f, 10000.0f, "%.2f") || changed;
-            changed = ImGui::DragFloat("Near plane", &camera.NearPlane, 0.01f, 0.001f, 1000.0f, "%.3f") || changed;
-            changed = ImGui::DragFloat("Far plane", &camera.FarPlane, 1.0f, 0.01f, 100000.0f, "%.2f") || changed;
-            if (changed && context.Owner)
+            bool primaryChanged = false;
+
+            int projection = camera.Orthographic ? 1 : 0;
+            if (ImGui::Combo("Projection", &projection, "Perspective\0Orthographic\0"))
+            {
+                camera.Orthographic = projection == 1;
+                changed = true;
+            }
+            ImGui::SetItemTooltip("Choose perspective or orthographic projection for this Camera3D.");
+
+            bool primary = camera.Primary;
+            if (ImGui::Checkbox("Primary", &primary))
+            {
+                (void)SetPrimaryCamera(*context.ActiveScene, entity, primary);
+                primaryChanged = true;
+                changed = true;
+            }
+            ImGui::SetItemTooltip("A scene can have only one Primary camera. The runtime renders through it.");
+
+            changed = ImGui::DragFloat("Field of View", &camera.VerticalFovDegrees, 0.5f,
+                1.0f, 179.0f, "%.1f deg", ImGuiSliderFlags_AlwaysClamp) || changed;
+            changed = ImGui::DragFloat("Ortho height", &camera.OrthographicHeight, 0.1f,
+                0.01f, 10000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp) || changed;
+            changed = ImGui::DragFloat("Near plane", &camera.NearPlane, 0.01f,
+                0.001f, 100000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp) || changed;
+            changed = ImGui::DragFloat("Far plane", &camera.FarPlane, 1.0f,
+                0.01f, 1000000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp) || changed;
+
+            if (changed)
+            {
+                const auto finiteOr = [](float value, float fallback) {
+                    return std::isfinite(value) ? value : fallback;
+                };
+                camera.VerticalFovDegrees = std::clamp(
+                    finiteOr(camera.VerticalFovDegrees, 45.0f), 1.0f, 179.0f);
+                camera.OrthographicHeight = std::clamp(
+                    finiteOr(camera.OrthographicHeight, 10.0f), 0.01f, 10000.0f);
+                camera.NearPlane = std::clamp(
+                    finiteOr(camera.NearPlane, 0.1f), 0.001f, 100000.0f);
+                camera.FarPlane = std::clamp(
+                    finiteOr(camera.FarPlane, 1000.0f), camera.NearPlane + 0.001f, 1000000.0f);
+            }
+
+            if (primaryChanged && context.Owner)
+                context.Owner->NotifySceneChanged("Edit Primary Camera");
+            else if (changed && context.Owner)
                 context.Owner->NotifySceneChangedDeferred("Edit Camera");
         }
 
@@ -757,7 +797,9 @@ namespace Mofai::Editor
             bool added = false;
             if (!registry.Has<CameraComponent>(entity) && ImGui::MenuItem("Camera"))
             {
-                registry.Emplace<CameraComponent>(entity);
+                CameraComponent camera;
+                camera.Primary = !HasPrimaryCamera(*context.ActiveScene);
+                registry.Emplace<CameraComponent>(entity, camera);
                 added = true;
             }
             if (!registry.Has<AudioSourceComponent>(entity) && ImGui::MenuItem("Audio Source"))

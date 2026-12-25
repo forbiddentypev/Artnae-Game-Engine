@@ -284,6 +284,33 @@ namespace Mofai::Editor
             ImGui::TextDisabled(filterActive ? "No entities match the filter." : "Scene is empty.");
 
         DrawRenamePopup(context);
+        if (context.Owner && ImGui::BeginPopupContextWindow("##HierarchyCreateContext",
+                ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
+        {
+            if (ImGui::BeginMenu("Create Entity"))
+            {
+                if (ImGui::BeginMenu("Cameras"))
+                {
+                    if (ImGui::MenuItem("Camera3D"))
+                    {
+                        std::string error;
+                        if (!context.Owner->CreateCamera3D(&error) &&
+                            context.ConsoleMessages && !error.empty())
+                            context.ConsoleMessages->push_back(error);
+                    }
+                    ImGui::EndMenu();
+                }
+                if (ImGui::MenuItem("Empty Entity"))
+                {
+                    std::string error;
+                    if (!context.Owner->CreateEmptyEntity(&error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back(error);
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::EndPopup();
+        }
         ImGui::End();
     }
 
@@ -406,6 +433,21 @@ namespace Mofai::Editor
             {
                 m_RenameEntity = entity;
                 m_RequestRenamePopup = true;
+            }
+            if (context.Owner && ImGui::BeginMenu("Create Entity"))
+            {
+                if (ImGui::BeginMenu("Cameras"))
+                {
+                    if (ImGui::MenuItem("Camera3D"))
+                    {
+                        std::string error;
+                        if (!context.Owner->CreateCamera3D(&error) &&
+                            context.ConsoleMessages && !error.empty())
+                            context.ConsoleMessages->push_back(error);
+                    }
+                    ImGui::EndMenu();
+                }
+                ImGui::EndMenu();
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, context.Owner != nullptr))

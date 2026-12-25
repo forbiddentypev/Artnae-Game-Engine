@@ -2,6 +2,7 @@
 #include "MaterialAuthoring.h"
 
 #include <Runtime/RuntimeComponents.h>
+#include <Scene/CameraUtils.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -144,6 +145,8 @@ namespace Mofai::Editor
             if (error) *error = warnings.front();
             return false;
         }
+        if (!FindPrimaryCamera(*scene))
+            AddConsoleMessage("Play warning: Scene has no Primary camera. Create a Camera3D and enable Primary in Properties.");
         auto runtime = std::make_unique<SceneRuntime>();
         if (!runtime->Initialize(*scene, *m_ActiveRenderer, *assets, GetProjectRoot(), {}, &message))
         {
@@ -880,6 +883,30 @@ namespace Mofai::Editor
         return true;
     }
 
+    bool Editor::CreateCamera3D(std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Camera3D entities can only be created in Edit Mode.";
+            return false;
+        }
+
+        BeginUndoTransaction();
+        const Entity entity = m_EditScene->CreateEntity("Camera3D");
+        CameraComponent camera;
+        camera.Primary = !HasPrimaryCamera(*m_EditScene);
+        m_EditScene->GetRegistry().Emplace<CameraComponent>(entity, camera);
+        (void)SetSelection(entity);
+        CommitUndoTransaction("Create Camera3D");
+        AddConsoleMessage(camera.Primary
+            ? "Created Camera3D (Primary camera)."
+            : "Created Camera3D.");
+        return true;
+    }
+
     bool Editor::IsDescendantOfAnySelected(Entity entity) const
     {
         if (!m_EditScene)
@@ -921,9 +948,11 @@ namespace Mofai::Editor
                 AddConsoleMessage("Could not copy component '" + serializer->Name + "': " + componentError);
             }
         }
-        if (registry.Has<CameraComponent>(source) && !registry.Has<CameraComponent>(copy))
-            registry.Emplace<CameraComponent>(copy, registry.Get<CameraComponent>(source));
-
+        if (registry.Has<CameraComponent>(copy))
+        {
+            // Duplicating a camera must never create a second Primary camera.
+            registry.Get<CameraComponent>(copy).Primary = false;
+        }
         for (const Entity child : scene.GetChildren(source))
             (void)DuplicateEntitySubtree(scene, child, copy);
         return copy;
@@ -1025,9 +1054,16 @@ namespace Mofai::Editor
         }
         const std::vector<Entity> selected = m_SelectedEntities;
         BeginUndoTransaction();
+        bool removedPrimaryCamera = false;
         bool destroyed = false;
         for (const Entity entity : selected)
         {
+            if (m_EditScene->GetRegistry().IsAlive(entity) &&
+                m_EditScene->GetRegistry().Has<CameraComponent>(entity) &&
+                m_EditScene->GetRegistry().Get<CameraComponent>(entity).Primary)
+            {
+                removedPrimaryCamera = true;
+            }
             if (m_EditScene->GetRegistry().IsAlive(entity))
                 destroyed = m_EditScene->DestroyEntity(entity) || destroyed;
         }
@@ -1040,6 +1076,8 @@ namespace Mofai::Editor
             return false;
         }
         CommitUndoTransaction("Delete Selection");
+        if (removedPrimaryCamera)
+            AddConsoleMessage("Deleted the Primary camera. Select another Camera3D and enable Primary in Properties.");
         return true;
     }
 

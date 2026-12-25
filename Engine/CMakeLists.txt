@@ -185,6 +185,7 @@ target_link_libraries(MofaiProject PUBLIC MofaiAssets)
 add_library(MofaiScene STATIC
     Mofai/Scene/Scene.cpp
     Mofai/Scene/ComponentSerialization.cpp
+    Mofai/Scene/CameraUtils.cpp
 )
 mofai_configure_target(MofaiScene)
 target_link_libraries(MofaiScene PUBLIC MofaiCore MofaiAssets MofaiMath)

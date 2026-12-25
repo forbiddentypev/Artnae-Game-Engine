@@ -43,6 +43,7 @@ namespace Mofai::Editor
         // Creates through the owning Editor. Success closes the window; failure keeps it open with an inline error.
         bool CreatePrimitive(PanelContext& context, PrimitiveType type);
         bool CreateEmptyEntity(PanelContext& context);
+        bool CreateCamera3D(PanelContext& context);
 
         [[nodiscard]] ObjectCategory GetSelectedCategory() const noexcept { return m_Category; }
         void SetSelectedCategory(ObjectCategory category) noexcept { m_Category = category; }
