@@ -37,6 +37,7 @@ namespace Mofai::Editor
         CodeEditorPanel* CodeEditor = nullptr;
         RenderTargetView ViewportImage;
         RenderTargetView GameImage;
+        RenderTargetView CameraPreviewImage;
         ViewportController* Viewport = nullptr;
         Renderer* ActiveRenderer = nullptr;
         float DeltaSeconds = 0.0f;

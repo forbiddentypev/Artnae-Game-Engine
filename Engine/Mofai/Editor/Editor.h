@@ -159,6 +159,9 @@ namespace Mofai::Editor
             std::string* error = nullptr);
         [[nodiscard]] bool IsPhysicsDebugVisible() const noexcept { return m_ShowPhysicsDebug; }
         void SetPhysicsDebugVisible(bool visible) noexcept { m_ShowPhysicsDebug = visible; }
+        [[nodiscard]] bool IsCameraPreviewVisible() const noexcept { return m_ShowCameraPreview; }
+        void SetCameraPreviewVisible(bool visible) noexcept { m_ShowCameraPreview = visible; }
+        [[nodiscard]] Entity GetSelectedCameraEntity() const noexcept;
 
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
         [[nodiscard]] const std::vector<Entity>& GetSelectedEntities() const noexcept
@@ -401,5 +404,6 @@ namespace Mofai::Editor
         float m_FramebufferScaleY = 1.0f;
         bool m_ResetLayoutRequested = false;
         bool m_ShowPhysicsDebug = false;
+        bool m_ShowCameraPreview = false;
     };
 }

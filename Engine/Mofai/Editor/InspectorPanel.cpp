@@ -510,6 +510,14 @@ namespace Mofai::Editor
                 context.Owner->NotifySceneChanged("Edit Primary Camera");
             else if (changed && context.Owner)
                 context.Owner->NotifySceneChangedDeferred("Edit Camera");
+
+            if (context.Owner)
+            {
+                bool previewVisible = context.Owner->IsCameraPreviewVisible();
+                if (ImGui::Checkbox("Show Camera Preview", &previewVisible))
+                    context.Owner->SetCameraPreviewVisible(previewVisible);
+                ImGui::SetItemTooltip("Toggle the editor viewport picture-in-picture preview for this camera.");
+            }
         }
 
         void DrawAudioSourceInspector(PanelContext& context, Entity entity)

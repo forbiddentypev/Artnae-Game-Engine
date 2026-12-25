@@ -2,6 +2,27 @@
 
 Updated: 2026-12-25
 
+## Camera Visualization — 2026-12-25
+
+### Delivered
+
+- Added `Editor/CameraDebug` (pure math/geometry helper, registered in `Engine/CMakeLists.txt`) to generate editor-only wireframe camera icons (body, flared lens hood, upright top indicator, and short forward arrow along `-Z`) and camera frustums (near plane, far plane, apex/side edges, and forward arrow along `-Z`) for both Perspective and Orthographic `CameraComponent` entities. Icons are color-coded for Primary vs. secondary vs. selected states and orthonormalized so non-uniform scale does not distort the visualization.
+- Reused `ViewportRenderer`'s existing `MeshPrimitive::Lines` debug-line shader, material, and resizable vertex buffer via a shared `DrawDebugLines` helper for both physics collider wireframes and camera visualization—no duplicate rendering system introduced.
+- Icons render for all live `CameraComponent` entities in the editor viewport; full frustums render when selected and update live with transform and camera property changes. `ViewportPicking` includes camera icon bounds so cameras can be clicked directly in the viewport.
+- Added optional editor-only camera preview (`ViewportRenderer::RenderCameraPreview`, `m_CameraPreviewTarget`) toggled via **Camera Preview** in the Viewport toolbar or **Show Camera Preview** in Properties. It renders sky, directional lighting/shadows, and scene geometry into a dedicated offscreen target and displays a picture-in-picture overlay in the bottom-right corner of the viewport without any editor overlays (no icons, frustums, grid, ground, physics debug, or gizmos).
+- Kept all camera visualization and preview strictly editor-only (`SceneRuntime::Draw` and game targets never draw them), and kept the editor viewport camera separate from scene `Camera3D` entities.
+- Added unit tests in `Tests/CameraTests.cpp` covering validation, icon orientation, exact perspective/orthographic frustum math, transform updates, degenerate transforms, selection filtering, primary vs. secondary colors, and preview toggle state. Added an offscreen graphics test in `Tests/GizmoGraphicsTests.cpp` verifying icon/frustum pixel rendering, camera preview contents without debug overlays, invalid camera rejection, and camera pick candidates.
+
+### Verification
+
+- Full workspace build succeeded (note: `CCACHE_DISABLE=1` used inside the read-only sandbox cache environment).
+- Offscreen CTest passed 4/4 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`) with `SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ALSOFT_DRIVERS=null`.
+
+### Known limitations
+
+- Camera icons are line-wireframe silhouettes rather than shaded billboards, and very large far-plane distances (such as the default `1000.0`) extend well beyond typical viewport framing while the near plane and forward arrow remain visible up close.
+- The picture-in-picture preview follows the primary selected camera entity when multi-selecting multiple cameras.
+
 ## Build and Play Workflow — Sub-task 3 (2026-12-25)
 
 ### Delivered

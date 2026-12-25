@@ -1,9 +1,11 @@
 #include "ViewportRenderer.h"
 
+#include "CameraDebug.h"
 #include "ViewportController.h"
 #include "TransformGizmo.h"
 
 #include <Physics/Physics.h>
+#include <Renderer/Camera.h>
 #include <Scene/Scene.h>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -485,6 +487,7 @@ void main()
 
     void ViewportRenderer::TryDestroyResources(Renderer& renderer) noexcept
     {
+        DestroyCameraPreviewTarget(renderer);
         DestroyPhysicsDebugResources(renderer);
         DestroyGizmoResources(renderer);
         if (renderer.IsReady())
@@ -654,40 +657,35 @@ void main() { FragColor = v_Color * u_Tint; }
         return true;
     }
 
-    bool ViewportRenderer::DrawPhysicsDebug(
-        Renderer& renderer, const Scene& scene,
+    void ViewportRenderer::DestroyCameraPreviewTarget(Renderer& renderer) noexcept
+    {
+        if (renderer.IsReady() && m_CameraPreviewTarget)
+            renderer.DestroyRenderTarget(m_CameraPreviewTarget);
+        m_CameraPreviewTarget = {};
+        m_CameraPreviewValid = false;
+    }
+
+    void ViewportRenderer::ClearCameraPreview(Renderer&) noexcept
+    {
+        m_CameraPreviewValid = false;
+    }
+
+    bool ViewportRenderer::GetCameraPreviewView(Renderer& renderer, RenderTargetView& view) const noexcept
+    {
+        view = {};
+        if (!m_CameraPreviewValid || !renderer.IsReady() || !m_CameraPreviewTarget)
+            return false;
+        return renderer.GetRenderTargetView(m_CameraPreviewTarget, view);
+    }
+
+    bool ViewportRenderer::DrawDebugLines(
+        Renderer& renderer, const std::vector<RenderVertex>& vertices,
         const Math::Matrix4& view, const Math::Matrix4& projection) noexcept
     {
-        if (!m_PhysicsDebugReady || !m_PhysicsDebugMesh || !m_PhysicsDebugMaterial)
-            return true;
-        constexpr RenderColor staticColor{0.30f, 0.88f, 0.46f, 1.0f};
-        constexpr RenderColor kinematicColor{1.0f, 0.68f, 0.16f, 1.0f};
-        constexpr RenderColor dynamicColor{0.22f, 0.76f, 1.0f, 1.0f};
-        std::vector<RenderVertex> vertices;
-        scene.GetRegistry().Each<RigidBodyComponent, Transform>(
-            [&](Entity entity, const RigidBodyComponent& body, const Transform&) {
-                if (!PhysicsWorld::IsValidRigidBody(body))
-                    return;
-                std::vector<PhysicsDebugLine> lines;
-                try
-                {
-                    lines = BuildColliderDebugLines(body, scene.GetWorldTransform(entity));
-                }
-                catch (const std::exception&)
-                {
-                    return;
-                }
-                const RenderColor color = body.Kinematic ? kinematicColor :
-                    body.Mass == 0.0f ? staticColor : dynamicColor;
-                for (const PhysicsDebugLine& line : lines)
-                {
-                    vertices.push_back({line.Start, color, {0.0f, 0.0f}});
-                    vertices.push_back({line.End, color, {0.0f, 0.0f}});
-                }
-            });
         if (vertices.empty())
             return true;
-
+        if (!m_PhysicsDebugReady || !m_PhysicsDebugMesh || !m_PhysicsDebugMaterial)
+            return true;
         if (vertices.size() > m_PhysicsDebugCapacity)
         {
             std::size_t capacity = std::max<std::size_t>(m_PhysicsDebugCapacity, 2048);
@@ -720,6 +718,67 @@ void main() { FragColor = v_Color * u_Tint; }
                 .CullBackFace = false,
                 .PolygonOffset = false
             });
+    }
+
+    bool ViewportRenderer::DrawPhysicsDebug(
+        Renderer& renderer, const Scene& scene,
+        const Math::Matrix4& view, const Math::Matrix4& projection) noexcept
+    {
+        if (!m_PhysicsDebugReady || !m_PhysicsDebugMesh || !m_PhysicsDebugMaterial)
+            return true;
+        constexpr RenderColor staticColor{0.30f, 0.88f, 0.46f, 1.0f};
+        constexpr RenderColor kinematicColor{1.0f, 0.68f, 0.16f, 1.0f};
+        constexpr RenderColor dynamicColor{0.22f, 0.76f, 1.0f, 1.0f};
+        std::vector<RenderVertex> vertices;
+        scene.GetRegistry().Each<RigidBodyComponent, Transform>(
+            [&](Entity entity, const RigidBodyComponent& body, const Transform&) {
+                if (!PhysicsWorld::IsValidRigidBody(body))
+                    return;
+                std::vector<PhysicsDebugLine> lines;
+                try
+                {
+                    lines = BuildColliderDebugLines(body, scene.GetWorldTransform(entity));
+                }
+                catch (const std::exception&)
+                {
+                    return;
+                }
+                const RenderColor color = body.Kinematic ? kinematicColor :
+                    body.Mass == 0.0f ? staticColor : dynamicColor;
+                for (const PhysicsDebugLine& line : lines)
+                {
+                    vertices.push_back({line.Start, color, {0.0f, 0.0f}});
+                    vertices.push_back({line.End, color, {0.0f, 0.0f}});
+                }
+            });
+        return DrawDebugLines(renderer, vertices, view, projection);
+    }
+
+    bool ViewportRenderer::DrawCameraDebug(
+        Renderer& renderer, const Scene& scene, const std::vector<Entity>& selections,
+        float aspectRatio, const Math::Matrix4& view, const Math::Matrix4& projection) noexcept
+    {
+        if (!m_PhysicsDebugReady || !m_PhysicsDebugMesh || !m_PhysicsDebugMaterial)
+            return true;
+        std::vector<CameraDebugLine> lines;
+        try
+        {
+            lines = BuildSceneCameraDebugLines(scene, selections, aspectRatio);
+        }
+        catch (const std::exception&)
+        {
+            return true;
+        }
+        if (lines.empty())
+            return true;
+        std::vector<RenderVertex> vertices;
+        vertices.reserve(lines.size() * 2);
+        for (const CameraDebugLine& line : lines)
+        {
+            vertices.push_back({line.Start, line.Color, {0.0f, 0.0f}});
+            vertices.push_back({line.End, line.Color, {0.0f, 0.0f}});
+        }
+        return DrawDebugLines(renderer, vertices, view, projection);
     }
 
     bool ViewportRenderer::DrawGizmo(
@@ -916,7 +975,9 @@ void main() { FragColor = v_Color * u_Tint; }
         std::string* error,
         Entity selection,
         const std::vector<Entity>* selections,
-        bool physicsDebug) noexcept
+        bool physicsDebug,
+        bool showCameraVisualization,
+        float cameraAspectRatio) noexcept
     {
         if (error)
             error->clear();
@@ -1056,6 +1117,19 @@ void main() { FragColor = v_Color * u_Tint; }
         if (drawSucceeded && scene && physicsDebug && !DrawPhysicsDebug(renderer, *scene, view, projection))
             failRender("Could not draw the physics debug overlay.");
 
+        if (drawSucceeded && scene && showCameraVisualization)
+        {
+            std::vector<Entity> effectiveSelections;
+            if (selections && !selections->empty())
+                effectiveSelections = *selections;
+            else if (selection)
+                effectiveSelections.push_back(selection);
+            const float aspect = std::isfinite(cameraAspectRatio) && cameraAspectRatio > 0.0f
+                ? cameraAspectRatio : (16.0f / 9.0f);
+            if (!DrawCameraDebug(renderer, *scene, effectiveSelections, aspect, view, projection))
+                failRender("Could not draw the camera visualization overlay.");
+        }
+
         if (drawSucceeded && scene)
         {
             const bool gizmoDrawn = selections && !selections->empty()
@@ -1080,6 +1154,162 @@ void main() { FragColor = v_Color * u_Tint; }
                 return false;
             }
         }
+        return true;
+    }
+
+    bool ViewportRenderer::RenderCameraPreview(
+        Renderer& renderer,
+        const Scene& scene,
+        Entity cameraEntity,
+        int width,
+        int height,
+        std::string* error) noexcept
+    {
+        if (error)
+            error->clear();
+        m_CameraPreviewValid = false;
+        if (!m_Initialized)
+        {
+            SetError(error, "Viewport renderer is not initialized.");
+            return false;
+        }
+        if (!renderer.IsReady())
+        {
+            SetError(error, "Camera preview requires an initialized Renderer.");
+            return false;
+        }
+        if (width <= 0 || height <= 0)
+        {
+            SetError(error, "Camera preview dimensions must be positive.");
+            return false;
+        }
+        const auto& registry = scene.GetRegistry();
+        if (!cameraEntity || !registry.IsAlive(cameraEntity) ||
+            !registry.Has<CameraComponent>(cameraEntity) || !registry.Has<Transform>(cameraEntity))
+        {
+            SetError(error, "Selected entity does not have a valid CameraComponent.");
+            return false;
+        }
+
+        const CameraComponent& component = registry.Get<CameraComponent>(cameraEntity);
+        const float aspect = static_cast<float>(width) / static_cast<float>(height);
+        if (!IsValidCameraDebugSettings(component, aspect))
+        {
+            SetError(error, "Camera preview settings are invalid.");
+            return false;
+        }
+
+        Camera previewCamera;
+        try
+        {
+            if (component.Orthographic)
+                previewCamera.SetOrthographic(
+                    component.OrthographicHeight, aspect, component.NearPlane, component.FarPlane);
+            else
+                previewCamera.SetPerspective(
+                    component.VerticalFovDegrees, aspect, component.NearPlane, component.FarPlane);
+        }
+        catch (const std::exception& ex)
+        {
+            SetError(error, std::string("Invalid camera projection: ") + ex.what());
+            return false;
+        }
+
+        Math::Matrix4 world;
+        try
+        {
+            world = scene.GetWorldTransform(cameraEntity);
+        }
+        catch (const std::exception& ex)
+        {
+            SetError(error, std::string("Invalid camera transform: ") + ex.what());
+            return false;
+        }
+        Math::Matrix4 basis;
+        if (!ComputeCameraBasis(world, basis))
+        {
+            SetError(error, "Camera transform is degenerate or non-finite.");
+            return false;
+        }
+
+        std::string targetError;
+        if (!m_CameraPreviewTarget || !renderer.HasRenderTarget(m_CameraPreviewTarget))
+        {
+            if (!renderer.CreateRenderTarget(width, height, m_CameraPreviewTarget, &targetError))
+            {
+                SetError(error, "Could not create camera preview render target: " + targetError);
+                return false;
+            }
+        }
+        else
+        {
+            RenderTargetView current;
+            if (!renderer.GetRenderTargetView(m_CameraPreviewTarget, current) ||
+                current.Width != width || current.Height != height)
+            {
+                if (!renderer.ResizeRenderTarget(m_CameraPreviewTarget, width, height, &targetError))
+                {
+                    SetError(error, "Could not resize camera preview render target: " + targetError);
+                    return false;
+                }
+            }
+        }
+
+        SceneDrawSettings lighting;
+        if (m_EnvironmentReady)
+        {
+            lighting.Enabled = true;
+            lighting.AmbientColor = m_Settings.AmbientColor;
+            lighting.DirectionalDirection = glm::normalize(m_Settings.SunDirection);
+            lighting.DirectionalColor = m_Settings.SunColor;
+            lighting.ShadowBias = m_Settings.ShadowBias;
+            lighting.ShadowStrength = m_Settings.ShadowStrength;
+            if (m_ShadowMap)
+            {
+                const float extent = m_Settings.ShadowExtent;
+                const Math::Vector3 center{basis[3]};
+                const Math::Vector3 up = std::abs(lighting.DirectionalDirection.y) > 0.99f
+                    ? Math::Vector3{0.0f, 0.0f, 1.0f} : Math::Vector3{0.0f, 1.0f, 0.0f};
+                const auto lightView = glm::lookAt(
+                    center - lighting.DirectionalDirection * (2.0f * extent), center, up);
+                const auto lightProjection = glm::ortho(
+                    -extent, extent, -extent, extent, 0.1f, 4.0f * extent);
+                lighting.ShadowMatrix = lightProjection * lightView;
+                if (renderer.DrawDirectionalShadows(m_ShadowMap, scene, lightView, lightProjection))
+                    lighting.ShadowMap = m_ShadowMap;
+            }
+        }
+
+        if (!renderer.BeginRenderTarget(m_CameraPreviewTarget, ViewportClearColor))
+        {
+            SetError(error, "Could not begin the camera preview render target.");
+            return false;
+        }
+
+        const Math::Matrix4 view = glm::inverse(basis);
+        const Math::Matrix4& projection = previewCamera.GetProjectionMatrix();
+        const Math::Matrix4 identity{1.0f};
+        bool drawOk = true;
+        if (m_EnvironmentReady && m_FullscreenMesh && m_SkyMaterial)
+        {
+            if (!renderer.DrawMesh(
+                    m_FullscreenMesh, m_SkyMaterial, identity, view, projection,
+                    DrawState{false, false, false}))
+            {
+                drawOk = false;
+                SetError(error, "Could not draw camera preview sky pass.");
+            }
+        }
+        if (drawOk)
+            (void)renderer.DrawScene(scene, view, projection, lighting);
+
+        const bool ended = renderer.EndRenderTarget();
+        if (!ended && drawOk)
+            SetError(error, "Could not end the camera preview render target.");
+        if (!drawOk || !ended)
+            return false;
+
+        m_CameraPreviewValid = true;
         return true;
     }
 }

@@ -1,5 +1,6 @@
 #include "ViewportPicking.h"
 
+#include "CameraDebug.h"
 #include "TransformMath.h"
 
 #include <Scene/Scene.h>
@@ -107,6 +108,15 @@ namespace Mofai::Editor
                 if (mesh.Visible && renderer.GetMeshBounds(mesh.Mesh, bounds) &&
                     TransformMath::GetWorldMatrix(scene, entity, world))
                     candidates.push_back({entity, world, bounds});
+            });
+        const MeshBounds cameraBounds = GetCameraIconLocalBounds();
+        scene.GetRegistry().Each<Transform, CameraComponent>(
+            [&](Entity entity, const Transform&, const CameraComponent&) {
+                Math::Matrix4 world;
+                Math::Matrix4 basis;
+                if (TransformMath::GetWorldMatrix(scene, entity, world) &&
+                    ComputeCameraBasis(world, basis))
+                    candidates.push_back({entity, basis, cameraBounds});
             });
         return candidates;
     }

@@ -5,7 +5,9 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace Mofai::Editor
 {
@@ -130,6 +132,11 @@ namespace Mofai::Editor
                 if (ImGui::Button(debugVisible ? "[Physics Debug]" : "Physics Debug"))
                     context.Owner->SetPhysicsDebugVisible(!debugVisible);
                 ImGui::SetItemTooltip("Toggle collider wireframes in the viewport.");
+                ImGui::SameLine();
+                const bool previewVisible = context.Owner->IsCameraPreviewVisible();
+                if (ImGui::Button(previewVisible ? "[Camera Preview]" : "Camera Preview"))
+                    context.Owner->SetCameraPreviewVisible(!previewVisible);
+                ImGui::SetItemTooltip("Show a picture-in-picture preview of the selected Camera3D.");
             }
             ImGui::NewLine();
             const bool perspective = context.Viewport->GetCamera().GetProjectionType() ==
@@ -223,6 +230,53 @@ namespace Mofai::Editor
             ImVec2(m_ImageSize.Width, m_ImageSize.Height),
             ImVec2(0.0f, 1.0f),
             ImVec2(1.0f, 0.0f));
+
+        // Optional editor-only picture-in-picture preview of the selected Camera3D.
+        if (context.Owner && context.Owner->IsCameraPreviewVisible() && context.ActiveScene &&
+            context.CameraPreviewImage && context.CameraPreviewImage.Width > 0 &&
+            context.CameraPreviewImage.Height > 0)
+        {
+            const Entity selectedCamera = context.Owner->GetSelectedCameraEntity();
+            if (selectedCamera)
+            {
+                const float maxPreviewWidth = std::min(260.0f, m_ImageSize.Width * 0.35f);
+                const float aspect = static_cast<float>(context.CameraPreviewImage.Width) /
+                    static_cast<float>(context.CameraPreviewImage.Height);
+                const float previewWidth = std::max(80.0f, maxPreviewWidth);
+                const float previewHeight = previewWidth / aspect;
+                const float margin = 10.0f;
+                const float headerHeight = ImGui::GetTextLineHeightWithSpacing() + 4.0f;
+                if (previewWidth + margin * 2.0f < m_ImageSize.Width &&
+                    previewHeight + headerHeight + margin * 2.0f < m_ImageSize.Height)
+                {
+                    const ImVec2 boxMin(
+                        imagePosition.x + m_ImageSize.Width - previewWidth - margin - 6.0f,
+                        imagePosition.y + m_ImageSize.Height - previewHeight - headerHeight - margin - 6.0f);
+                    const ImVec2 boxMax(
+                        imagePosition.x + m_ImageSize.Width - margin,
+                        imagePosition.y + m_ImageSize.Height - margin);
+                    ImDrawList* drawList = ImGui::GetWindowDrawList();
+                    drawList->AddRectFilled(boxMin, boxMax, IM_COL32(18, 22, 30, 225), 4.0f);
+                    drawList->AddRect(boxMin, boxMax, IM_COL32(95, 165, 220, 220), 4.0f, 0, 1.5f);
+
+                    const auto& registry = context.ActiveScene->GetRegistry();
+                    const auto& camComp = registry.Get<CameraComponent>(selectedCamera);
+                    const std::string title = std::string(context.ActiveScene->GetName(selectedCamera)) +
+                        (camComp.Primary ? " [Primary]" : "") +
+                        (camComp.Orthographic ? " (Ortho)" : " (Persp)");
+                    drawList->AddText(
+                        ImVec2(boxMin.x + 6.0f, boxMin.y + 3.0f),
+                        IM_COL32(230, 238, 248, 255),
+                        title.c_str());
+
+                    const ImVec2 imgMin(boxMin.x + 3.0f, boxMin.y + headerHeight);
+                    const ImVec2 imgMax(imgMin.x + previewWidth, imgMin.y + previewHeight);
+                    drawList->AddImage(
+                        ImTextureRef{static_cast<ImTextureID>(context.CameraPreviewImage.Texture)},
+                        imgMin, imgMax, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+                }
+            }
+        }
 
         // One stable-ID interaction item owns pointer capture over the image, including
         // drags that leave the image/window while a mouse button is held.

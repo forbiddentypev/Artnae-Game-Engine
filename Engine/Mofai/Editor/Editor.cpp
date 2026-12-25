@@ -2223,6 +2223,9 @@ namespace Mofai::Editor
                     AddConsoleMessage("Delete failed: " + error);
             }
         }
+        RenderTargetView cameraPreviewImage;
+        if (m_ShowCameraPreview && m_ActiveRenderer && GetSelectedCameraEntity())
+            (void)m_ViewportRenderer.GetCameraPreviewView(*m_ActiveRenderer, cameraPreviewImage);
         PanelContext context{
             .Owner = this,
             .ActiveScene = m_ActiveScene,
@@ -2234,6 +2237,7 @@ namespace Mofai::Editor
             .BuildDiagnostics = &m_BuildDiagnostics,
             .ViewportImage = viewportImage,
             .GameImage = gameImage,
+            .CameraPreviewImage = cameraPreviewImage,
             .Viewport = &m_ViewportController,
             .ActiveRenderer = m_ActiveRenderer,
             .DeltaSeconds = deltaSeconds
@@ -2300,19 +2304,55 @@ namespace Mofai::Editor
             m_ActiveRenderer = nullptr;
     }
 
+    Entity Editor::GetSelectedCameraEntity() const noexcept
+    {
+        if (!m_ActiveScene || !m_Selection)
+            return {};
+        const auto& registry = m_ActiveScene->GetRegistry();
+        if (!registry.IsAlive(m_Selection) ||
+            !registry.Has<CameraComponent>(m_Selection) ||
+            !registry.Has<Transform>(m_Selection))
+            return {};
+        return m_Selection;
+    }
+
     bool Editor::RenderViewport(Renderer& renderer, RenderTargetHandle target, std::string* error)
     {
         std::string localError;
+        const float aspectRatio = (m_GameContentSize.Width > 0.0f && m_GameContentSize.Height > 0.0f)
+            ? (m_GameContentSize.Width / m_GameContentSize.Height)
+            : (16.0f / 9.0f);
         if (!m_ViewportRenderer.Render(
                 renderer, target, m_ActiveScene, m_ViewportController, &localError, m_Selection,
-                &m_SelectedEntities, m_ShowPhysicsDebug))
+                &m_SelectedEntities, m_ShowPhysicsDebug, true, aspectRatio))
         {
+            m_ViewportRenderer.ClearCameraPreview(renderer);
             m_ViewportController.CancelInteraction();
             if (error)
                 *error = localError;
             else if (!localError.empty())
                 AddConsoleMessage("Viewport render failed: " + localError);
             return false;
+        }
+        const Entity selectedCamera = GetSelectedCameraEntity();
+        if (m_ShowCameraPreview && m_ActiveScene && selectedCamera)
+        {
+            constexpr int previewWidth = 320;
+            const int previewHeight = std::clamp(
+                static_cast<int>(std::lround(static_cast<float>(previewWidth) / aspectRatio)),
+                120, 360);
+            std::string previewError;
+            if (!m_ViewportRenderer.RenderCameraPreview(
+                    renderer, *m_ActiveScene, selectedCamera, previewWidth, previewHeight, &previewError))
+            {
+                m_ViewportRenderer.ClearCameraPreview(renderer);
+                if (!previewError.empty())
+                    AddConsoleMessage("Camera preview render failed: " + previewError);
+            }
+        }
+        else
+        {
+            m_ViewportRenderer.ClearCameraPreview(renderer);
         }
         if (error)
             error->clear();

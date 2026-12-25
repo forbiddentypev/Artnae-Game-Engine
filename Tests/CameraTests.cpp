@@ -1,5 +1,7 @@
+#include <Editor/CameraDebug.h>
 #include <Editor/Editor.h>
 #include <Editor/ObjectCreationWindow.h>
+#include <Editor/ViewportPicking.h>
 #include <Runtime/RuntimeComponents.h>
 #include <Scene/CameraUtils.h>
 #include <Scene/Scene.h>
@@ -7,8 +9,12 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -173,4 +179,148 @@ TEST_CASE("Object creation window creates Camera3D through the Cameras category"
     REQUIRE(window.IsOpen());
     REQUIRE_FALSE(window.GetLastError().empty());
     REQUIRE(scene.GetEntities().size() == 1);
+}
+
+TEST_CASE("CameraDebug builds icon and accurate frustum geometry for perspective and orthographic cameras")
+{
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
+
+    CameraComponent perspective;
+    perspective.Orthographic = false;
+    perspective.Primary = true;
+    perspective.VerticalFovDegrees = 60.0f;
+    perspective.NearPlane = 0.5f;
+    perspective.FarPlane = 10.0f;
+    constexpr float aspect = 16.0f / 9.0f;
+
+    REQUIRE(Ed::IsValidCameraDebugSettings(perspective, aspect));
+    REQUIRE_FALSE(Ed::IsValidCameraDebugSettings(perspective, 0.0f));
+    CameraComponent invalid = perspective;
+    invalid.FarPlane = invalid.NearPlane;
+    REQUIRE_FALSE(Ed::IsValidCameraDebugSettings(invalid, aspect));
+    invalid = perspective;
+    invalid.VerticalFovDegrees = 180.0f;
+    REQUIRE_FALSE(Ed::IsValidCameraDebugSettings(invalid, aspect));
+    invalid = perspective;
+    invalid.NearPlane = -1.0f;
+    REQUIRE_FALSE(Ed::IsValidCameraDebugSettings(invalid, aspect));
+
+    // Identity transform: camera faces -Z.
+    const Math::Matrix4 identity{1.0f};
+    const auto iconLines = Ed::BuildCameraIconLines(perspective, identity, false);
+    REQUIRE_FALSE(iconLines.empty());
+    float minIconZ = 0.0f;
+    float maxIconY = 0.0f;
+    for (const auto& line : iconLines)
+    {
+        minIconZ = std::min({minIconZ, line.Start.z, line.End.z});
+        maxIconY = std::max({maxIconY, line.Start.y, line.End.y});
+    }
+    REQUIRE(minIconZ < -0.5f); // Forward indicator points along -Z.
+    REQUIRE(maxIconY > 0.2f);  // Up indicator sits above the lens.
+
+    // Perspective frustum matches exact near/far clipping planes and vertical FOV.
+    const auto perspLines = Ed::BuildCameraFrustumLines(perspective, identity, aspect);
+    REQUIRE_FALSE(perspLines.empty());
+    const float expectedNearHalfH = 0.5f * std::tan(glm::radians(30.0f));
+    const float expectedFarHalfH = 10.0f * std::tan(glm::radians(30.0f));
+    const float expectedFarHalfW = expectedFarHalfH * aspect;
+    bool foundNearTopRight = false;
+    bool foundFarTopRight = false;
+    for (const auto& line : perspLines)
+    {
+        auto checkCorner = [](const Math::Vector3& p, float x, float y, float z) {
+            return std::abs(p.x - x) < 1e-4f &&
+                std::abs(p.y - y) < 1e-4f &&
+                std::abs(p.z - z) < 1e-4f;
+        };
+        if (checkCorner(line.Start, expectedNearHalfH * aspect, expectedNearHalfH, -0.5f) ||
+            checkCorner(line.End, expectedNearHalfH * aspect, expectedNearHalfH, -0.5f))
+            foundNearTopRight = true;
+        if (checkCorner(line.Start, expectedFarHalfW, expectedFarHalfH, -10.0f) ||
+            checkCorner(line.End, expectedFarHalfW, expectedFarHalfH, -10.0f))
+            foundFarTopRight = true;
+    }
+    REQUIRE(foundNearTopRight);
+    REQUIRE(foundFarTopRight);
+
+    // Orthographic frustum keeps constant half-height/width from near to far.
+    CameraComponent ortho = perspective;
+    ortho.Orthographic = true;
+    ortho.OrthographicHeight = 8.0f;
+    const auto orthoLines = Ed::BuildCameraFrustumLines(ortho, identity, 2.0f);
+    REQUIRE_FALSE(orthoLines.empty());
+    bool foundOrthoNear = false;
+    bool foundOrthoFar = false;
+    for (const auto& line : orthoLines)
+    {
+        if (std::abs(line.Start.z - (-0.5f)) < 1e-4f &&
+            std::abs(std::abs(line.Start.y) - 4.0f) < 1e-4f &&
+            std::abs(std::abs(line.Start.x) - 8.0f) < 1e-4f)
+            foundOrthoNear = true;
+        if (std::abs(line.Start.z - (-10.0f)) < 1e-4f &&
+            std::abs(std::abs(line.Start.y) - 4.0f) < 1e-4f &&
+            std::abs(std::abs(line.Start.x) - 8.0f) < 1e-4f)
+            foundOrthoFar = true;
+    }
+    REQUIRE(foundOrthoNear);
+    REQUIRE(foundOrthoFar);
+
+    // Transform updates rotate and translate the frustum accurately (non-uniform scale ignored cleanly).
+    const Math::Matrix4 moved = glm::translate(identity, Math::Vector3{3.0f, 1.0f, -2.0f}) *
+        glm::rotate(identity, glm::radians(-90.0f), Math::Vector3{0.0f, 1.0f, 0.0f}) *
+        glm::scale(identity, Math::Vector3{2.0f, 0.5f, 3.0f});
+    const auto movedLines = Ed::BuildCameraFrustumLines(ortho, moved, 1.0f);
+    REQUIRE_FALSE(movedLines.empty());
+    // Rotating local -Z by -90 deg around +Y maps forward to +X.
+    float maxX = -std::numeric_limits<float>::infinity();
+    for (const auto& line : movedLines)
+        maxX = std::max({maxX, line.Start.x, line.End.x});
+    REQUIRE(maxX == Catch::Approx(13.0f).margin(0.01f)); // 3.0 + farPlane(10.0)
+
+    // Degenerate transform produces no lines.
+    REQUIRE(Ed::BuildCameraIconLines(perspective, Math::Matrix4{0.0f}, true).empty());
+    REQUIRE(Ed::BuildCameraFrustumLines(perspective, Math::Matrix4{0.0f}, aspect).empty());
+}
+
+TEST_CASE("Scene camera visualization shows icons for all cameras and frustums only when selected")
+{
+    using namespace Mofai;
+    namespace Ed = Mofai::Editor;
+
+    Scene scene;
+    const Entity camA = scene.CreateEntity("Camera A");
+    auto& a = scene.GetRegistry().Emplace<CameraComponent>(camA);
+    a.Primary = true;
+    const Entity camB = scene.CreateEntity("Camera B");
+    auto& b = scene.GetRegistry().Emplace<CameraComponent>(camB);
+    b.Primary = false;
+    scene.GetRegistry().Get<Transform>(camB).Position = {4.0f, 0.0f, 0.0f};
+
+    const auto unselected = Ed::BuildSceneCameraDebugLines(scene, {}, 16.0f / 9.0f);
+    const auto oneSelected = Ed::BuildSceneCameraDebugLines(scene, {camA}, 16.0f / 9.0f);
+    const auto bothSelected = Ed::BuildSceneCameraDebugLines(scene, {camA, camB}, 16.0f / 9.0f);
+    REQUIRE_FALSE(unselected.empty());
+    REQUIRE(oneSelected.size() > unselected.size());
+    REQUIRE(bothSelected.size() > oneSelected.size());
+
+    // Primary camera icon is visually distinct (amber/gold) from secondary camera (cool slate).
+    const auto iconA = Ed::BuildCameraIconLines(a, Math::Matrix4{1.0f}, false);
+    const auto iconB = Ed::BuildCameraIconLines(b, Math::Matrix4{1.0f}, false);
+    REQUIRE(iconA.front().Color.R != iconB.front().Color.R);
+
+    // Editor camera preview toggle defaults off and tracks selected Camera3D entity.
+    Ed::Editor editor;
+    editor.SetActiveScene(&scene);
+    REQUIRE_FALSE(editor.IsCameraPreviewVisible());
+    editor.SetCameraPreviewVisible(true);
+    REQUIRE(editor.IsCameraPreviewVisible());
+    REQUIRE(editor.SetSelection(camA));
+    REQUIRE(editor.GetSelectedCameraEntity() == camA);
+    const Entity nonCamera = scene.CreateEntity("Plain");
+    REQUIRE(editor.SetSelection(nonCamera));
+    REQUIRE_FALSE(editor.GetSelectedCameraEntity());
+    editor.SetCameraPreviewVisible(false);
+    REQUIRE_FALSE(editor.IsCameraPreviewVisible());
 }

@@ -120,18 +120,36 @@ namespace Mofai::Editor
             std::string* error = nullptr,
             Entity selection = {},
             const std::vector<Entity>* selections = nullptr,
-            bool physicsDebug = false) noexcept;
+            bool physicsDebug = false,
+            bool showCameraVisualization = true,
+            float cameraAspectRatio = 16.0f / 9.0f) noexcept;
+        [[nodiscard]] bool RenderCameraPreview(
+            Renderer& renderer,
+            const Scene& scene,
+            Entity cameraEntity,
+            int width,
+            int height,
+            std::string* error = nullptr) noexcept;
+        [[nodiscard]] bool GetCameraPreviewView(Renderer& renderer, RenderTargetView& view) const noexcept;
+        void ClearCameraPreview(Renderer& renderer) noexcept;
         [[nodiscard]] bool IsPhysicsDebugReady() const noexcept { return m_PhysicsDebugReady; }
 
     private:
         void TryDestroyResources(Renderer& renderer) noexcept;
         void DestroyGizmoResources(Renderer& renderer) noexcept;
         void DestroyPhysicsDebugResources(Renderer& renderer) noexcept;
+        void DestroyCameraPreviewTarget(Renderer& renderer) noexcept;
         [[nodiscard]] bool InitializeGizmo(Renderer& renderer, std::string& error);
         [[nodiscard]] bool InitializePhysicsDebug(Renderer& renderer, std::string& error);
+        [[nodiscard]] bool DrawDebugLines(
+            Renderer& renderer, const std::vector<RenderVertex>& vertices,
+            const Math::Matrix4& view, const Math::Matrix4& projection) noexcept;
         [[nodiscard]] bool DrawPhysicsDebug(
             Renderer& renderer, const Scene& scene,
             const Math::Matrix4& view, const Math::Matrix4& projection) noexcept;
+        [[nodiscard]] bool DrawCameraDebug(
+            Renderer& renderer, const Scene& scene, const std::vector<Entity>& selections,
+            float aspectRatio, const Math::Matrix4& view, const Math::Matrix4& projection) noexcept;
         [[nodiscard]] bool DrawGizmo(
             Renderer& renderer, const Scene& scene, Entity selection, const ViewportController& controller) noexcept;
         [[nodiscard]] bool DrawGizmo(
@@ -159,6 +177,8 @@ namespace Mofai::Editor
         MeshHandle m_GroundMesh;
         RenderTargetHandle m_ShadowMap;
         RenderTargetHandle m_PostProcessSceneTarget;
+        RenderTargetHandle m_CameraPreviewTarget;
+        bool m_CameraPreviewValid = false;
         ShaderHandle m_GizmoShader;
         std::array<MaterialHandle, 9> m_GizmoMaterials{};
         std::array<MeshHandle, 4> m_GizmoMeshes{};
