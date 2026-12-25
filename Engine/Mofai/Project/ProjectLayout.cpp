@@ -103,6 +103,115 @@ namespace Mofai
         return locations;
     }
 
+    bool ValidateProjectCMakeRootSetting(
+        const std::filesystem::path& path,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (path.empty())
+            return true;
+        if (path.filename() != "CMakeLists.txt")
+        {
+            if (error)
+                *error = "CMake root must point to a file named CMakeLists.txt: " +
+                    path.generic_string();
+            return false;
+        }
+        if (path.is_absolute() || path.has_root_name() || path.has_root_directory())
+        {
+            const std::string text = path.generic_string();
+            if (text.find_first_of("\r\n\0", 0, 3) != std::string::npos)
+            {
+                if (error)
+                    *error = "CMake root path cannot contain line breaks or null characters.";
+                return false;
+            }
+            return true;
+        }
+        std::string pathError;
+        if (!ValidateAssetRelativePath(path, &pathError))
+        {
+            if (error)
+                *error = "Project CMake root must be relative to the project root or absolute: " +
+                    pathError;
+            return false;
+        }
+        return true;
+    }
+
+    bool ResolveProjectCMakeRootSelection(
+        const std::filesystem::path& projectRoot,
+        const std::filesystem::path& candidate,
+        std::filesystem::path& outStoredPath,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        outStoredPath.clear();
+        if (candidate.empty())
+        {
+            if (error)
+                *error = "CMake root file path cannot be empty.";
+            return false;
+        }
+        if (projectRoot.empty())
+        {
+            if (error)
+                *error = "A project root is required to validate a CMake root file.";
+            return false;
+        }
+        std::error_code filesystemError;
+        const auto canonicalRoot = std::filesystem::weakly_canonical(projectRoot, filesystemError);
+        if (filesystemError || !std::filesystem::is_directory(canonicalRoot, filesystemError) ||
+            filesystemError)
+        {
+            if (error)
+                *error = "Project root is not an accessible directory: " + projectRoot.string();
+            return false;
+        }
+        const std::filesystem::path absoluteCandidate = candidate.is_absolute()
+            ? candidate
+            : canonicalRoot / candidate;
+        const auto canonicalCandidate =
+            std::filesystem::weakly_canonical(absoluteCandidate, filesystemError);
+        if (filesystemError || !std::filesystem::is_regular_file(canonicalCandidate, filesystemError) ||
+            filesystemError)
+        {
+            if (error)
+                *error = "CMake root file does not exist or is not a regular file: " +
+                    absoluteCandidate.string();
+            return false;
+        }
+        if (canonicalCandidate.filename() != "CMakeLists.txt")
+        {
+            if (error)
+                *error = "CMake root file must be named CMakeLists.txt: " +
+                    canonicalCandidate.string();
+            return false;
+        }
+
+        const std::filesystem::path relative =
+            canonicalCandidate.lexically_relative(canonicalRoot).lexically_normal();
+        const bool outside = relative.empty() || relative.is_absolute() ||
+            (!relative.empty() && *relative.begin() == "..");
+        outStoredPath = outside ? canonicalCandidate : relative;
+        return true;
+    }
+
+    std::filesystem::path ResolveProjectCMakeRootFile(
+        const ProjectSettings& settings,
+        const std::filesystem::path& projectRoot)
+    {
+        if (settings.CMakeRoot.empty())
+            return projectRoot.empty()
+                ? std::filesystem::path{}
+                : (projectRoot / "CMakeLists.txt").lexically_normal();
+        if (settings.CMakeRoot.is_relative() && !projectRoot.empty())
+            return (projectRoot / settings.CMakeRoot).lexically_normal();
+        return settings.CMakeRoot.lexically_normal();
+    }
+
     std::filesystem::path MakeProjectRelativeReference(
         const std::filesystem::path& fromFile,
         const std::filesystem::path& targetFile)

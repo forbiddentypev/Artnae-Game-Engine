@@ -2,6 +2,29 @@
 
 Updated: 2026-12-25
 
+## Build and Play Workflow — Sub-task 3 (2026-12-25)
+
+### Delivered
+
+- Extended project settings and `.mofai` persistence with optional `CMakeRoot` (`cmake_root`) and `BuildConfiguration` (`build_configuration`), validating CMake roots as existing `CMakeLists.txt` files and storing in-project selections relative and external selections absolute while preserving legacy/default behavior.
+- Added CMake root selection to Project creation, opening, importing, and Project Settings, including native SDL3 file dialogs with manual-path fallback, validation feedback, persistence, and conflict rejection when combining generated C++ templates with an explicit CMake root. Project Hub Create also exposes build configuration.
+- Updated `BuildSystem` to pass build configuration (`-DCMAKE_BUILD_TYPE=` on configure, `--config` on build). `ScriptEngine` now resolves the configured CMake root (or `<project>/CMakeLists.txt` by default), rejects build caches configured for a different CMake source, reads CMake File API replies to discover executable targets and paths without hardcoded names, and persists build metadata in `.mofai/build_metadata.txt`.
+- Added build-freshness checks comparing sources/CMake files against the executable and comparing the configured CMake root, build directory, and build configuration against the recorded build.
+- Added `Editor/GameProcess` for non-blocking external executable launch/stop on POSIX and Windows. Build remains asynchronous and reports CMake/compiler output and diagnostics in the Console; Play Built Project launches the latest recorded executable with the active `.mofai` file as `argv[1]` without rebuilding, and gives clear feedback for missing, outdated, or unavailable executables. Stop Game Process terminates it, exit codes are logged, and project switch/close/destruction stops it. In-editor Play Mode remains separate.
+- Added tests for CMake root validation/persistence/import/template conflict, configured external CMake builds, metadata reload, outdated root/configuration/directory/source detection, cache source mismatch, Project Hub CMake/build configuration state and submission, and external Play/Stop process lifecycle including missing/outdated executable feedback.
+
+### Verification
+
+- Full workspace build succeeded.
+- Offscreen CTest passed 4/4 (`MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`) with `SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ALSOFT_DRIVERS=null`.
+- Focused project/build tests passed: `MofaiTests` CMake/build metadata cases (95 assertions), `MofaiEditorTests` Project Hub/Play process cases (87 assertions).
+
+### Known limitations
+
+- Projects with multiple executable targets have all artifacts recorded, but Play selects the newest executable artifact; there is no per-target picker.
+- Build freshness uses timestamps and configured root/build directory/configuration rather than source content hashes or a background file watcher.
+- Only one external game process can be launched from the Editor; Stop terminates the process directly.
+
 ## Primary Scene Selection and Save Workflow — 2026-12-25
 
 ### Delivered

@@ -4,17 +4,49 @@
 
 #include <Project/ProjectLayout.h>
 #include <imgui.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <system_error>
 #include <vector>
 
 namespace Mofai::Editor
 {
+    struct ProjectSettingsPanel::FileDialogState
+    {
+        std::mutex Mutex;
+        bool Completed = false;
+        bool Cancelled = false;
+        std::string Path;
+        std::string Error;
+    };
+
     namespace
     {
+        std::string TextFromBuffer(const char* buffer)
+        {
+            const std::string text = buffer ? buffer : "";
+            const auto first = text.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos)
+                return {};
+            const auto last = text.find_last_not_of(" \t\r\n");
+            return text.substr(first, last - first + 1);
+        }
+
+        void CopyTextToBuffer(char* buffer, std::size_t size, std::string_view text)
+        {
+            if (!buffer || size == 0)
+                return;
+            const std::size_t length = std::min(text.size(), size - 1);
+            std::copy_n(text.data(), length, buffer);
+            buffer[length] = '\0';
+        }
+
         void AppendWarnings(
             const std::vector<std::string>& warnings,
             std::vector<std::string>* consoleMessages)
@@ -66,7 +98,88 @@ namespace Mofai::Editor
         CopyToBuffer(m_ScriptsDirectory, sizeof(m_ScriptsDirectory), settings.ScriptsDirectory);
         CopyToBuffer(m_TerrainDirectory, sizeof(m_TerrainDirectory), settings.TerrainDirectory);
         CopyToBuffer(m_BuildDirectory, sizeof(m_BuildDirectory), settings.BuildDirectory);
+        CopyToBuffer(m_CMakeRoot, sizeof(m_CMakeRoot), settings.CMakeRoot);
+        CopyTextToBuffer(
+            m_BuildConfiguration, sizeof(m_BuildConfiguration), settings.BuildConfiguration);
         m_LoadedSettings = settings;
+        m_SettingsError.clear();
+    }
+
+    void ProjectSettingsPanel::RequestCMakeRootDialog(Editor* owner)
+    {
+        if (m_CMakeRootDialog)
+            return;
+        if (!owner || !owner->GetNativeWindowHandle())
+        {
+            m_SettingsError = "Native file dialog is unavailable; enter the CMakeLists.txt path manually.";
+            return;
+        }
+        const char* driver = SDL_GetCurrentVideoDriver();
+        if (!driver || std::strcmp(driver, "offscreen") == 0 || std::strcmp(driver, "dummy") == 0)
+        {
+            m_SettingsError = "Native file dialog is unavailable; enter the CMakeLists.txt path manually.";
+            return;
+        }
+        static const SDL_DialogFileFilter filters[] = {
+            {"CMakeLists.txt", "txt"},
+            {"All Files", "*"}
+        };
+        auto state = std::make_shared<FileDialogState>();
+        m_CMakeRootDialog = state;
+        auto* holder = new std::shared_ptr<FileDialogState>(state);
+        const char* defaultLocation = m_CMakeRoot[0] ? m_CMakeRoot : nullptr;
+        SDL_ShowOpenFileDialog(
+            [](void* userdata, const char* const* filelist, int) {
+                std::unique_ptr<std::shared_ptr<FileDialogState>> holder(
+                    static_cast<std::shared_ptr<FileDialogState>*>(userdata));
+                std::shared_ptr<FileDialogState> state = *holder;
+                std::lock_guard<std::mutex> lock(state->Mutex);
+                if (!filelist)
+                {
+                    state->Error = SDL_GetError();
+                }
+                else if (!filelist[0])
+                {
+                    state->Cancelled = true;
+                }
+                else
+                {
+                    state->Path = filelist[0];
+                }
+                state->Completed = true;
+            },
+            holder,
+            static_cast<SDL_Window*>(owner->GetNativeWindowHandle()),
+            filters,
+            2,
+            defaultLocation,
+            false);
+    }
+
+    void ProjectSettingsPanel::PollCMakeRootDialog()
+    {
+        if (!m_CMakeRootDialog)
+            return;
+        std::string path;
+        std::string error;
+        bool cancelled = false;
+        {
+            std::lock_guard<std::mutex> lock(m_CMakeRootDialog->Mutex);
+            if (!m_CMakeRootDialog->Completed)
+                return;
+            path = m_CMakeRootDialog->Path;
+            error = m_CMakeRootDialog->Error;
+            cancelled = m_CMakeRootDialog->Cancelled;
+        }
+        m_CMakeRootDialog.reset();
+        if (!error.empty())
+        {
+            m_SettingsError = "CMake root dialog failed: " + error;
+            return;
+        }
+        if (cancelled || path.empty())
+            return;
+        CopyTextToBuffer(m_CMakeRoot, sizeof(m_CMakeRoot), path);
         m_SettingsError.clear();
     }
 
@@ -80,6 +193,7 @@ namespace Mofai::Editor
             ImGui::End();
             return;
         }
+        PollCMakeRootDialog();
         if (!context.Assets || !context.Assets->IsInitialized())
         {
             ImGui::TextUnformatted("No active project asset registry.");
@@ -170,6 +284,43 @@ namespace Mofai::Editor
                 resolved.Scripts.generic_string().c_str(),
                 resolved.Build.generic_string().c_str());
 
+            ImGui::Separator();
+            ImGui::TextUnformatted("CMake Build");
+            ImGui::TextDisabled("CMake Root selects an existing CMakeLists.txt; empty uses the project root.");
+            bool cmakeChanged = false;
+            cmakeChanged |= ImGui::InputTextWithHint("CMake Root", "CMakeLists.txt (project root by default)",
+                m_CMakeRoot, sizeof(m_CMakeRoot));
+            ImGui::SameLine();
+            ImGui::BeginDisabled(static_cast<bool>(m_CMakeRootDialog));
+            if (ImGui::Button("Browse##SettingsCMakeRoot"))
+                RequestCMakeRootDialog(context.Owner);
+            ImGui::EndDisabled();
+            cmakeChanged |= ImGui::InputTextWithHint("Build Configuration", "Debug, Release, or custom (optional)",
+                m_BuildConfiguration, sizeof(m_BuildConfiguration));
+            if (cmakeChanged)
+                m_SettingsError.clear();
+            const std::filesystem::path resolvedCMakeRoot =
+                ResolveProjectCMakeRootFile(settings, project->GetRoot());
+            std::error_code cmakeError;
+            const bool cmakeExists = !resolvedCMakeRoot.empty() &&
+                std::filesystem::is_regular_file(resolvedCMakeRoot, cmakeError) && !cmakeError;
+            ImGui::TextDisabled("Configured CMake file: %s (%s)",
+                resolvedCMakeRoot.generic_string().c_str(),
+                cmakeExists ? "found" : "missing");
+            if (context.Owner)
+            {
+                const std::filesystem::path builtExecutable = context.Owner->GetLastBuiltExecutable();
+                ImGui::TextDisabled("Built executable: %s",
+                    builtExecutable.empty() ? "(none)" : builtExecutable.generic_string().c_str());
+                if (context.Owner->HasBuildMetadata())
+                {
+                    ImGui::TextDisabled("Build state: %s",
+                        context.Owner->IsProjectBuildOutdated()
+                            ? "outdated (rebuild required)"
+                            : "up to date");
+                }
+            }
+
             if (ImGui::Button("Save Project Settings") && context.Owner)
             {
                 ProjectSettings updated = settings;
@@ -181,6 +332,8 @@ namespace Mofai::Editor
                 updated.ScriptsDirectory = PathFromBuffer(m_ScriptsDirectory);
                 updated.TerrainDirectory = PathFromBuffer(m_TerrainDirectory);
                 updated.BuildDirectory = PathFromBuffer(m_BuildDirectory);
+                updated.CMakeRoot = PathFromBuffer(m_CMakeRoot);
+                updated.BuildConfiguration = TextFromBuffer(m_BuildConfiguration);
                 std::string error;
                 if (context.Owner->UpdateProjectSettings(updated, &error))
                 {
@@ -202,7 +355,9 @@ namespace Mofai::Editor
                     .Name = settings.Name,
                     .Version = settings.Version,
                     .StartupScene = settings.StartupScene,
-                    .AssetDatabase = settings.AssetDatabase
+                    .AssetDatabase = settings.AssetDatabase,
+                    .CMakeRoot = settings.CMakeRoot,
+                    .BuildConfiguration = settings.BuildConfiguration
                 });
             }
             if (!m_SettingsError.empty())

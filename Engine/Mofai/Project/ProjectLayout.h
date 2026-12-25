@@ -48,6 +48,26 @@ namespace Mofai
         const ProjectSettings& settings,
         const std::filesystem::path& projectRoot);
 
+    // Validates the configured CMake root setting syntactically. Empty selects the default
+    // <project root>/CMakeLists.txt. A non-empty value must name CMakeLists.txt and is either an
+    // absolute path or a project-relative path without parent traversal.
+    [[nodiscard]] bool ValidateProjectCMakeRootSetting(
+        const std::filesystem::path& path,
+        std::string* error = nullptr);
+
+    // Validates a user-selected existing CMakeLists.txt file against a project root and produces
+    // the persisted form: project-relative when inside the project, absolute otherwise.
+    [[nodiscard]] bool ResolveProjectCMakeRootSelection(
+        const std::filesystem::path& projectRoot,
+        const std::filesystem::path& candidate,
+        std::filesystem::path& outStoredPath,
+        std::string* error = nullptr);
+
+    // Resolves the configured CMake root file (or the default <project root>/CMakeLists.txt).
+    [[nodiscard]] std::filesystem::path ResolveProjectCMakeRootFile(
+        const ProjectSettings& settings,
+        const std::filesystem::path& projectRoot);
+
     // Computes a relative reference from one project-relative file to another without touching disk.
     [[nodiscard]] std::filesystem::path MakeProjectRelativeReference(
         const std::filesystem::path& fromFile,

@@ -27,6 +27,12 @@ namespace Mofai
         std::filesystem::path ScriptsDirectory;
         std::filesystem::path TerrainDirectory;
         std::filesystem::path BuildDirectory;
+        // Optional path to the CMakeLists.txt used by Build. Empty keeps the default
+        // <project root>/CMakeLists.txt behavior. Relative paths are resolved from the project root.
+        std::filesystem::path CMakeRoot;
+        // Optional CMake build configuration (for example Debug, Release, or a custom config).
+        // Empty uses the CMake project's default configuration.
+        std::string BuildConfiguration;
 
         bool operator==(const ProjectSettings&) const = default;
     };

@@ -22,6 +22,10 @@ namespace Mofai
         std::filesystem::path ScriptsDirectory;
         std::filesystem::path TerrainDirectory;
         std::filesystem::path BuildDirectory;
+        // Optional existing CMakeLists.txt to use instead of the default project-root file.
+        std::filesystem::path CMakeRoot;
+        // Optional CMake build configuration passed to configure/build.
+        std::string BuildConfiguration;
         bool GenerateCppCMakeProject = false;
 
         bool operator==(const ProjectCreationOptions&) const = default;
@@ -51,11 +55,24 @@ namespace Mofai
             const std::filesystem::path& projectFile,
             std::string* error = nullptr);
 
+        // Also validates and persists an optional CMakeLists.txt selection while opening.
+        [[nodiscard]] bool OpenProject(
+            const std::filesystem::path& projectFile,
+            const std::filesystem::path& cmakeRootFile,
+            std::string* error = nullptr);
+
         // Opens an existing .mofai in the folder, or turns the folder into a project without moving user files.
         // When projectName is empty, a valid name is derived from the folder name.
         [[nodiscard]] bool ImportFolder(
             const std::filesystem::path& folder,
             std::string_view projectName,
+            std::string* error = nullptr);
+
+        // Also validates and persists an optional CMakeLists.txt selection while importing.
+        [[nodiscard]] bool ImportFolder(
+            const std::filesystem::path& folder,
+            std::string_view projectName,
+            const std::filesystem::path& cmakeRootFile,
             std::string* error = nullptr);
 
         [[nodiscard]] bool ImportFolder(

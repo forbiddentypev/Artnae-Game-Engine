@@ -7,6 +7,7 @@
 #include "ConsolePanel.h"
 #include "CodeEditorPanel.h"
 #include "GamePanel.h"
+#include "GameProcess.h"
 #include "InspectorPanel.h"
 #include "ObjectCreationWindow.h"
 #include "ParticlePreviewPanel.h"
@@ -100,15 +101,27 @@ namespace Mofai::Editor
         [[nodiscard]] bool OpenProject(
             const std::filesystem::path& projectFile,
             std::string* error = nullptr);
+        // Also validates and persists an optional existing CMakeLists.txt as the CMake root.
+        [[nodiscard]] bool OpenProject(
+            const std::filesystem::path& projectFile,
+            const std::filesystem::path& cmakeRootFile,
+            std::string* error = nullptr);
         [[nodiscard]] bool ImportFolder(
             const std::filesystem::path& folder,
             std::string_view projectName = {},
+            std::string* error = nullptr);
+        // Also validates and persists an optional existing CMakeLists.txt as the CMake root.
+        [[nodiscard]] bool ImportFolder(
+            const std::filesystem::path& folder,
+            std::string_view projectName,
+            const std::filesystem::path& cmakeRootFile,
             std::string* error = nullptr);
         void CloseProject();
         // Creates the Project Hub on demand when visible; hiding keeps the instance alive.
         void ShowProjectHub(bool visible = true) noexcept;
         [[nodiscard]] bool IsProjectHubVisible() const noexcept;
         void SetNativeWindowHandle(void* handle) noexcept;
+        [[nodiscard]] void* GetNativeWindowHandle() const noexcept { return m_NativeWindowHandle; }
         [[nodiscard]] ProjectHub* GetProjectHub() noexcept { return m_ProjectHub.get(); }
         [[nodiscard]] const ProjectHub* GetProjectHub() const noexcept { return m_ProjectHub.get(); }
         [[nodiscard]] ProjectHub& GetOrCreateProjectHub();
@@ -234,6 +247,24 @@ namespace Mofai::Editor
         }
         [[nodiscard]] bool IsBuildInProgress() const noexcept { return m_BuildInProgress; }
         void TriggerProjectBuild();
+        // Launches the latest successfully built project executable with the active .mofai path.
+        // Never rebuilds and reports missing, outdated, or failed executables without blocking.
+        [[nodiscard]] bool PlayProject(std::string* error = nullptr);
+        // Terminates the game process launched by PlayProject, if one is running.
+        void StopProject();
+        [[nodiscard]] bool IsGameRunning();
+        [[nodiscard]] bool HasBuildMetadata() const noexcept { return m_HasBuildMetadata; }
+        [[nodiscard]] const Scripting::ProjectBuildMetadata& GetBuildMetadata() const noexcept
+        {
+            return m_BuildMetadata;
+        }
+        [[nodiscard]] const std::filesystem::path& GetLastBuiltExecutable() const noexcept
+        {
+            return m_BuildMetadata.Executable;
+        }
+        [[nodiscard]] bool WasLastBuildSuccessful() const noexcept { return m_LastBuildSuccessful; }
+        [[nodiscard]] const std::string& GetLastBuildError() const noexcept { return m_LastBuildError; }
+        [[nodiscard]] bool IsProjectBuildOutdated() const;
         [[nodiscard]] bool SetPanelVisible(std::string_view panelName, bool visible) noexcept;
         [[nodiscard]] bool IsPanelVisible(std::string_view panelName) const noexcept;
         void ResetLayout() noexcept;
@@ -281,6 +312,9 @@ namespace Mofai::Editor
         void RenderSceneSaveDialog();
         void RenderDockspace();
         void PollBuildCompletion();
+        void PollGameProcess();
+        void RefreshBuildMetadata();
+        void ResetBuildMetadata();
         void BuildDockLayout(bool reset);
         void NormalizeSelection() noexcept;
         [[nodiscard]] std::vector<std::uint32_t> CollectSelectionIndices() const;
@@ -335,6 +369,11 @@ namespace Mofai::Editor
         std::vector<Scripting::BuildDiagnostic> m_BuildDiagnostics;
         std::future<Scripting::BuildResult> m_ActiveBuild;
         bool m_BuildInProgress = false;
+        bool m_LastBuildSuccessful = false;
+        std::string m_LastBuildError;
+        Scripting::ProjectBuildMetadata m_BuildMetadata;
+        bool m_HasBuildMetadata = false;
+        GameProcess m_GameProcess;
 
         ViewportPanel m_ViewportPanel;
         std::unique_ptr<GamePanel> m_GamePanel;

@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -344,4 +345,239 @@ TEST_CASE("C++ project templates generate CMake and source without overwriting e
     REQUIRE_FALSE(badError.empty());
     REQUIRE(RootEntries(rejected.Path).empty());
     REQUIRE_FALSE(rejectedManager.HasActiveProject());
+}
+
+TEST_CASE("CMake root and build configuration validate and persist across project workflows")
+{
+    WorkflowTempDir root{"cmake_root_settings"};
+    const std::filesystem::path projectDir = root.Path / "project";
+    std::filesystem::create_directories(projectDir);
+    const std::filesystem::path externalDir = root.Path / "external_cmake";
+    const std::filesystem::path externalCmake = externalDir / "CMakeLists.txt";
+    WriteText(externalCmake,
+        "cmake_minimum_required(VERSION 3.16)\nproject(ExternalFixture LANGUAGES CXX)\n");
+    const std::filesystem::path externalCanonical = std::filesystem::weakly_canonical(externalCmake);
+
+    std::string error;
+    std::filesystem::path stored;
+    REQUIRE_FALSE(Mofai::ResolveProjectCMakeRootSelection(projectDir, externalDir, stored, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(Mofai::ResolveProjectCMakeRootSelection(
+        projectDir, root.Path / "missing/CMakeLists.txt", stored, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(Mofai::ValidateProjectCMakeRootSetting("../escape/CMakeLists.txt", &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(Mofai::ValidateProjectCMakeRootSetting("not-cmake.txt", &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(Mofai::ValidateProjectCMakeRootSetting(externalCmake, &error));
+    REQUIRE(Mofai::ValidateProjectCMakeRootSetting("sub/CMakeLists.txt", &error));
+    REQUIRE(Mofai::ResolveProjectCMakeRootSelection(projectDir, externalCmake, stored, &error));
+    REQUIRE(stored == externalCanonical);
+    WriteText(projectDir / "local/CMakeLists.txt", "project(Local CXX)\n");
+    REQUIRE(Mofai::ResolveProjectCMakeRootSelection(
+        projectDir, projectDir / "local/CMakeLists.txt", stored, &error));
+    REQUIRE(stored == "local/CMakeLists.txt");
+
+    // Create rejects an escaping or missing CMake root and persists an existing external one.
+    WorkflowTempDir rejected{"cmake_root_rejected"};
+    Mofai::ProjectCreationOptions badOptions;
+    badOptions.CMakeRoot = rejected.Path / "missing/CMakeLists.txt";
+    Mofai::ProjectManager rejectedManager;
+    REQUIRE_FALSE(rejectedManager.CreateProject(rejected.Path, "Bad CMake", badOptions, &error));
+    REQUIRE(error.find("CMake root") != std::string::npos);
+    REQUIRE_FALSE(rejectedManager.HasActiveProject());
+    REQUIRE(RootEntries(rejected.Path).empty());
+
+    WorkflowTempDir created{"cmake_root_created"};
+    Mofai::ProjectCreationOptions options;
+    options.CMakeRoot = externalCmake;
+    options.BuildConfiguration = "Release";
+    Mofai::ProjectManager manager;
+    REQUIRE(manager.CreateProject(created.Path, "Configured Build", options, &error));
+    REQUIRE(error.empty());
+    const Mofai::ProjectSettings& settings = manager.GetActiveProject()->GetSettings();
+    REQUIRE(settings.CMakeRoot == externalCanonical);
+    REQUIRE(settings.BuildConfiguration == "Release");
+    REQUIRE(Mofai::ResolveProjectCMakeRootFile(settings, created.Path) == externalCanonical);
+    REQUIRE_FALSE(std::filesystem::exists(created.Path / "build"));
+    REQUIRE_FALSE(std::filesystem::exists(created.Path / "assets"));
+    const auto projectFile = manager.GetActiveProject()->GetProjectFilePath();
+    const std::string projectText = ReadText(projectFile);
+    REQUIRE(projectText.find("cmake_root = " + externalCanonical.generic_string() + "\n") != std::string::npos);
+    REQUIRE(projectText.find("build_configuration = Release\n") != std::string::npos);
+
+    // Reopening preserves the configured CMake root and build configuration.
+    Mofai::ProjectManager reopened;
+    REQUIRE(reopened.OpenProject(projectFile, &error));
+    REQUIRE(reopened.GetActiveProject()->GetSettings().CMakeRoot == externalCanonical);
+    REQUIRE(reopened.GetActiveProject()->GetSettings().BuildConfiguration == "Release");
+
+    // Updating settings accepts a project-relative existing CMakeLists.txt, validates changes,
+    // and leaves the previous persisted value intact on failure.
+    const std::filesystem::path internalCmake = created.Path / "sub/CMakeLists.txt";
+    WriteText(internalCmake, "cmake_minimum_required(VERSION 3.16)\nproject(Internal CXX)\n");
+    Mofai::ProjectSettings updated = reopened.GetActiveProject()->GetSettings();
+    updated.CMakeRoot = "sub/CMakeLists.txt";
+    updated.BuildConfiguration = "RelWithDebInfo";
+    REQUIRE(reopened.UpdateProjectSettings(updated, &error));
+    REQUIRE(error.empty());
+    REQUIRE(reopened.GetActiveProject()->GetSettings().CMakeRoot == "sub/CMakeLists.txt");
+    REQUIRE(reopened.GetActiveProject()->GetSettings().BuildConfiguration == "RelWithDebInfo");
+    REQUIRE(Mofai::ResolveProjectCMakeRootFile(
+        reopened.GetActiveProject()->GetSettings(), created.Path) ==
+        std::filesystem::weakly_canonical(internalCmake));
+    REQUIRE(ReadText(projectFile).find("cmake_root = sub/CMakeLists.txt\n") != std::string::npos);
+
+    Mofai::ProjectSettings invalid = reopened.GetActiveProject()->GetSettings();
+    invalid.CMakeRoot = "sub/MissingCMakeLists.txt";
+    REQUIRE_FALSE(reopened.UpdateProjectSettings(invalid, &error));
+    REQUIRE(error.find("CMake root") != std::string::npos);
+    REQUIRE(reopened.GetActiveProject()->GetSettings().CMakeRoot == "sub/CMakeLists.txt");
+    invalid = reopened.GetActiveProject()->GetSettings();
+    invalid.CMakeRoot = "sub/WrongName.txt";
+    REQUIRE_FALSE(reopened.UpdateProjectSettings(invalid, &error));
+    invalid = reopened.GetActiveProject()->GetSettings();
+    invalid.BuildConfiguration = "Bad Config";
+    REQUIRE_FALSE(reopened.UpdateProjectSettings(invalid, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(reopened.GetActiveProject()->GetSettings().BuildConfiguration == "RelWithDebInfo");
+
+    // Clearing the CMake root restores the default project-root CMakeLists.txt location.
+    Mofai::ProjectSettings cleared = reopened.GetActiveProject()->GetSettings();
+    cleared.CMakeRoot.clear();
+    REQUIRE(reopened.UpdateProjectSettings(cleared, &error));
+    REQUIRE(reopened.GetActiveProject()->GetSettings().CMakeRoot.empty());
+    REQUIRE(Mofai::ResolveProjectCMakeRootFile(
+        reopened.GetActiveProject()->GetSettings(), created.Path) == created.Path / "CMakeLists.txt");
+    REQUIRE(ReadText(projectFile).find("cmake_root") == std::string::npos);
+
+    // Opening with an explicit CMake root override validates and persists it.
+    const auto persistedFile = reopened.GetActiveProject()->GetProjectFilePath();
+    Mofai::ProjectManager openedWithRoot;
+    REQUIRE(openedWithRoot.OpenProject(persistedFile, internalCmake, &error));
+    REQUIRE(openedWithRoot.GetActiveProject()->GetSettings().CMakeRoot == "sub/CMakeLists.txt");
+    Mofai::ProjectManager badOpen;
+    REQUIRE_FALSE(badOpen.OpenProject(persistedFile, externalDir, &error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE_FALSE(badOpen.HasActiveProject());
+
+    // Importing an existing folder keeps user files and resolves project-relative CMake roots.
+    WorkflowTempDir imported{"cmake_root_import"};
+    WriteText(imported.Path / "user_data.txt", "keep me");
+    WriteText(imported.Path / "build_src/CMakeLists.txt",
+        "cmake_minimum_required(VERSION 3.16)\nproject(Imported CXX)\n");
+    Mofai::ProjectManager importManager;
+    REQUIRE(importManager.ImportFolder(imported.Path, "Imported", "build_src/CMakeLists.txt", &error));
+    REQUIRE(error.empty());
+    REQUIRE(importManager.GetActiveProject()->GetSettings().CMakeRoot == "build_src/CMakeLists.txt");
+    REQUIRE(ReadText(imported.Path / "user_data.txt") == "keep me");
+    REQUIRE(std::filesystem::is_regular_file(imported.Path / "Imported.mofai"));
+    REQUIRE(std::filesystem::is_regular_file(imported.Path / ".mofai/assets.artdb"));
+    REQUIRE_FALSE(std::filesystem::exists(imported.Path / "assets"));
+    REQUIRE_FALSE(std::filesystem::exists(imported.Path / "scenes"));
+
+    WorkflowTempDir generatedConflict{"cmake_root_conflict"};
+    Mofai::ProjectCreationOptions conflictOptions;
+    conflictOptions.CMakeRoot = externalCmake;
+    conflictOptions.GenerateCppCMakeProject = true;
+    Mofai::ProjectManager conflictManager;
+    REQUIRE_FALSE(conflictManager.CreateProject(generatedConflict.Path, "Conflict", conflictOptions, &error));
+    REQUIRE(error.find("Choose either") != std::string::npos);
+    REQUIRE_FALSE(conflictManager.HasActiveProject());
+    REQUIRE(RootEntries(generatedConflict.Path).empty());
+
+    // Legacy project files without the optional keys still load with defaults.
+    WorkflowTempDir legacy{"cmake_root_legacy"};
+    const Mofai::AssetId legacyId = Mofai::AssetId::Generate();
+    WriteText(legacy.Path / "Legacy.mofai",
+        "mofai_project 1\n"
+        "id = " + legacyId.ToString() + "\n"
+        "name = Legacy\n"
+        "version = 0.1.0\n"
+        "root = .\n"
+        "asset_database = .mofai/assets.artdb\n"
+        "startup_scene = \n");
+    Mofai::ProjectManager legacyManager;
+    REQUIRE(legacyManager.OpenProject(legacy.Path / "Legacy.mofai", &error));
+    REQUIRE(legacyManager.GetActiveProject()->GetSettings().CMakeRoot.empty());
+    REQUIRE(legacyManager.GetActiveProject()->GetSettings().BuildConfiguration.empty());
+}
+
+TEST_CASE("ScriptEngine builds a configured external CMake root and tracks executable metadata")
+{
+    WorkflowTempDir root{"configured_build"};
+    const std::filesystem::path projectDir = root.Path / "project";
+    const std::filesystem::path externalDir = root.Path / "external_game";
+    std::filesystem::create_directories(projectDir);
+    WriteText(externalDir / "CMakeLists.txt",
+        "cmake_minimum_required(VERSION 3.16)\n"
+        "project(ExternalFixture LANGUAGES CXX)\n"
+        "add_executable(ExternalFixture main.cpp)\n");
+    WriteText(externalDir / "main.cpp", "int main() { return 0; }\n");
+    const std::filesystem::path cmakeRoot = externalDir / "CMakeLists.txt";
+
+    Mofai::Scripting::ScriptEngine engine(projectDir, "out/build", cmakeRoot, "Release");
+    const Mofai::Scripting::BuildResult result = engine.BuildCurrentProject();
+    INFO(result.Output);
+    REQUIRE(result.Success);
+    REQUIRE(result.Executable.filename().string().find("ExternalFixture") != std::string::npos);
+    std::error_code filesystemError;
+    REQUIRE(std::filesystem::is_regular_file(result.Executable, filesystemError));
+    REQUIRE_FALSE(filesystemError);
+    REQUIRE(std::find(result.Executables.begin(), result.Executables.end(), result.Executable) !=
+        result.Executables.end());
+    REQUIRE(result.BuildConfiguration == "Release");
+
+    Mofai::Scripting::ProjectBuildMetadata metadata;
+    std::string error;
+    REQUIRE(Mofai::Scripting::ScriptEngine::LoadBuildMetadata(projectDir, metadata, &error));
+    REQUIRE(error.empty());
+    REQUIRE(metadata.CMakeRootFile == std::filesystem::weakly_canonical(cmakeRoot));
+    REQUIRE(metadata.BuildDirectory == std::filesystem::weakly_canonical(projectDir / "out/build"));
+    REQUIRE(metadata.BuildConfiguration == "Release");
+    REQUIRE(metadata.TargetName == "ExternalFixture");
+    REQUIRE(metadata.Executable == result.Executable);
+    REQUIRE(metadata.Executables == result.Executables);
+
+    const std::string metadataText = ReadText(projectDir / ".mofai/build_metadata.txt");
+    REQUIRE(metadataText.find("build_directory = out/build\n") != std::string::npos);
+    REQUIRE(metadataText.find("cmake_root = " + std::filesystem::weakly_canonical(cmakeRoot).generic_string() + "\n") !=
+        std::string::npos);
+    REQUIRE(metadataText.find("build_configuration = Release\n") != std::string::npos);
+    REQUIRE(metadataText.find("target = ExternalFixture\n") != std::string::npos);
+    REQUIRE(metadataText.find("executable = out/build/") != std::string::npos);
+
+    REQUIRE_FALSE(Mofai::Scripting::ScriptEngine::IsBuildOutdated(
+        projectDir, metadata, cmakeRoot, "Release"));
+    REQUIRE(Mofai::Scripting::ScriptEngine::IsBuildOutdated(
+        projectDir, metadata, cmakeRoot, "Debug"));
+
+    // A different configured CMake root is reported as outdated even without newer sources.
+    const std::filesystem::path otherDir = root.Path / "other_game";
+    WriteText(otherDir / "CMakeLists.txt",
+        "cmake_minimum_required(VERSION 3.16)\nproject(Other LANGUAGES CXX)\n");
+    REQUIRE(Mofai::Scripting::ScriptEngine::IsBuildOutdated(
+        projectDir, metadata, otherDir / "CMakeLists.txt", "Release"));
+
+    // Newer source files than the built executable mark the build as outdated.
+    const auto executableWriteTime = std::filesystem::last_write_time(result.Executable);
+    std::filesystem::last_write_time(
+        externalDir / "main.cpp", executableWriteTime + std::chrono::seconds(5), filesystemError);
+    REQUIRE_FALSE(filesystemError);
+    REQUIRE(Mofai::Scripting::ScriptEngine::IsBuildOutdated(
+        projectDir, metadata, cmakeRoot, "Release"));
+
+    // A build directory configured for another CMake project is rejected instead of silently
+    // building the wrong target.
+    Mofai::Scripting::ScriptEngine mismatched(projectDir, "out/build", otherDir / "CMakeLists.txt", "Release");
+    const Mofai::Scripting::BuildResult mismatchResult = mismatched.BuildCurrentProject();
+    REQUIRE_FALSE(mismatchResult.Success);
+    REQUIRE(mismatchResult.Output.find("different CMake project") != std::string::npos);
+
+    // Missing configured CMakeLists.txt is reported clearly and never walks up.
+    Mofai::Scripting::ScriptEngine missingRoot(
+        projectDir, "out/other", root.Path / "missing/CMakeLists.txt", "Release");
+    const Mofai::Scripting::BuildResult missingResult = missingRoot.BuildCurrentProject();
+    REQUIRE_FALSE(missingResult.Success);
+    REQUIRE(missingResult.Output.find("configured CMake root file not found") != std::string::npos);
 }

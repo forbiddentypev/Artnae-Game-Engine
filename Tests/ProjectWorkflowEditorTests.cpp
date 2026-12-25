@@ -14,10 +14,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <Scripting/ScriptEngine.h>
+
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace
@@ -48,6 +53,12 @@ namespace
             std::filesystem::create_directories(path.parent_path());
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
         output.write(text.data(), static_cast<std::streamsize>(text.size()));
+    }
+
+    std::string ReadEditorFixture(const std::filesystem::path& path)
+    {
+        std::ifstream input(path, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
     }
 }
 
@@ -399,3 +410,276 @@ TEST_CASE("Deleting the configured Primary Scene clears the dangling reference w
     REQUIRE(clean.GetActiveProject()->GetSettings().StartupScene.empty());
     REQUIRE_FALSE(EditorConsoleContains(clean, "Primary Scene is missing"));
 }
+
+TEST_CASE("Project hub carries and submits CMake root and build configuration selections")
+{
+    EditorWorkflowTempDir root{"hub_cmake"};
+    const std::filesystem::path externalCmake =
+        std::filesystem::weakly_canonical(root.Path / "external/CMakeLists.txt");
+    WriteEditorFixture(externalCmake,
+        "cmake_minimum_required(VERSION 3.16)\nproject(HubExternal LANGUAGES CXX)\n");
+
+    Mofai::Editor::ProjectHub hub;
+    Mofai::ProjectCreationOptions createOptions;
+    createOptions.CMakeRoot = externalCmake;
+    createOptions.BuildConfiguration = "RelWithDebInfo";
+    hub.SetCreateOptions(createOptions);
+    REQUIRE(hub.GetCreateOptions().CMakeRoot == externalCmake);
+    REQUIRE(hub.GetCreateOptions().BuildConfiguration == "RelWithDebInfo");
+
+    const std::filesystem::path createdDir = root.Path / "created";
+    std::filesystem::create_directories(createdDir);
+    Mofai::Scene createdScene;
+    Mofai::Editor::Editor createdEditor;
+    createdEditor.SetActiveScene(&createdScene);
+    hub.SetCreateName("Hub CMake");
+    hub.SetCreateLocation(createdDir);
+    hub.SetCreateCMakeRoot(externalCmake);
+    hub.SetCreateBuildConfiguration("RelWithDebInfo");
+    std::string error;
+    REQUIRE(hub.SubmitCreate(createdEditor, &error));
+    REQUIRE(error.empty());
+    const std::filesystem::path projectRoot = createdEditor.GetActiveProject()->GetRoot();
+    const std::filesystem::path projectFile =
+        createdEditor.GetActiveProject()->GetProjectFilePath();
+    REQUIRE(createdEditor.GetActiveProject()->GetSettings().CMakeRoot == externalCmake);
+    REQUIRE(createdEditor.GetActiveProject()->GetSettings().BuildConfiguration == "RelWithDebInfo");
+    REQUIRE_FALSE(std::filesystem::exists(projectRoot / "build"));
+
+    // Open can select a different existing CMakeLists.txt and rejects invalid selections.
+    WriteEditorFixture(projectRoot / "tools/CMakeLists.txt",
+        "cmake_minimum_required(VERSION 3.16)\nproject(HubInternal LANGUAGES CXX)\n");
+    Mofai::Scene openScene;
+    Mofai::Editor::Editor openEditor;
+    openEditor.SetActiveScene(&openScene);
+    hub.SetOpenProjectPath(projectFile);
+    hub.SetOpenCMakeRoot("tools/CMakeLists.txt");
+    REQUIRE(hub.GetOpenCMakeRoot() == "tools/CMakeLists.txt");
+    REQUIRE(hub.SubmitOpen(openEditor, &error));
+    REQUIRE(error.empty());
+    REQUIRE(openEditor.GetActiveProject()->GetSettings().CMakeRoot == "tools/CMakeLists.txt");
+
+    WriteEditorFixture(projectRoot / "tools/WrongName.txt", "not a CMake project\n");
+    hub.SetOpenCMakeRoot("tools/WrongName.txt");
+    REQUIRE(hub.GetOpenCMakeRoot() == "tools/WrongName.txt");
+    REQUIRE_FALSE(hub.SubmitOpen(openEditor, &error));
+    REQUIRE(error.find("must be named CMakeLists.txt") != std::string::npos);
+    REQUIRE(hub.GetOpenError().find("must be named CMakeLists.txt") != std::string::npos);
+    hub.SetOpenCMakeRoot("tools/missing/CMakeLists.txt");
+    REQUIRE_FALSE(hub.SubmitOpen(openEditor, &error));
+    REQUIRE(error.find("does not exist") != std::string::npos);
+    REQUIRE(openEditor.GetActiveProject()->GetSettings().CMakeRoot == "tools/CMakeLists.txt");
+
+    // Import selects an existing folder-local CMakeLists.txt without disturbing user files.
+    const std::filesystem::path importedDir = root.Path / "imported";
+    WriteEditorFixture(importedDir / "keep.txt", "user content");
+    WriteEditorFixture(importedDir / "custom/CMakeLists.txt",
+        "cmake_minimum_required(VERSION 3.16)\nproject(HubImported LANGUAGES CXX)\n");
+    Mofai::Scene importScene;
+    Mofai::Editor::Editor importEditor;
+    importEditor.SetActiveScene(&importScene);
+    hub.SetImportFolder(importedDir);
+    hub.SetImportName("Hub Imported");
+    hub.SetImportCMakeRoot("custom/CMakeLists.txt");
+    REQUIRE(hub.GetImportCMakeRoot() == "custom/CMakeLists.txt");
+    REQUIRE(hub.SubmitImport(importEditor, &error));
+    REQUIRE(error.empty());
+    REQUIRE(importEditor.GetActiveProject()->GetSettings().CMakeRoot == "custom/CMakeLists.txt");
+    REQUIRE(std::filesystem::is_regular_file(importedDir / "Hub-Imported.mofai"));
+    REQUIRE(importEditor.GetActiveProject()->GetProjectFilePath().filename() == "Hub-Imported.mofai");
+    REQUIRE(std::filesystem::is_regular_file(importedDir / "keep.txt"));
+    REQUIRE_FALSE(std::filesystem::exists(importedDir / "assets"));
+
+    const std::filesystem::path badImportDir = root.Path / "bad_import";
+    WriteEditorFixture(badImportDir / "Wrong.txt", "not cmake");
+    Mofai::Scene badScene;
+    Mofai::Editor::Editor badEditor;
+    badEditor.SetActiveScene(&badScene);
+    hub.SetImportFolder(badImportDir);
+    hub.SetImportName("Bad Import");
+    hub.SetImportCMakeRoot(badImportDir / "Wrong.txt");
+    REQUIRE_FALSE(hub.SubmitImport(badEditor, &error));
+    REQUIRE(error.find("CMakeLists.txt") != std::string::npos);
+    REQUIRE(hub.GetImportError().find("CMakeLists.txt") != std::string::npos);
+    REQUIRE_FALSE(std::filesystem::exists(badImportDir / "Bad-Import.mofai"));
+    REQUIRE_FALSE(badEditor.HasActiveProject());
+}
+
+TEST_CASE("Play requires an active project and built executable without launching")
+{
+    Mofai::Editor::Editor editor;
+    std::string error;
+    REQUIRE_FALSE(editor.PlayProject(&error));
+    REQUIRE(error.find("No active project") != std::string::npos);
+    REQUIRE(EditorConsoleContains(editor, "Play failed: No active project"));
+    editor.StopProject();
+    REQUIRE_FALSE(editor.IsGameRunning());
+
+    EditorWorkflowTempDir root{"play_missing"};
+    Mofai::Scene scene;
+    editor.SetActiveScene(&scene);
+    REQUIRE(editor.CreateProject(root.Path, "Unbuilt Project", &error));
+    error.clear();
+    REQUIRE_FALSE(editor.PlayProject(&error));
+    REQUIRE(error.find("No built executable") != std::string::npos);
+    REQUIRE(EditorConsoleContains(editor, "No built executable"));
+}
+
+#if !defined(_WIN32)
+namespace
+{
+    bool WaitUntil(const std::function<bool()>& predicate, int timeoutMilliseconds = 4000)
+    {
+        const auto deadline = std::chrono::steady_clock::now() +
+            std::chrono::milliseconds(timeoutMilliseconds);
+        while (std::chrono::steady_clock::now() < deadline)
+        {
+            if (predicate())
+                return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return predicate();
+    }
+
+    void WriteExecutableScript(
+        const std::filesystem::path& path,
+        const std::string& contents)
+    {
+        WriteEditorFixture(path, contents);
+        std::error_code permissionsError;
+        std::filesystem::permissions(path,
+            std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
+                std::filesystem::perms::others_read,
+            std::filesystem::perm_options::replace,
+            permissionsError);
+    }
+
+    void SaveFakeBuildMetadata(
+        const std::filesystem::path& projectRoot,
+        const std::filesystem::path& buildDirectory,
+        const std::filesystem::path& executable)
+    {
+        Mofai::Scripting::ProjectBuildMetadata metadata;
+        metadata.CMakeRootFile = projectRoot / "CMakeLists.txt";
+        metadata.BuildDirectory = buildDirectory;
+        metadata.BuildConfiguration = "Release";
+        metadata.TargetName = executable.filename().string();
+        metadata.Executable = executable;
+        metadata.Executables = {executable};
+        std::string metadataError;
+        REQUIRE(Mofai::Scripting::ScriptEngine::SaveBuildMetadata(
+            projectRoot, metadata, &metadataError));
+        REQUIRE(metadataError.empty());
+    }
+}
+
+TEST_CASE("Play launches the built executable with project info, reports stale builds, and stops it")
+{
+    EditorWorkflowTempDir root{"play_process"};
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    Mofai::ProjectCreationOptions options;
+    options.BuildConfiguration = "Release";
+    options.BuildDirectory = "out/build";
+    std::string error;
+    REQUIRE(editor.CreateProject(root.Path, "Play Process Project", options, &error));
+    REQUIRE(error.empty());
+    const std::filesystem::path projectRoot = editor.GetActiveProject()->GetRoot();
+    const std::filesystem::path projectFile = editor.GetActiveProject()->GetProjectFilePath();
+    const std::filesystem::path buildDirectory = projectRoot / "out/build";
+    std::filesystem::create_directories(buildDirectory);
+    const std::filesystem::path fakeGame = buildDirectory / "FakeGame";
+    const std::filesystem::path launchMarker = projectRoot / "launched.txt";
+    WriteExecutableScript(fakeGame,
+        "#!/bin/sh\n"
+        "printf '%s' \"$1\" > \"" + launchMarker.string() + "\"\n"
+        "exec sleep 30\n");
+    SaveFakeBuildMetadata(projectRoot, buildDirectory, fakeGame);
+    REQUIRE(editor.OpenProject(projectFile, &error));
+    REQUIRE(editor.HasBuildMetadata());
+    REQUIRE(editor.GetLastBuiltExecutable() == std::filesystem::weakly_canonical(fakeGame));
+    REQUIRE_FALSE(editor.IsProjectBuildOutdated());
+
+    REQUIRE(editor.PlayProject(&error));
+    REQUIRE(error.empty());
+    REQUIRE(EditorConsoleContains(editor, "Launched game executable"));
+    REQUIRE(editor.IsGameRunning());
+    REQUIRE(WaitUntil([&]() { return std::filesystem::is_regular_file(launchMarker); }));
+    REQUIRE(std::filesystem::weakly_canonical(std::filesystem::path{ReadEditorFixture(launchMarker)}) ==
+        std::filesystem::weakly_canonical(projectFile));
+
+    // Play refuses a second launch while the first process is running; the editor stays usable.
+    error.clear();
+    REQUIRE_FALSE(editor.PlayProject(&error));
+    REQUIRE(error.find("already running") != std::string::npos);
+    REQUIRE(EditorConsoleContains(editor, "already running"));
+
+    editor.StopProject();
+    REQUIRE_FALSE(editor.IsGameRunning());
+    REQUIRE(EditorConsoleContains(editor, "Stopped game process."));
+
+    // A missing executable is reported instead of launching or rebuilding.
+    std::filesystem::remove(fakeGame);
+    error.clear();
+    REQUIRE_FALSE(editor.PlayProject(&error));
+    REQUIRE(error.find("missing") != std::string::npos);
+    REQUIRE(EditorConsoleContains(editor, "Play failed: The built executable is missing"));
+
+    // Sources newer than the executable require a rebuild before Play.
+    WriteExecutableScript(fakeGame, "#!/bin/sh\nexit 0\n");
+    std::error_code timeError;
+    std::filesystem::last_write_time(fakeGame,
+        std::filesystem::file_time_type::clock::now() - std::chrono::hours(1), timeError);
+    REQUIRE_FALSE(timeError);
+    WriteEditorFixture(projectRoot / "Source.cpp", "int main() { return 0; }\n");
+    REQUIRE(editor.IsProjectBuildOutdated());
+    error.clear();
+    REQUIRE_FALSE(editor.PlayProject(&error));
+    REQUIRE(error.find("outdated") != std::string::npos);
+    REQUIRE(EditorConsoleContains(editor, "Play failed: The built executable is outdated"));
+
+    // Changing build configuration or CMake root marks the previous build outdated too.
+    std::filesystem::remove(projectRoot / "Source.cpp");
+    REQUIRE_FALSE(editor.IsProjectBuildOutdated());
+    Mofai::ProjectSettings changedConfig = editor.GetActiveProject()->GetSettings();
+    changedConfig.BuildConfiguration = "Debug";
+    REQUIRE(editor.UpdateProjectSettings(changedConfig, &error));
+    REQUIRE(editor.IsProjectBuildOutdated());
+    REQUIRE(editor.UpdateProjectSettings(editor.GetActiveProject()->GetSettings(), &error));
+    // Restore the original matching configuration.
+    changedConfig.BuildConfiguration = "Release";
+    REQUIRE(editor.UpdateProjectSettings(changedConfig, &error));
+    REQUIRE_FALSE(editor.IsProjectBuildOutdated());
+
+    WriteEditorFixture(projectRoot / "custom/CMakeLists.txt",
+        "cmake_minimum_required(VERSION 3.16)\nproject(CustomRoot LANGUAGES CXX)\n");
+    Mofai::ProjectSettings changedRoot = editor.GetActiveProject()->GetSettings();
+    changedRoot.CMakeRoot = "custom/CMakeLists.txt";
+    REQUIRE(editor.UpdateProjectSettings(changedRoot, &error));
+    REQUIRE(editor.IsProjectBuildOutdated());
+    error.clear();
+    REQUIRE_FALSE(editor.PlayProject(&error));
+    REQUIRE(error.find("outdated") != std::string::npos);
+    changedRoot.CMakeRoot.clear();
+    REQUIRE(editor.UpdateProjectSettings(changedRoot, &error));
+    // Changing the configured Build directory also requires a rebuild.
+    changedRoot.BuildDirectory = "other/build";
+    REQUIRE(editor.UpdateProjectSettings(changedRoot, &error));
+    REQUIRE(editor.IsProjectBuildOutdated());
+    changedRoot.BuildDirectory = "out/build";
+    REQUIRE(editor.UpdateProjectSettings(changedRoot, &error));
+    // Remove the temporary alternate CMake file so it no longer marks the build outdated.
+    std::filesystem::remove_all(projectRoot / "custom");
+    REQUIRE_FALSE(editor.IsProjectBuildOutdated());
+
+    // A launched process that exits reports its final status and returns to the idle state.
+    const std::filesystem::path fastExit = buildDirectory / "FastExit";
+    WriteExecutableScript(fastExit, "#!/bin/sh\nexit 3\n");
+    SaveFakeBuildMetadata(projectRoot, buildDirectory, fastExit);
+    REQUIRE(editor.OpenProject(projectFile, &error));
+    REQUIRE(editor.PlayProject(&error));
+    REQUIRE(WaitUntil([&]() { return !editor.IsGameRunning(); }));
+    REQUIRE(EditorConsoleContains(editor, "Game process exited with code 3."));
+}
+#endif

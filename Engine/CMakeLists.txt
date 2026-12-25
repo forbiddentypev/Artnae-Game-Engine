@@ -366,6 +366,7 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/EditorCamera.cpp
     ${MF_EDITOR_ICON_SOURCE}
     Mofai/Editor/GamePanel.cpp
+    Mofai/Editor/GameProcess.cpp
     Mofai/Editor/AssetTreePanel.cpp
     Mofai/Editor/ViewportController.cpp
     Mofai/Editor/ViewportPanel.cpp
