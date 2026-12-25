@@ -350,38 +350,41 @@ UI, ImGui, or OpenGL.
     version, optional startup scene, asset database path (default
     `.mofai/assets.artdb`), and optional project-relative resource
     locations for materials, shaders, textures, models, scenes, scripts,
-    terrain, and build output, plus optional `CMakeRoot` (`cmake_root`)
-    and `BuildConfiguration` (`build_configuration`) build settings.
-    Optional values are omitted when empty, preserving compatibility with
-    existing project files. The `.mofai` file uses the `mofai_project 1`
-    header and `key = value` lines. Legacy `.art` files with the
-    `artnae_project 1` header remain supported; saving a legacy `.art`
-    project keeps its legacy extension and header.
+    terrain, and optional `BuildConfiguration` (`build_configuration`)
+    build settings. Project builds always use the project-root
+    `CMakeLists.txt` and build into the hidden `.build/` directory inside
+    the project root. Optional values are omitted when empty, preserving
+    compatibility with existing project files. The `.mofai` file uses the
+    `mofai_project 1` header and `key = value` lines. Legacy `.art` files
+    with the `artnae_project 1` header remain supported; saving a legacy
+    `.art` project keeps its legacy extension and header.
 -   **ProjectFile:** Validates and atomically reads/writes `.mofai` files
     (and legacy `.art` files), requiring a valid project GUID, name,
     version, relative root, asset database path, and startup scene key.
     Optional `*_directory` keys must be relative, non-empty when present,
     and free of traversal, absolute/root paths, and line breaks or nulls.
-    `cmake_root` accepts an existing `CMakeLists.txt` path (project-relative
-    or absolute) and `build_configuration` accepts CMake configuration
-    characters. Writes go through a temporary file before replacement and
-    keep a `.bak` copy of an existing project file.
+    Legacy `cmake_root` keys in existing `.mofai` files are ignored safely
+    on load and omitted on save. `build_configuration` accepts CMake
+    configuration characters. Writes go through a temporary file before
+    replacement and keep a `.bak` copy of an existing project file.
 -   **ProjectLayout:** `ResolveProjectLocations` computes effective
     project-relative resource directories from explicit settings first,
     then detects existing conventional folders (for example `materials`,
     `assets/materials`, `shaders`, `textures`, `models`, `src`/`scripts`,
-    existing scene folders, `terrain`, `build`), and otherwise uses
-    compatibility fallbacks (`assets/materials`, `assets/shaders`,
-    `assets/textures`, `assets/models`, project root for scenes, `src`,
-    `assets/terrain`, `build`). Resolution is pure and creates no
-    directories; asset- and editor-authoring paths create directories only
-    when writing a file. Helpers derive imported-material,
-    imported-texture, primitive-model, and relative-reference paths from
-    the resolved locations. `ValidateProjectCMakeRootSetting` checks
-    persisted CMake root syntax, `ResolveProjectCMakeRootSelection`
-    validates an existing `CMakeLists.txt` and stores in-project paths
-    relative (external paths absolute), and `ResolveProjectCMakeRootFile`
-    resolves the effective file, defaulting to `<project>/CMakeLists.txt`.
+    existing scene folders, `terrain`), and otherwise uses compatibility
+    fallbacks (`assets/materials`, `assets/shaders`, `assets/textures`,
+    `assets/models`, project root for scenes, `src`, `assets/terrain`).
+    The `Build` location always resolves to `.build`
+    (`DefaultProjectBuildDirectory`) inside the project root. Resolution
+    is pure and creates no directories; asset- and editor-authoring paths
+    create directories only when writing a file. Helpers derive
+    imported-material, imported-texture, primitive-model, and
+    relative-reference paths from the resolved locations.
+    `ValidateProjectBuildDirectory` verifies a build directory resolves
+    strictly inside the project root (rejecting traversal, root itself,
+    external absolute paths, and symlink escapes),
+    `GetProjectCMakeListsFile` returns `<project>/CMakeLists.txt`, and
+    `GetProjectBuildDirectory` returns `<project>/.build`.
 -   **ProjectTemplate:** Optional pure generator for a minimal C++ project:
     writes a root `CMakeLists.txt` referencing a resolved Mofai engine
     source directory and `MofaiRuntime`, plus a minimal
@@ -398,17 +401,13 @@ UI, ImGui, or OpenGL.
         (without forcing resource folders), initializes and scans the
         registry, saves the database, and makes the project active. An
         options overload accepts custom resource directories, an optional
-        existing CMake root (`CMakeRoot`) and build configuration, and an
-        optional C++ CMake template generation flag; selecting a CMake root
-        together with template generation is rejected, and failures roll
-        back new files/directories and preserve any prior active project.
-        `UpdateProjectSettings` validates and persists changed settings
-        for the active project, including CMake root selection.
+        build configuration, and an optional C++ CMake template generation
+        flag; failures roll back new files/directories and preserve any
+        prior active project. `UpdateProjectSettings` validates and
+        persists changed settings for the active project.
     -   `OpenProject` validates the project file, resolves the root,
         loads the asset database, reconciles by scanning, saves only when
-        dirty, and makes the project active. An overload accepts an
-        optional CMake root selection, validates it, persists it in the
-        project file, and fails without activating on invalid selection.
+        dirty, and makes the project active.
         Corrupt databases are backed up and rebuilt with a warning that
         GUIDs may change; unsupported versions fail without overwriting
         the database.
@@ -419,9 +418,7 @@ UI, ImGui, or OpenGL.
         byte-for-byte and scanning them read-only. Ambiguous multiple
         project files and invalid folders are rejected; failed imports
         preserve the active project. Importing an existing legacy `.art`
-        project preserves its `.art`/`.artnae/` layout unchanged. An
-        overload accepts and persists an optional existing CMake root
-        selected during import.
+        project preserves its `.art`/`.artnae/` layout unchanged.
 
 The Project system owns project state while Assets owns asset identity
 and metadata. The dependency direction is
@@ -632,27 +629,28 @@ separate.
     captures/parses compiler output. Configure accepts an optional build
     configuration (`-DCMAKE_BUILD_TYPE=`) and build passes the matching
     `--config`.
--   **ScriptEngine:** Coordinates C++ project build operations using a
-    configurable CMake root and build configuration. `BuildCurrentProject`
-    resolves the configured `CMakeLists.txt` (or `<project>/CMakeLists.txt`
-    by default), verifies the existing build cache belongs to the same
-    CMake source directory, generates reflection metadata, configures and
-    builds, and reads CMake File API reply metadata (`codemodel-v2`) to
-    discover executable targets and their concrete paths without
-    hardcoding target or executable names. The latest successful build is
-    recorded in `.mofai/build_metadata.txt` (root, build directory,
+-   **ScriptEngine:** Coordinates C++ project build operations from the
+    project-root `CMakeLists.txt` into the hidden `.build/` directory
+    inside the project root with an optional build configuration.
+    `BuildCurrentProject` validates that the build directory resolves
+    strictly inside the project root, checks `<project>/CMakeLists.txt`,
+    verifies any existing build cache belongs to the same project source
+    directory, generates reflection metadata, configures and builds, and
+    reads CMake File API reply metadata (`codemodel-v2`) to discover
+    executable targets and their concrete paths without hardcoding target
+    or executable names. The latest successful build is recorded in
+    `.mofai/build_metadata.txt` (CMake file, build directory,
     configuration, target, executable(s)); `IsBuildOutdated` reports when
-    sources/CMake files are newer than the executable or when the
-    configured CMake root, build directory, or build configuration differ.
+    sources/CMake files are newer than the executable or when the recorded
+    CMake file, build directory, or build configuration differ.
 -   **CodeEditorPanel:** Provides dockable, per-file source editing and
     unsaved-document state inside the Editor, including re-keying open
     documents after asset moves and warning about externally rewritten
     or removed files with explicit reload.
 
-`ScriptEngine::BuildCurrentProject` resolves the project's configured
-CMake root, defaulting to a `CMakeLists.txt` at the project root, and
-returns an explicit failure when it is missing instead of walking up to
-build an enclosing workspace. Ordinary C++ classes do not inherit
+`ScriptEngine::BuildCurrentProject` always uses `<project>/CMakeLists.txt`
+and returns an explicit failure when it is missing instead of walking up
+to build an enclosing workspace. Ordinary C++ classes do not inherit
 `NObject`. Reflected classes explicitly use `NCLASS()` and reflected
 infrastructure.
 
@@ -703,12 +701,11 @@ state, rescan controls, and warnings, and allow rename/move only for
 saved projects while re-keying open code documents. Warnings from
 scan/import/dependencies flow into the Console. Project Settings exposes
 editable persisted resource locations and resolved effective paths.
-The Project Hub collects optional resource locations, optional
-CMake root selections and build configuration (Create, Open, and Import),
-and optional C++ CMake template generation. Project Settings exposes
-editable persisted resource locations, CMake root, build configuration,
-resolved CMake file existence, built executable path, and build-freshness
-state. Content Browser and Properties material/shader creation use
+The Project Hub collects optional resource locations, build
+configuration, and optional C++ CMake template generation. Project
+Settings exposes editable persisted resource locations, read-only
+project-root `CMakeLists.txt` and `.build/` info, build configuration,
+built executable path, and build-freshness state. Content Browser and Properties material/shader creation use
 resolved layout defaults, and `ShaderAuthoring` writes default-lit
 `.vert`/`.frag` pairs without overwriting existing files.
 Scene saving uses `SceneSaveDialog` and `ProjectFolderBrowser` for
@@ -807,8 +804,9 @@ TriggerProjectBuild; its instance is reused, it docks as a tab beside
 the Viewport, and its render target is released when the panel size
 becomes zero or on shutdown. `Editor` also owns a `GameProcess`
 (POSIX fork/exec or Windows `CreateProcess`) for the separate Build/Play
-workflow: Build configures/builds the project's selected CMake root with
-the configured build configuration and tracks executable metadata;
+workflow: Build configures/builds the project-root `CMakeLists.txt` into
+`.build/` with the configured build configuration and tracks executable
+metadata;
 Play Built Project launches the latest recorded executable with the
 active `.mofai` file as `argv[1]` without rebuilding, rejecting missing
 or outdated executables with Console feedback; Stop Game Process
@@ -1216,8 +1214,9 @@ A directory's existence does not mean its subsystem is implemented.
 -   **Scripting/Reflection:** Header tool, reflection metadata
     (`NObject`, `NCLASS`, descriptors), build system with build
     configuration flags, and `ScriptEngine` project build coordination
-    with configurable CMake root, missing-`CMakeLists.txt` guard, CMake
-    File API executable discovery, persisted build metadata, and
+    using the project-root `CMakeLists.txt`, hidden `.build/` output with
+    project-root containment validation, missing-`CMakeLists.txt` guard,
+    CMake File API executable discovery, persisted build metadata, and
     outdated-build detection.
 -   **UI:** Separate `MofaiUI` target wrapping ImGui docking with
     SDL3/OpenGL3 backends, native event forwarding, frame lifecycle, and

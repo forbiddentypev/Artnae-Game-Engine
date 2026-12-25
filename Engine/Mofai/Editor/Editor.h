@@ -101,20 +101,9 @@ namespace Mofai::Editor
         [[nodiscard]] bool OpenProject(
             const std::filesystem::path& projectFile,
             std::string* error = nullptr);
-        // Also validates and persists an optional existing CMakeLists.txt as the CMake root.
-        [[nodiscard]] bool OpenProject(
-            const std::filesystem::path& projectFile,
-            const std::filesystem::path& cmakeRootFile,
-            std::string* error = nullptr);
         [[nodiscard]] bool ImportFolder(
             const std::filesystem::path& folder,
             std::string_view projectName = {},
-            std::string* error = nullptr);
-        // Also validates and persists an optional existing CMakeLists.txt as the CMake root.
-        [[nodiscard]] bool ImportFolder(
-            const std::filesystem::path& folder,
-            std::string_view projectName,
-            const std::filesystem::path& cmakeRootFile,
             std::string* error = nullptr);
         void CloseProject();
         // Creates the Project Hub on demand when visible; hiding keeps the instance alive.

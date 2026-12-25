@@ -64,17 +64,6 @@ namespace Mofai::Scripting
             return true;
         }
 
-        std::filesystem::path ResolveAgainstProject(
-            const std::filesystem::path& projectDirectory,
-            const std::filesystem::path& value)
-        {
-            if (value.empty())
-                return {};
-            if (value.is_absolute() || projectDirectory.empty())
-                return value.lexically_normal();
-            return (projectDirectory / value).lexically_normal();
-        }
-
         bool IsPathInside(
             const std::filesystem::path& candidate,
             const std::filesystem::path& directory)
@@ -660,6 +649,48 @@ namespace Mofai::Scripting
             return stored.lexically_normal();
         }
 
+        bool ValidateBuildDirectoryInsideProject(
+            const std::filesystem::path& projectDirectory,
+            const std::filesystem::path& buildDirectory,
+            std::filesystem::path& outResolved,
+            std::string* error)
+        {
+            if (error)
+                error->clear();
+            outResolved.clear();
+            if (projectDirectory.empty())
+            {
+                if (error)
+                    *error = "A project directory is required to validate the build directory.";
+                return false;
+            }
+            const std::filesystem::path root = NormalizeAbsolute(projectDirectory);
+            if (root.empty())
+            {
+                if (error)
+                    *error = "Project directory could not be resolved: " + projectDirectory.string();
+                return false;
+            }
+            const std::filesystem::path effective = buildDirectory.empty()
+                ? std::filesystem::path{".build"}
+                : buildDirectory;
+            const std::filesystem::path candidate = effective.is_absolute()
+                ? effective
+                : (root / effective);
+            const std::filesystem::path resolved = NormalizeAbsolute(candidate);
+            if (!IsPathInside(resolved, root))
+            {
+                if (error)
+                {
+                    *error = "Build directory must resolve inside the project root (" +
+                        root.string() + "): " + resolved.string();
+                }
+                return false;
+            }
+            outResolved = resolved;
+            return true;
+        }
+
         bool IsSourceFileForOutdatedCheck(const std::filesystem::path& path)
         {
             const std::string filename = path.filename().string();
@@ -677,38 +708,28 @@ namespace Mofai::Scripting
     }
 
     ScriptEngine::ScriptEngine(std::filesystem::path projectDirectory)
-        : ScriptEngine(std::move(projectDirectory), {})
-    {
-    }
-
-    ScriptEngine::ScriptEngine(
-        std::filesystem::path projectDirectory,
-        std::filesystem::path buildDirectory)
-        : ScriptEngine(std::move(projectDirectory), std::move(buildDirectory), {}, {})
+        : ScriptEngine(std::move(projectDirectory), {}, {})
     {
     }
 
     ScriptEngine::ScriptEngine(
         std::filesystem::path projectDirectory,
         std::filesystem::path buildDirectory,
-        std::filesystem::path cmakeRootFile,
         std::string buildConfiguration)
-        : m_ProjectDirectory(std::move(projectDirectory))
+        : m_ProjectDirectory(std::move(projectDirectory)),
+          m_ConfiguredBuildDirectory(std::move(buildDirectory)),
+          m_BuildConfiguration(std::move(buildConfiguration))
     {
-        if (buildDirectory.empty())
-            m_BuildDirectory = m_ProjectDirectory / "build";
-        else if (buildDirectory.is_relative())
-            m_BuildDirectory = (m_ProjectDirectory / buildDirectory).lexically_normal();
+        if (m_ConfiguredBuildDirectory.empty())
+            m_BuildDirectory = m_ProjectDirectory / ".build";
+        else if (m_ConfiguredBuildDirectory.is_relative())
+            m_BuildDirectory = (m_ProjectDirectory / m_ConfiguredBuildDirectory).lexically_normal();
         else
-            m_BuildDirectory = buildDirectory.lexically_normal();
-        m_CMakeRootFile = std::move(cmakeRootFile);
-        m_BuildConfiguration = std::move(buildConfiguration);
+            m_BuildDirectory = m_ConfiguredBuildDirectory.lexically_normal();
     }
 
     std::filesystem::path ScriptEngine::ResolveCMakeListsFile() const
     {
-        if (!m_CMakeRootFile.empty())
-            return ResolveAgainstProject(m_ProjectDirectory, m_CMakeRootFile);
         if (m_ProjectDirectory.empty())
             return {};
         return (m_ProjectDirectory / "CMakeLists.txt").lexically_normal();
@@ -716,22 +737,6 @@ namespace Mofai::Scripting
 
     std::filesystem::path ScriptEngine::ResolveCMakeProjectRoot() const
     {
-        if (!m_CMakeRootFile.empty())
-            return ResolveCMakeListsFile().parent_path();
-        std::error_code error;
-        std::filesystem::path probe = std::filesystem::weakly_canonical(m_ProjectDirectory, error);
-        if (error || probe.empty())
-            probe = m_ProjectDirectory;
-
-        while (!probe.empty())
-        {
-            if (std::filesystem::is_regular_file(probe / "CMakeLists.txt", error))
-                return probe;
-            const std::filesystem::path parent = probe.parent_path();
-            if (parent == probe)
-                break;
-            probe = parent;
-        }
         return m_ProjectDirectory;
     }
 
@@ -744,11 +749,14 @@ namespace Mofai::Scripting
         const char* exeName = "MofaiHeaderTool";
 #endif
         const std::vector<std::filesystem::path> candidates{
+            root / ".build" / "bin" / exeName,
+            root / ".build" / "bin" / "Debug" / exeName,
+            root / ".build" / "bin" / "Release" / exeName,
+            root / ".build" / "bin" / "RelWithDebInfo" / exeName,
             root / "build" / "bin" / exeName,
             root / "build" / "bin" / "Debug" / exeName,
             root / "build" / "bin" / "Release" / exeName,
-            root / "build" / "bin" / "RelWithDebInfo" / exeName,
-            m_ProjectDirectory / "build" / "bin" / exeName
+            root / "build" / "bin" / "RelWithDebInfo" / exeName
         };
         std::error_code error;
         for (const auto& candidate : candidates)
@@ -832,20 +840,26 @@ namespace Mofai::Scripting
         if (m_ProjectDirectory.empty())
             return {false, "Cannot build current project: no project directory is available.", {}};
 
+        std::filesystem::path resolvedBuildDirectory;
+        std::string buildDirError;
+        if (!ValidateBuildDirectoryInsideProject(
+                m_ProjectDirectory, m_ConfiguredBuildDirectory, resolvedBuildDirectory, &buildDirError))
+        {
+            return {false, buildDirError, {}};
+        }
+
         const std::filesystem::path cmakeLists = ResolveCMakeListsFile();
         std::error_code filesystemError;
         if (!std::filesystem::is_regular_file(cmakeLists, filesystemError) || filesystemError)
         {
-            const std::string message = m_CMakeRootFile.empty()
-                ? "Cannot build current project: no CMakeLists.txt found at " + cmakeLists.string() + "."
-                : "Cannot build current project: configured CMake root file not found: " +
-                    cmakeLists.string() + ".";
-            return {false, message, {}};
+            return {false,
+                "Cannot build current project: no CMakeLists.txt found at " + cmakeLists.string() + ".",
+                {}};
         }
         const std::filesystem::path sourceDirectory = cmakeLists.parent_path();
 
         std::string sourceMismatchError;
-        if (!VerifyBuildDirectorySource(m_BuildDirectory, sourceDirectory, &sourceMismatchError))
+        if (!VerifyBuildDirectorySource(resolvedBuildDirectory, sourceDirectory, &sourceMismatchError))
             return {false, sourceMismatchError, {}};
 
         BuildResult reflectionResult = GenerateProjectReflection(m_ProjectDirectory);
@@ -857,12 +871,12 @@ namespace Mofai::Scripting
         AppendDiagnostics(combined.Diagnostics, reflectionResult.Diagnostics);
 
         std::string metadataWarning;
-        if (!WriteFileApiQuery(m_BuildDirectory))
+        if (!WriteFileApiQuery(resolvedBuildDirectory))
             metadataWarning = "Warning: could not prepare CMake File API query in " +
-                m_BuildDirectory.string() + "; executable discovery may be unavailable.";
+                resolvedBuildDirectory.string() + "; executable discovery may be unavailable.";
 
         BuildResult configureResult =
-            m_BuildSystem.Configure(sourceDirectory, m_BuildDirectory, m_BuildConfiguration);
+            m_BuildSystem.Configure(sourceDirectory, resolvedBuildDirectory, m_BuildConfiguration);
         AppendOutput(combined.Output, configureResult.Output);
         AppendDiagnostics(combined.Diagnostics, configureResult.Diagnostics);
         if (!configureResult.Success)
@@ -873,7 +887,7 @@ namespace Mofai::Scripting
             return combined;
         }
 
-        BuildResult buildResult = m_BuildSystem.Build(m_BuildDirectory, {}, m_BuildConfiguration);
+        BuildResult buildResult = m_BuildSystem.Build(resolvedBuildDirectory, {}, m_BuildConfiguration);
         AppendOutput(combined.Output, buildResult.Output);
         AppendDiagnostics(combined.Diagnostics, buildResult.Diagnostics);
         combined.Success = buildResult.Success;
@@ -885,7 +899,7 @@ namespace Mofai::Scripting
         }
 
         const ArtifactDiscovery artifacts =
-            DiscoverExecutableArtifacts(m_BuildDirectory, m_BuildConfiguration);
+            DiscoverExecutableArtifacts(resolvedBuildDirectory, m_BuildConfiguration);
         combined.Executable = artifacts.Executable;
         combined.Executables = artifacts.Executables;
         combined.TargetName = artifacts.TargetName;
@@ -893,7 +907,7 @@ namespace Mofai::Scripting
 
         ProjectBuildMetadata metadata;
         metadata.CMakeRootFile = NormalizeAbsolute(cmakeLists);
-        metadata.BuildDirectory = NormalizeAbsolute(m_BuildDirectory);
+        metadata.BuildDirectory = resolvedBuildDirectory;
         metadata.BuildConfiguration = artifacts.Configuration;
         metadata.TargetName = artifacts.TargetName;
         metadata.Executable = artifacts.Executable;
@@ -915,9 +929,9 @@ namespace Mofai::Scripting
     std::future<BuildResult> ScriptEngine::BuildCurrentProjectAsync()
     {
         return std::async(std::launch::async,
-            [projectDir = m_ProjectDirectory, buildDir = m_BuildDirectory,
-             cmakeRoot = m_CMakeRootFile, configuration = m_BuildConfiguration]() {
-                ScriptEngine engine(projectDir, buildDir, cmakeRoot, configuration);
+            [projectDir = m_ProjectDirectory, buildDir = m_ConfiguredBuildDirectory,
+             configuration = m_BuildConfiguration]() {
+                ScriptEngine engine(projectDir, buildDir, configuration);
                 return engine.BuildCurrentProject();
             });
     }
@@ -1070,15 +1084,16 @@ namespace Mofai::Scripting
     bool ScriptEngine::IsBuildOutdated(
         const std::filesystem::path& projectDirectory,
         const ProjectBuildMetadata& metadata,
-        const std::filesystem::path& expectedCMakeRootFile,
         std::string_view expectedBuildConfiguration,
         const std::filesystem::path& expectedBuildDirectory)
     {
-        if (!expectedCMakeRootFile.empty())
+        const std::filesystem::path expectedCMakeLists = projectDirectory.empty()
+            ? std::filesystem::path{}
+            : NormalizeAbsolute(projectDirectory / "CMakeLists.txt");
+        if (!expectedCMakeLists.empty() && !metadata.CMakeRootFile.empty())
         {
-            const std::filesystem::path expected = NormalizeAbsolute(expectedCMakeRootFile);
             const std::filesystem::path recorded = NormalizeAbsolute(metadata.CMakeRootFile);
-            if (recorded.empty() || expected != recorded)
+            if (recorded != expectedCMakeLists)
                 return true;
         }
         if (!expectedBuildConfiguration.empty() &&
@@ -1111,7 +1126,8 @@ namespace Mofai::Scripting
             if (!error && writeTime > executableTime)
                 outdated = true;
         };
-        checkFile(metadata.CMakeRootFile);
+        if (!expectedCMakeLists.empty())
+            checkFile(expectedCMakeLists);
 
         const std::filesystem::path root = NormalizeAbsolute(projectDirectory);
         const std::filesystem::path buildDirectory = NormalizeAbsolute(metadata.BuildDirectory);
@@ -1119,12 +1135,10 @@ namespace Mofai::Scripting
         if (!buildDirectory.empty())
             excludedDirectories.push_back(buildDirectory);
         if (!root.empty())
+        {
             excludedDirectories.push_back(root / ".mofai");
-        const std::filesystem::path cmakeRootDirectory = metadata.CMakeRootFile.empty()
-            ? std::filesystem::path{}
-            : NormalizeAbsolute(metadata.CMakeRootFile.parent_path());
-        if (!cmakeRootDirectory.empty() && !IsPathInside(cmakeRootDirectory, root))
-            excludedDirectories.push_back(cmakeRootDirectory / "build");
+            excludedDirectories.push_back(root / ".build");
+        }
 
         auto scanRoot = [&](const std::filesystem::path& scanDirectory) {
             if (outdated || scanDirectory.empty())
@@ -1163,8 +1177,6 @@ namespace Mofai::Scripting
         };
 
         scanRoot(root);
-        if (!outdated && !cmakeRootDirectory.empty() && !IsPathInside(cmakeRootDirectory, root))
-            scanRoot(cmakeRootDirectory);
         return outdated;
     }
 }

@@ -1625,14 +1625,8 @@ namespace Mofai::Editor
         return true;
     }
 
-    bool Editor::OpenProject(const std::filesystem::path& projectFile, std::string* error)
-    {
-        return OpenProject(projectFile, std::filesystem::path{}, error);
-    }
-
     bool Editor::OpenProject(
         const std::filesystem::path& projectFile,
-        const std::filesystem::path& cmakeRootFile,
         std::string* error)
     {
         StopProject();
@@ -1641,7 +1635,7 @@ namespace Mofai::Editor
         if (error)
             error->clear();
         std::string message;
-        if (!m_ProjectManager.OpenProject(projectFile, cmakeRootFile, &message))
+        if (!m_ProjectManager.OpenProject(projectFile, &message))
         {
             if (error)
                 *error = message;
@@ -1663,22 +1657,13 @@ namespace Mofai::Editor
         std::string_view projectName,
         std::string* error)
     {
-        return ImportFolder(folder, projectName, std::filesystem::path{}, error);
-    }
-
-    bool Editor::ImportFolder(
-        const std::filesystem::path& folder,
-        std::string_view projectName,
-        const std::filesystem::path& cmakeRootFile,
-        std::string* error)
-    {
         StopProject();
         StopPlay();
         m_EditRuntime.reset();
         if (error)
             error->clear();
         std::string message;
-        if (!m_ProjectManager.ImportFolder(folder, projectName, cmakeRootFile, &message))
+        if (!m_ProjectManager.ImportFolder(folder, projectName, &message))
         {
             if (error)
                 *error = message;
@@ -1938,9 +1923,8 @@ namespace Mofai::Editor
         AddConsoleMessage("Starting project build...");
         const Project* project = GetActiveProject();
         const ProjectSettings settings = project ? project->GetSettings() : ProjectSettings{};
-        const ProjectResourceLocations locations = GetProjectLocations();
         Scripting::ScriptEngine engine(
-            root, locations.Build, settings.CMakeRoot, settings.BuildConfiguration);
+            root, DefaultProjectBuildDirectory, settings.BuildConfiguration);
         m_ActiveBuild = engine.BuildCurrentProjectAsync();
         m_BuildInProgress = true;
     }
@@ -1969,16 +1953,10 @@ namespace Mofai::Editor
         }
         else
         {
-            const Project* project = GetActiveProject();
-            const ProjectSettings settings = project ? project->GetSettings() : ProjectSettings{};
-            const ProjectResourceLocations locations = GetProjectLocations();
+            const std::filesystem::path projectRoot = GetProjectRoot();
             Scripting::ProjectBuildMetadata builtMetadata;
-            builtMetadata.CMakeRootFile = project
-                ? ResolveProjectCMakeRootFile(settings, project->GetRoot())
-                : (GetProjectRoot().empty() ? std::filesystem::path{} : GetProjectRoot() / "CMakeLists.txt");
-            builtMetadata.BuildDirectory = locations.Build.empty()
-                ? std::filesystem::path{}
-                : (GetProjectRoot() / locations.Build).lexically_normal();
+            builtMetadata.CMakeRootFile = GetProjectCMakeListsFile(projectRoot);
+            builtMetadata.BuildDirectory = GetProjectBuildDirectory(projectRoot);
             builtMetadata.BuildConfiguration = result.BuildConfiguration;
             builtMetadata.TargetName = result.TargetName;
             builtMetadata.Executable = result.Executable;
@@ -2059,14 +2037,10 @@ namespace Mofai::Editor
         if (!project || !m_HasBuildMetadata || m_BuildMetadata.Executable.empty())
             return false;
         const ProjectSettings& settings = project->GetSettings();
-        const std::filesystem::path expectedCMakeRoot =
-            ResolveProjectCMakeRootFile(settings, project->GetRoot());
-        const ProjectResourceLocations locations = GetProjectLocations();
-        const std::filesystem::path expectedBuildDirectory = locations.Build.empty()
-            ? std::filesystem::path{}
-            : (project->GetRoot() / locations.Build).lexically_normal();
+        const std::filesystem::path expectedBuildDirectory =
+            GetProjectBuildDirectory(project->GetRoot());
         return Scripting::ScriptEngine::IsBuildOutdated(
-            project->GetRoot(), m_BuildMetadata, expectedCMakeRoot,
+            project->GetRoot(), m_BuildMetadata,
             settings.BuildConfiguration, expectedBuildDirectory);
     }
 

@@ -27,14 +27,10 @@ namespace Mofai::Scripting
     {
     public:
         explicit ScriptEngine(std::filesystem::path projectDirectory);
-        // buildDirectory may be absolute or relative to projectDirectory. Empty selects <project>/build.
-        ScriptEngine(std::filesystem::path projectDirectory, std::filesystem::path buildDirectory);
-        // cmakeRootFile may be absolute or relative to projectDirectory. Empty keeps the default
-        // <projectDirectory>/CMakeLists.txt. buildConfiguration may be empty for the CMake default.
+        // buildDirectory must resolve inside projectDirectory. Empty selects <project>/.build.
         ScriptEngine(
             std::filesystem::path projectDirectory,
             std::filesystem::path buildDirectory,
-            std::filesystem::path cmakeRootFile,
             std::string buildConfiguration = {});
 
         [[nodiscard]] const std::filesystem::path& GetProjectDirectory() const noexcept
@@ -45,15 +41,11 @@ namespace Mofai::Scripting
         {
             return m_BuildDirectory;
         }
-        [[nodiscard]] const std::filesystem::path& GetCMakeRootFile() const noexcept
-        {
-            return m_CMakeRootFile;
-        }
         [[nodiscard]] const std::string& GetBuildConfiguration() const noexcept
         {
             return m_BuildConfiguration;
         }
-        // Resolves the configured CMakeLists.txt, or <project>/CMakeLists.txt when unset.
+        // Always resolves to <project>/CMakeLists.txt.
         [[nodiscard]] std::filesystem::path ResolveCMakeListsFile() const;
         [[nodiscard]] std::filesystem::path ResolveCMakeProjectRoot() const;
         [[nodiscard]] std::filesystem::path FindHeaderToolExecutable() const;
@@ -81,19 +73,18 @@ namespace Mofai::Scripting
             const ProjectBuildMetadata& metadata,
             std::string* error = nullptr);
         // True when a source or CMake file is newer than the recorded built executable, or when
-        // the recorded build used a different CMake root/build directory/configuration than the
-        // expected values. Empty expected values skip the corresponding configuration comparison.
+        // the recorded build used a different build directory or configuration than expected.
+        // Empty expected values skip the corresponding comparison.
         [[nodiscard]] static bool IsBuildOutdated(
             const std::filesystem::path& projectDirectory,
             const ProjectBuildMetadata& metadata,
-            const std::filesystem::path& expectedCMakeRootFile = {},
             std::string_view expectedBuildConfiguration = {},
             const std::filesystem::path& expectedBuildDirectory = {});
 
     private:
         std::filesystem::path m_ProjectDirectory;
         std::filesystem::path m_BuildDirectory;
-        std::filesystem::path m_CMakeRootFile;
+        std::filesystem::path m_ConfiguredBuildDirectory;
         std::string m_BuildConfiguration;
         BuildSystem m_BuildSystem;
     };

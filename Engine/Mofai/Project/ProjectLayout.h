@@ -41,31 +41,31 @@ namespace Mofai
         std::string_view label,
         std::string* error = nullptr);
 
+    // Default hidden build directory created inside every Mofai project root.
+    inline constexpr const char* DefaultProjectBuildDirectory = ".build";
+
     // Resolves configured locations first, then existing conventional folders below the project
     // root (materials/, shaders/, textures/, models/, scenes/, scripts/, src/, terrain/, ...),
     // and finally compatibility defaults that are only created on demand.
+    // The Build location always resolves to ".build" inside the project root.
     [[nodiscard]] ProjectResourceLocations ResolveProjectLocations(
         const ProjectSettings& settings,
         const std::filesystem::path& projectRoot);
 
-    // Validates the configured CMake root setting syntactically. Empty selects the default
-    // <project root>/CMakeLists.txt. A non-empty value must name CMakeLists.txt and is either an
-    // absolute path or a project-relative path without parent traversal.
-    [[nodiscard]] bool ValidateProjectCMakeRootSetting(
-        const std::filesystem::path& path,
-        std::string* error = nullptr);
-
-    // Validates a user-selected existing CMakeLists.txt file against a project root and produces
-    // the persisted form: project-relative when inside the project, absolute otherwise.
-    [[nodiscard]] bool ResolveProjectCMakeRootSelection(
+    // Validates that a build directory resolves strictly inside the given project root
+    // (rejects empty, ".", parent traversal, absolute paths outside the root, and symlink escapes).
+    [[nodiscard]] bool ValidateProjectBuildDirectory(
         const std::filesystem::path& projectRoot,
-        const std::filesystem::path& candidate,
-        std::filesystem::path& outStoredPath,
+        const std::filesystem::path& buildDirectory,
+        std::filesystem::path& outResolved,
         std::string* error = nullptr);
 
-    // Resolves the configured CMake root file (or the default <project root>/CMakeLists.txt).
-    [[nodiscard]] std::filesystem::path ResolveProjectCMakeRootFile(
-        const ProjectSettings& settings,
+    // Returns the canonical project-root CMakeLists.txt path.
+    [[nodiscard]] std::filesystem::path GetProjectCMakeListsFile(
+        const std::filesystem::path& projectRoot);
+
+    // Returns the project's managed build directory (<project root>/.build).
+    [[nodiscard]] std::filesystem::path GetProjectBuildDirectory(
         const std::filesystem::path& projectRoot);
 
     // Computes a relative reference from one project-relative file to another without touching disk.

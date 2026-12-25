@@ -2,6 +2,24 @@
 
 Updated: 2026-12-25
 
+## Simplify Build Directory and CMake Configuration — 2026-12-25
+
+### Delivered
+
+- Set the default project build directory to `.build/` (`DefaultProjectBuildDirectory`) inside the project root and added `".build"` to `AssetIgnoreRules::IgnoredDirectoryNames` so build artifacts are never indexed as assets.
+- Removed external CMake root selection and configuration from `ProjectSettings`, `ProjectCreationOptions`, `ProjectLayout`, `ProjectManager`, `Editor`, `ProjectHub`, `ProjectSettingsPanel`, and `ScriptEngine`. Mofai projects always configure and build the `CMakeLists.txt` located at the project root.
+- Kept backward compatibility for existing `.mofai` files by safely ignoring obsolete `cmake_root` entries on load and omitting them when saved again. Retained `BuildDirectory` field validation in `ProjectFile` while always resolving project builds to `.build/`.
+- Added `ValidateProjectBuildDirectory` in `ProjectLayout` and strict containment validation in `ScriptEngine::BuildCurrentProject` so build directories cannot resolve outside the project root (rejecting traversal, external absolute paths, the project root itself, and symlink escapes).
+- Simplified `ProjectHub` and `ProjectSettingsPanel` to remove external CMake root inputs/file dialogs and build-directory customization fields, displaying read-only project-root `CMakeLists.txt` status and `.build/` location alongside the optional build configuration.
+- Kept Build, Play, Stop, CMake File API executable discovery, `.mofai/build_metadata.txt`, and build-freshness checks aligned on the project-root `CMakeLists.txt` and `.build/` directory (marking stale metadata referencing a non-`.build` directory or external CMake root as outdated).
+- Updated `Tests/ProjectWorkflowTests.cpp` and `Tests/ProjectWorkflowEditorTests.cpp` to verify `.build/` defaults, build-directory containment rejection, legacy `cmake_root` safe loading/dropping, root-`CMakeLists.txt` builds, metadata persistence, freshness checks, Project Hub behavior, and Play/Stop lifecycle.
+
+### Verification
+
+- Full workspace build succeeded (`Sandbox`, `MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`).
+- Offscreen CTest passed 4/4 (`MofaiTests` 70.21s, `MofaiEditorTests` 1.21s, `MofaiGraphicsTests` 11.14s, `MofaiRuntimeTests` 1.37s) with `SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ALSOFT_DRIVERS=null`.
+- Also fixed a dangling component reference (`auto& a`) in `Tests/CameraTests.cpp` after a second `Emplace` reallocated the `CameraComponent` pool.
+
 ## Camera Visualization — 2026-12-25
 
 ### Delivered
