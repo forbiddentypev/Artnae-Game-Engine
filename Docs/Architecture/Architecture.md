@@ -347,26 +347,38 @@ UI, ImGui, or OpenGL.
 
 -   **ProjectSettings:** Persisted project metadata stored in a
     human-readable `.mofai` file at the project root: project GUID, name,
-    version, optional startup scene, asset database path (default
-    `.mofai/assets.artdb`), and optional project-relative resource
-    locations for materials, shaders, textures, models, scenes, scripts,
-    terrain, and optional `BuildConfiguration` (`build_configuration`)
-    build settings. Project builds always use the project-root
-    `CMakeLists.txt` and build into the hidden `.build/` directory inside
-    the project root. Optional values are omitted when empty, preserving
-    compatibility with existing project files. The `.mofai` file uses the
-    `mofai_project 1` header and `key = value` lines. Legacy `.art` files
-    with the `artnae_project 1` header remain supported; saving a legacy
-    `.art` project keeps its legacy extension and header.
+    version, optional `EngineVersion` (`engine_version`) recording the
+    Mofai engine version used to create or target the project, optional
+    startup scene, asset database path (default `.mofai/assets.artdb`),
+    and optional project-relative resource locations for materials,
+    shaders, textures, models, scenes, scripts, terrain, and optional
+    `BuildConfiguration` (`build_configuration`) build settings. Project
+    builds always use the project-root `CMakeLists.txt` and build into
+    the hidden `.build/` directory inside the project root. Optional
+    values are omitted when empty, preserving compatibility with existing
+    project files. The `.mofai` file uses the `mofai_project 1` header
+    and `key = value` lines. Legacy `.art` files with the
+    `artnae_project 1` header remain supported; saving a legacy `.art`
+    project keeps its legacy extension and header.
+-   **EngineVersion:** Single-source-of-truth engine version defined on
+    the root `MofaiWorkspace` CMake project (`VERSION 0.1.0`), generated
+    into `<Core/EngineVersionConfig.h>`, and exposed via
+    `Core/EngineVersion.h` (`GetEngineVersionString`,
+    `ParseEngineVersion`, `CheckEngineVersionCompatibility`).
+    Compatibility distinguishes `Match`, `Unspecified` (legacy files
+    without `engine_version`), `DifferentPatch`, `DifferentMinor`,
+    `DifferentMajor`, `NewerThanEngine`, and `Invalid`.
 -   **ProjectFile:** Validates and atomically reads/writes `.mofai` files
     (and legacy `.art` files), requiring a valid project GUID, name,
     version, relative root, asset database path, and startup scene key.
-    Optional `*_directory` keys must be relative, non-empty when present,
-    and free of traversal, absolute/root paths, and line breaks or nulls.
-    Legacy `cmake_root` keys in existing `.mofai` files are ignored safely
-    on load and omitted on save. `build_configuration` accepts CMake
-    configuration characters. Writes go through a temporary file before
-    replacement and keep a `.bak` copy of an existing project file.
+    Optional `engine_version` is validated when present and preserved
+    without modification on load. Optional `*_directory` keys must be
+    relative, non-empty when present, and free of traversal,
+    absolute/root paths, and line breaks or nulls. Legacy `cmake_root`
+    keys in existing `.mofai` files are ignored safely on load and
+    omitted on save. `build_configuration` accepts CMake configuration
+    characters. Writes go through a temporary file before replacement and
+    keep a `.bak` copy of an existing project file.
 -   **ProjectLayout:** `ResolveProjectLocations` computes effective
     project-relative resource directories from explicit settings first,
     then detects existing conventional folders (for example `materials`,
@@ -385,40 +397,66 @@ UI, ImGui, or OpenGL.
     external absolute paths, and symlink escapes),
     `GetProjectCMakeListsFile` returns `<project>/CMakeLists.txt`, and
     `GetProjectBuildDirectory` returns `<project>/.build`.
+-   **Precompiled Runtime SDK (`Engine/cmake/MofaiPackage.cmake`):**
+    Exports `Mofai::Runtime` (alias `Mofai::MofaiRuntime`) and optional
+    `Mofai::HeaderTool` for consumption via `find_package(Mofai REQUIRED)`
+    without compiling engine sources via `add_subdirectory()`. A
+    build-tree `MofaiConfig.cmake` / `MofaiConfigVersion.cmake` is
+    generated under `<build>/cmake/Mofai/` for source-tree development
+    without copying static archives, and `cmake --install` installs a
+    relocatable SDK (`include/mofai`, `include/mofai/third_party/glm`,
+    `lib*/mofai`, `lib*/cmake/Mofai`, and `bin/MofaiHeaderTool`) using
+    `GNUInstallDirs` with `SameMinorVersion` compatibility.
 -   **ProjectTemplate:** Optional pure generator for a minimal C++ project:
-    writes a root `CMakeLists.txt` referencing a resolved Mofai engine
-    source directory and `MofaiRuntime`, plus a minimal
-    `RuntimeApplication` `main.cpp` under the configured scripts location.
-    Existing files are never overwritten; creation fails before writing if
-    a target conflicts.
+    writes a root `CMakeLists.txt` that discovers the precompiled Mofai
+    SDK (`MOFAI_SDK_DIR`, `Mofai_DIR`, executable-relative, or build-tree
+    fallback), calls `find_package(Mofai REQUIRED)`, and links
+    `Mofai::Runtime`, plus a minimal `RuntimeApplication` `main.cpp`
+    under the configured scripts location. Game projects never invoke
+    `add_subdirectory()` on the engine source tree, and deleting
+    `.build/` never requires rebuilding Mofai. Existing files are never
+    overwritten; creation fails before writing if a target conflicts.
+    `ScriptEngine::BuildCurrentProject` passes `-DMofai_DIR=<sdk>` when a
+    matching SDK package directory is discovered.
 -   **Project:** An active project model combining resolved settings,
-    resolved root and project file path, project-level warnings, and an
-    owned `AssetRegistry`. Warnings merge project and registry warnings
-    without duplicates.
+    resolved root and project file path, `EngineVersionCheck` status,
+    project-level warnings, and an owned `AssetRegistry`. Warnings merge
+    project and registry warnings without duplicates.
 -   **ProjectManager:** Headless project lifecycle operations:
     -   `CreateProject` validates the name and existing empty directory,
         creates only `.mofai/` and the `.mofai` project file/database
-        (without forcing resource folders), initializes and scans the
-        registry, saves the database, and makes the project active. An
-        options overload accepts custom resource directories, an optional
-        build configuration, and an optional C++ CMake template generation
+        (without forcing resource folders), records the running engine
+        version in `engine_version`, initializes and scans the registry,
+        saves the database, and makes the project active. An options
+        overload accepts custom resource directories, an optional build
+        configuration, and an optional C++ CMake template generation
         flag; failures roll back new files/directories and preserve any
         prior active project. `UpdateProjectSettings` validates and
         persists changed settings for the active project.
-    -   `OpenProject` validates the project file, resolves the root,
-        loads the asset database, reconciles by scanning, saves only when
-        dirty, and makes the project active.
-        Corrupt databases are backed up and rebuilt with a warning that
-        GUIDs may change; unsupported versions fail without overwriting
-        the database.
+    -   `InspectProjectVersion` checks a project file's recorded
+        `engine_version` against the running engine without opening or
+        modifying it.
+    -   `OpenProject` validates the project file, checks
+        `engine_version` compatibility (refusing mismatches unless
+        `ProjectOpenOptions::AllowEngineVersionMismatch` is explicitly
+        set, never silently migrating or overwriting the recorded
+        version; legacy files without `engine_version` open with an
+        informational warning), resolves the root, loads the asset
+        database, reconciles by scanning, saves only when dirty, and
+        makes the project active. In the Editor, a mismatch populates
+        pending mismatch state so Project Hub presents an explicit
+        Cancel / Open Anyway (Keep Recorded Version) choice. Corrupt
+        databases are backed up and rebuilt with a warning that GUIDs may
+        change; unsupported versions fail without overwriting the database.
     -   `ImportFolder` opens an existing `.mofai` (or legacy `.art`)
         project when exactly one is present, or turns an existing folder
-        into a project by adding only the `.mofai` file and `.mofai/`
-        metadata directory while preserving all existing user files
-        byte-for-byte and scanning them read-only. Ambiguous multiple
-        project files and invalid folders are rejected; failed imports
-        preserve the active project. Importing an existing legacy `.art`
-        project preserves its `.art`/`.artnae/` layout unchanged.
+        into a project (recording the running engine version) by adding
+        only the `.mofai` file and `.mofai/` metadata directory while
+        preserving all existing user files byte-for-byte and scanning
+        them read-only. Ambiguous multiple project files and invalid
+        folders are rejected; failed imports preserve the active project.
+        Importing an existing legacy `.art` project preserves its
+        `.art`/`.artnae/` layout unchanged.
 
 The Project system owns project state while Assets owns asset identity
 and metadata. The dependency direction is

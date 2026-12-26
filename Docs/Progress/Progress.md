@@ -1,6 +1,32 @@
 # Mofai Development Progress
 
-Updated: 2026-12-25
+Updated: 2026-12-26
+
+## Precompiled Runtime SDK & Project Engine Versioning — 2026-12-26
+
+### Delivered
+
+- Defined the single source of truth for Mofai's engine version on the root `MofaiWorkspace` CMake project (`VERSION 0.1.0 LANGUAGES C CXX`), generated `<Core/EngineVersionConfig.h>` from `Engine/Mofai/Core/EngineVersionConfig.h.in`, and added `Engine/Mofai/Core/EngineVersion.h` (included by `Core/Core.h`) with semantic version parsing, ordering, and compatibility classification (`Match`, `Unspecified`, `DifferentPatch`, `DifferentMinor`, `DifferentMajor`, `NewerThanEngine`, `Invalid`).
+- Added optional `EngineVersion` (`engine_version`) to `ProjectSettings` and `ProjectFile`. Newly created and newly imported projects record the running engine version; legacy `.mofai` files without `engine_version` remain valid and are never silently modified.
+- Added `ProjectManager::InspectProjectVersion`, `ProjectOpenOptions::AllowEngineVersionMismatch`, and `Project::GetVersionCheck()`. Opening a project whose recorded `engine_version` differs from the running engine is blocked unless explicitly allowed, never silently migrating or overwriting `engine_version`. `Editor::OpenProject` stores pending mismatch state so `ProjectHub` offers an explicit **Open Anyway (Keep Recorded Version)** / **Cancel** decision, and `ProjectSettingsPanel` displays both recorded and running engine versions.
+- Added `Engine/cmake/MofaiPackage.cmake` and `Engine/cmake/MofaiConfig.cmake.in` to export the precompiled `Mofai::Runtime` (alias `Mofai::MofaiRuntime`) static SDK package without modifying `Engine/External/`. Generated a build-tree `MofaiConfig.cmake` / `MofaiConfigVersion.cmake` under `<build>/cmake/Mofai/` (zero archive copying during engine dev) and relocatable `cmake --install` rules (`include/mofai`, `include/mofai/third_party/glm`, `lib*/mofai`, `lib*/cmake/Mofai`, and `bin/MofaiHeaderTool`) using `GNUInstallDirs` with `SameMinorVersion` compatibility.
+- Updated `ProjectTemplate` (`DiscoverEngineSdkDirectory`, `ResolveMofaiPackageDirectory`, `GenerateCppProjectTemplate`) so generated C++ game projects use `find_package(Mofai REQUIRED)` and `target_link_libraries(<Target> PRIVATE Mofai::Runtime)` instead of `add_subdirectory()` on the engine source tree. Updated `BuildSystem::Configure` and `ScriptEngine` to pass `-DMofai_DIR=<sdk>` and locate `MofaiHeaderTool` from the discovered SDK or build tree.
+- Added tests in `Tests/ProjectFileTests.cpp`, `Tests/ProjectWorkflowTests.cpp`, and `Tests/ProjectWorkflowEditorTests.cpp` covering `engine_version` round-trip, parsing/compatibility classification, mismatch blocking and explicit opt-in without file modification, legacy project compatibility, `find_package(Mofai REQUIRED)` template generation without `add_subdirectory`, and `ResolveMofaiPackageDirectory`.
+
+### Verification
+
+- Full single-threaded workspace build succeeded (`cmake --build build -j 1`, including `Sandbox`, `MofaiHeaderTool`, `MofaiTests`, `MofaiEditorTests`, `MofaiGraphicsTests`, `MofaiRuntimeTests`).
+- Offscreen CTest passed 4/4 (`MofaiTests` 73/73 in 46.84s, `MofaiEditorTests` 1.20s, `MofaiGraphicsTests` 13.08s, `MofaiRuntimeTests` 0.03s) with `CCACHE_DISABLE=1 SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ALSOFT_DRIVERS=null`.
+- Relocatable SDK install succeeded (`cmake --install build --prefix /tmp/mofai_sdk_install_test`), was moved to `/tmp/mofai_sdk_relocated`, and a standalone C++ game project (`find_package(Mofai REQUIRED)` + `Mofai::Runtime`, no `add_subdirectory`) built and ran `--version` (`0.1.0`) in three modes:
+  1. Relocated installed SDK via `CMAKE_PREFIX_PATH` (configured in 2.1s).
+  2. After deleting `.build/` and reconfiguring via `Mofai_DIR` (configured in 1.4s, zero engine rebuild).
+  3. Build-tree SDK via `build/cmake/Mofai` (configured in 1.0s).
+
+### Deliberately postponed / known limitations
+
+- Project migration UI/backup workflow, multi-version download/installation, Project Manager redesign, static vs. shared final decision, Editor/runtime deployment packaging, and RPM/DEB/installer packaging remain postponed per `NewTask.md`.
+- Editor headers (`Engine/Mofai/Editor/`) are excluded from the Runtime SDK install to avoid exposing ImGui internals.
+- No OS-level `mofai` installation path or package repository assumptions were added.
 
 ## Simplify Build Directory and CMake Configuration — 2026-12-25
 

@@ -1,4 +1,5 @@
 #include <Assets/AssetCatalog.h>
+#include <Core/EngineVersion.h>
 #include <Project/Project.h>
 #include <Project/ProjectLayout.h>
 #include <Project/ProjectManager.h>
@@ -277,7 +278,7 @@ TEST_CASE("ProjectManager persists configured locations without creating resourc
     REQUIRE(onDisk.Settings == updated);
 }
 
-TEST_CASE("C++ project templates generate CMake and source without overwriting existing files")
+TEST_CASE("C++ project templates use find_package(Mofai) without add_subdirectory or overwriting files")
 {
     WorkflowTempDir root{"template_direct"};
     Mofai::ProjectSettings settings{
@@ -286,10 +287,10 @@ TEST_CASE("C++ project templates generate CMake and source without overwriting e
         .Version = "0.1.0",
         .ScriptsDirectory = "game_code"
     };
-    const std::filesystem::path fakeEngine = "/opt/Mofai Engine";
+    const std::filesystem::path fakeSdk = "/opt/Mofai SDK/lib/cmake/Mofai";
     Mofai::GeneratedProjectTemplate generated;
     std::string error;
-    REQUIRE(Mofai::GenerateCppProjectTemplate(root.Path, settings, fakeEngine, &generated, &error));
+    REQUIRE(Mofai::GenerateCppProjectTemplate(root.Path, settings, fakeSdk, &generated, &error));
     REQUIRE(error.empty());
     REQUIRE(generated.CMakeLists == root.Path / "CMakeLists.txt");
     REQUIRE(generated.MainSource == root.Path / "game_code/main.cpp");
@@ -298,8 +299,10 @@ TEST_CASE("C++ project templates generate CMake and source without overwriting e
     const std::string cmake = ReadText(generated.CMakeLists);
     REQUIRE(cmake.find("project(My_Game LANGUAGES CXX)") != std::string::npos);
     REQUIRE(cmake.find("game_code/main.cpp") != std::string::npos);
-    REQUIRE(cmake.find("MofaiRuntime") != std::string::npos);
-    REQUIRE(cmake.find(fakeEngine.generic_string()) != std::string::npos);
+    REQUIRE(cmake.find("find_package(Mofai REQUIRED)") != std::string::npos);
+    REQUIRE(cmake.find("Mofai::Runtime") != std::string::npos);
+    REQUIRE(cmake.find("add_subdirectory") == std::string::npos);
+    REQUIRE(cmake.find(fakeSdk.generic_string()) != std::string::npos);
     const std::string source = ReadText(generated.MainSource);
     REQUIRE(source.find("RuntimeApplication") != std::string::npos);
     REQUIRE(source.find("My-Game.mofai") != std::string::npos);
@@ -308,16 +311,25 @@ TEST_CASE("C++ project templates generate CMake and source without overwriting e
     const std::string originalCmake = ReadText(generated.CMakeLists);
     Mofai::GeneratedProjectTemplate second;
     std::string secondError;
-    REQUIRE_FALSE(Mofai::GenerateCppProjectTemplate(root.Path, settings, fakeEngine, &second, &secondError));
+    REQUIRE_FALSE(Mofai::GenerateCppProjectTemplate(root.Path, settings, fakeSdk, &second, &secondError));
     REQUIRE(secondError.find("already exists") != std::string::npos);
     REQUIRE(ReadText(generated.CMakeLists) == originalCmake);
 
     // Existing main.cpp is preserved while a missing CMakeLists is generated.
     WorkflowTempDir existingMain{"template_existing_main"};
     WriteText(existingMain.Path / "game_code/main.cpp", "// custom game source\n");
-    REQUIRE(Mofai::GenerateCppProjectTemplate(existingMain.Path, settings, fakeEngine, &second, &error));
+    REQUIRE(Mofai::GenerateCppProjectTemplate(existingMain.Path, settings, fakeSdk, &second, &error));
     REQUIRE(ReadText(existingMain.Path / "game_code/main.cpp") == "// custom game source\n");
     REQUIRE(std::filesystem::is_regular_file(existingMain.Path / "CMakeLists.txt"));
+
+    // ResolveMofaiPackageDirectory recognizes both direct config directories and install prefixes.
+    WorkflowTempDir sdkProbe{"sdk_probe"};
+    WriteText(sdkProbe.Path / "lib/cmake/Mofai/MofaiConfig.cmake", "# stub\n");
+    REQUIRE(Mofai::ResolveMofaiPackageDirectory(sdkProbe.Path) ==
+        std::filesystem::canonical(sdkProbe.Path / "lib/cmake/Mofai"));
+    REQUIRE(Mofai::ResolveMofaiPackageDirectory(sdkProbe.Path / "lib/cmake/Mofai") ==
+        std::filesystem::canonical(sdkProbe.Path / "lib/cmake/Mofai"));
+    REQUIRE(Mofai::ResolveMofaiPackageDirectory(root.Path).empty());
 
     // ProjectManager creates a complete C++ project on request, honoring custom source/build paths.
     WorkflowTempDir generatedProject{"template_manager"};
@@ -502,4 +514,92 @@ TEST_CASE("ScriptEngine builds project-root CMakeLists into .build and validates
     const Mofai::Scripting::BuildResult missingResult = missingEngine.BuildCurrentProject();
     REQUIRE_FALSE(missingResult.Success);
     REQUIRE(missingResult.Output.find("no CMakeLists.txt found") != std::string::npos);
+}
+
+TEST_CASE("Engine version parsing, recording, and mismatch protection work without silent migration")
+{
+    REQUIRE(Mofai::ParseEngineVersion("0.1.0").has_value());
+    REQUIRE(Mofai::ParseEngineVersion("1.2.3-rc1").has_value());
+    REQUIRE_FALSE(Mofai::ParseEngineVersion("").has_value());
+    REQUIRE_FALSE(Mofai::ParseEngineVersion("abc").has_value());
+
+    REQUIRE(Mofai::CheckEngineVersionCompatibility("0.1.0", "0.1.0").Status ==
+        Mofai::EngineVersionCompatibility::Match);
+    REQUIRE_FALSE(Mofai::CheckEngineVersionCompatibility("0.1.0", "0.1.0").RequiresConfirmation());
+    REQUIRE(Mofai::CheckEngineVersionCompatibility("", "0.1.0").Status ==
+        Mofai::EngineVersionCompatibility::Unspecified);
+    REQUIRE_FALSE(Mofai::CheckEngineVersionCompatibility("", "0.1.0").RequiresConfirmation());
+    REQUIRE(Mofai::CheckEngineVersionCompatibility("0.1.0", "0.1.2").Status ==
+        Mofai::EngineVersionCompatibility::DifferentPatch);
+    REQUIRE(Mofai::CheckEngineVersionCompatibility("0.1.0", "0.2.0").Status ==
+        Mofai::EngineVersionCompatibility::DifferentMinor);
+    REQUIRE(Mofai::CheckEngineVersionCompatibility("0.1.0", "1.0.0").Status ==
+        Mofai::EngineVersionCompatibility::DifferentMajor);
+    REQUIRE(Mofai::CheckEngineVersionCompatibility("2.0.0", "0.1.0").Status ==
+        Mofai::EngineVersionCompatibility::NewerThanEngine);
+    REQUIRE(Mofai::CheckEngineVersionCompatibility("2.0.0", "0.1.0").RequiresConfirmation());
+
+    // Newly created projects record the running engine version.
+    WorkflowTempDir created{"engine_version_created"};
+    Mofai::ProjectManager manager;
+    std::string error;
+    REQUIRE(manager.CreateProject(created.Path, "Versioned Game", &error));
+    REQUIRE(manager.GetActiveProject()->GetSettings().EngineVersion ==
+        Mofai::GetEngineVersionString());
+    const std::string createdText = ReadText(created.Path / "Versioned-Game.mofai");
+    REQUIRE(createdText.find("engine_version = " + std::string{Mofai::GetEngineVersionString()} + "\n") !=
+        std::string::npos);
+
+    // Projects recording a different engine version require explicit opt-in and keep their version.
+    WorkflowTempDir mismatch{"engine_version_mismatch"};
+    const auto mismatchFile = mismatch.Path / "Future.mofai";
+    const Mofai::AssetId id = Mofai::AssetId::Generate();
+    const std::string futureText =
+        "mofai_project 1\n"
+        "id = " + id.ToString() + "\n"
+        "name = Future\n"
+        "version = 0.1.0\n"
+        "engine_version = 9.0.0\n"
+        "root = .\n"
+        "asset_database = .mofai/assets.artdb\n"
+        "startup_scene = \n";
+    WriteText(mismatchFile, futureText);
+
+    Mofai::EngineVersionCheck check;
+    REQUIRE(Mofai::ProjectManager::InspectProjectVersion(mismatchFile, check, &error));
+    REQUIRE(check.Status == Mofai::EngineVersionCompatibility::NewerThanEngine);
+    REQUIRE(check.RequiresConfirmation());
+
+    Mofai::ProjectManager opener;
+    REQUIRE_FALSE(opener.OpenProject(mismatchFile, &error));
+    REQUIRE_FALSE(opener.HasActiveProject());
+    REQUIRE(error.find("9.0.0") != std::string::npos);
+    REQUIRE(ReadText(mismatchFile) == futureText);
+
+    REQUIRE(opener.OpenProject(
+        mismatchFile, Mofai::ProjectOpenOptions{.AllowEngineVersionMismatch = true}, &error));
+    REQUIRE(opener.HasActiveProject());
+    REQUIRE(opener.GetActiveProject()->GetSettings().EngineVersion == "9.0.0");
+    REQUIRE(opener.GetActiveProject()->GetVersionCheck().RequiresConfirmation());
+    REQUIRE_FALSE(opener.GetActiveProject()->GetProjectWarnings().empty());
+    REQUIRE(ReadText(mismatchFile) == futureText);
+
+    // Legacy projects without engine_version still open without modifying the file.
+    WorkflowTempDir legacy{"engine_version_legacy"};
+    const auto legacyFile = legacy.Path / "LegacyNoEngine.mofai";
+    const std::string legacyText =
+        "mofai_project 1\n"
+        "id = " + Mofai::AssetId::Generate().ToString() + "\n"
+        "name = LegacyNoEngine\n"
+        "version = 0.1.0\n"
+        "root = .\n"
+        "asset_database = .mofai/assets.artdb\n"
+        "startup_scene = \n";
+    WriteText(legacyFile, legacyText);
+    Mofai::ProjectManager legacyOpener;
+    REQUIRE(legacyOpener.OpenProject(legacyFile, &error));
+    REQUIRE(legacyOpener.GetActiveProject()->GetSettings().EngineVersion.empty());
+    REQUIRE(legacyOpener.GetActiveProject()->GetVersionCheck().Status ==
+        Mofai::EngineVersionCompatibility::Unspecified);
+    REQUIRE(ReadText(legacyFile) == legacyText);
 }

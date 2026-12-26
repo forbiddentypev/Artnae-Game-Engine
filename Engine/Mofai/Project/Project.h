@@ -4,6 +4,7 @@
 #include "ProjectSettings.h"
 
 #include <Assets/Assets.h>
+#include <Core/EngineVersion.h>
 
 #include <filesystem>
 #include <string>
@@ -28,6 +29,7 @@ namespace Mofai
         [[nodiscard]] const std::filesystem::path& GetDatabasePath() const noexcept;
         [[nodiscard]] AssetRegistry& GetAssetRegistry() noexcept { return m_Registry; }
         [[nodiscard]] const AssetRegistry& GetAssetRegistry() const noexcept { return m_Registry; }
+        [[nodiscard]] const EngineVersionCheck& GetVersionCheck() const noexcept { return m_VersionCheck; }
 
         // Project-level warnings and current asset registry warnings, without duplicates.
         [[nodiscard]] std::vector<std::string> GetWarnings() const;
@@ -40,6 +42,7 @@ namespace Mofai
         std::filesystem::path m_ProjectFilePath;
         std::filesystem::path m_Root;
         AssetRegistry m_Registry;
+        EngineVersionCheck m_VersionCheck;
         std::vector<std::string> m_Warnings;
     };
 }

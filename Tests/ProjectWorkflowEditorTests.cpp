@@ -410,6 +410,40 @@ TEST_CASE("Deleting the configured Primary Scene clears the dangling reference w
     REQUIRE_FALSE(EditorConsoleContains(clean, "Primary Scene is missing"));
 }
 
+TEST_CASE("Editor surfaces engine version mismatches and keeps the recorded version on explicit open")
+{
+    EditorWorkflowTempDir root{"editor_version_mismatch"};
+    const std::filesystem::path projectFile = root.Path / "OtherVersion.mofai";
+    const std::string text =
+        "mofai_project 1\n"
+        "id = " + Mofai::AssetId::Generate().ToString() + "\n"
+        "name = OtherVersion\n"
+        "version = 0.1.0\n"
+        "engine_version = 9.0.0\n"
+        "root = .\n"
+        "asset_database = .mofai/assets.artdb\n"
+        "startup_scene = \n";
+    WriteEditorFixture(projectFile, text);
+
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    std::string error;
+    REQUIRE_FALSE(editor.OpenProject(projectFile, &error));
+    REQUIRE_FALSE(editor.HasActiveProject());
+    REQUIRE(editor.HasPendingVersionMismatch());
+    REQUIRE(editor.GetPendingVersionMismatch().RecordedVersion == "9.0.0");
+    REQUIRE(editor.GetPendingVersionMismatch().RequiresConfirmation());
+    REQUIRE(ReadEditorFixture(projectFile) == text);
+
+    REQUIRE(editor.OpenProject(
+        projectFile, Mofai::ProjectOpenOptions{.AllowEngineVersionMismatch = true}, &error));
+    REQUIRE(editor.HasActiveProject());
+    REQUIRE_FALSE(editor.HasPendingVersionMismatch());
+    REQUIRE(editor.GetActiveProject()->GetSettings().EngineVersion == "9.0.0");
+    REQUIRE(ReadEditorFixture(projectFile) == text);
+}
+
 TEST_CASE("Project hub carries and submits build configuration without external CMake root")
 {
     EditorWorkflowTempDir root{"hub_cmake"};

@@ -144,7 +144,8 @@ namespace Mofai::Scripting
     BuildResult BuildSystem::Configure(
         const std::filesystem::path& cmakeSourceDirectory,
         const std::filesystem::path& buildDirectory,
-        std::string_view buildConfiguration)
+        std::string_view buildConfiguration,
+        const std::vector<std::string>& extraArgs)
     {
         if (cmakeSourceDirectory.empty() || buildDirectory.empty())
             return {false, "CMake source and build directories must be non-empty.", {}};
@@ -156,6 +157,11 @@ namespace Mofai::Scripting
         };
         if (!buildConfiguration.empty())
             args.push_back("-DCMAKE_BUILD_TYPE=" + std::string{buildConfiguration});
+        for (const std::string& extra : extraArgs)
+        {
+            if (!extra.empty())
+                args.push_back(extra);
+        }
         auto [output, success] = ExecuteProcess(args);
         auto diagnostics = ParseDiagnostics(output);
         return {success, std::move(output), std::move(diagnostics)};

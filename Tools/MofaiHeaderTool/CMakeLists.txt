@@ -5,6 +5,13 @@ target_compile_features(MofaiHeaderTool PRIVATE cxx_std_20)
 set_property(TARGET MofaiHeaderTool PROPERTY RUNTIME_OUTPUT_DIRECTORY
     ${CMAKE_BINARY_DIR}/bin/$<CONFIG>)
 
+if(MOFAI_INSTALL_SDK)
+    include(GNUInstallDirs)
+    install(TARGETS MofaiHeaderTool
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    )
+endif()
+
 find_program(MF_CLANG_EXECUTABLE NAMES clang++ clang++-21 clang++-20 clang++-19 clang++-18)
 
 function(mofai_generate_reflection target)

@@ -423,7 +423,38 @@ namespace Mofai::Editor
         ImGui::Spacing();
         if (ImGui::Button("Open Project") || ImGui::IsKeyPressed(ImGuiKey_Enter))
             (void)SubmitOpen(editor);
-        if (!m_OpenError.empty())
+        if (editor.HasPendingVersionMismatch())
+        {
+            ImGui::Spacing();
+            ImGui::Separator();
+            const EngineVersionCheck& mismatch = editor.GetPendingVersionMismatch();
+            ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.25f, 1.0f),
+                "Engine Version Mismatch (Recorded: %s, Running: %s)",
+                mismatch.RecordedVersion.c_str(), mismatch.RunningVersion.c_str());
+            ImGui::TextWrapped("%s", mismatch.Message.c_str());
+            if (ImGui::Button("Open Anyway (Keep Recorded Version)"))
+            {
+                std::string message;
+                const std::filesystem::path pendingPath = editor.GetPendingVersionMismatchProject();
+                if (editor.OpenProject(
+                        pendingPath, ProjectOpenOptions{.AllowEngineVersionMismatch = true}, &message))
+                {
+                    m_OpenError.clear();
+                    m_Visible = false;
+                }
+                else
+                {
+                    m_OpenError = message;
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel##VersionMismatch"))
+            {
+                editor.ClearPendingVersionMismatch();
+                m_OpenError.clear();
+            }
+        }
+        else if (!m_OpenError.empty())
             ImGui::TextWrapped("%s", m_OpenError.c_str());
     }
 

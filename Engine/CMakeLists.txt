@@ -1,14 +1,38 @@
 project(Mofai)
 
+# Single source of truth for the engine version (inherited from the root project when available).
+if(DEFINED MofaiWorkspace_VERSION AND NOT "${MofaiWorkspace_VERSION}" STREQUAL "")
+    set(MOFAI_ENGINE_VERSION_MAJOR "${MofaiWorkspace_VERSION_MAJOR}")
+    set(MOFAI_ENGINE_VERSION_MINOR "${MofaiWorkspace_VERSION_MINOR}")
+    set(MOFAI_ENGINE_VERSION_PATCH "${MofaiWorkspace_VERSION_PATCH}")
+    set(MOFAI_ENGINE_VERSION_STRING "${MofaiWorkspace_VERSION}")
+else()
+    set(MOFAI_ENGINE_VERSION_MAJOR 0)
+    set(MOFAI_ENGINE_VERSION_MINOR 1)
+    set(MOFAI_ENGINE_VERSION_PATCH 0)
+    set(MOFAI_ENGINE_VERSION_STRING "0.1.0")
+endif()
+
 set(MF_ENGINE_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Mofai)
 set(MF_EXTERNAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/External)
+set(MF_GENERATED_INCLUDE_DIR ${CMAKE_BINARY_DIR}/generated/Mofai)
+
+configure_file(
+    "${MF_ENGINE_INCLUDE_DIR}/Core/EngineVersionConfig.h.in"
+    "${MF_GENERATED_INCLUDE_DIR}/Core/EngineVersionConfig.h"
+    @ONLY
+)
 
 # Common target configuration for Mofai engine libraries. Dependencies are
 # attached to the subsystem target that actually compiles against them instead
 # of being exposed by one monolithic engine target.
 function(mofai_configure_target target)
     target_compile_features(${target} PUBLIC cxx_std_20)
-    target_include_directories(${target} PUBLIC ${MF_ENGINE_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+    target_include_directories(${target} PUBLIC
+        ${MF_ENGINE_INCLUDE_DIR}
+        ${MF_GENERATED_INCLUDE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
 
     if (WIN32)
         target_compile_definitions(${target} PRIVATE
@@ -288,6 +312,7 @@ add_library(MofaiScripting STATIC
     Mofai/Scripting/ScriptEngine.cpp
 )
 mofai_configure_target(MofaiScripting)
+target_link_libraries(MofaiScripting PRIVATE MofaiProject)
 
 ######################################
 
@@ -453,3 +478,5 @@ target_link_libraries(Mofai PUBLIC
     MofaiScripting
     MofaiWindow
 )
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/MofaiPackage.cmake)

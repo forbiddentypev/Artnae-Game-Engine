@@ -101,6 +101,28 @@ namespace Mofai::Editor
         [[nodiscard]] bool OpenProject(
             const std::filesystem::path& projectFile,
             std::string* error = nullptr);
+        [[nodiscard]] bool OpenProject(
+            const std::filesystem::path& projectFile,
+            const ProjectOpenOptions& options,
+            std::string* error = nullptr);
+        [[nodiscard]] bool HasPendingVersionMismatch() const noexcept
+        {
+            return m_HasPendingVersionMismatch;
+        }
+        [[nodiscard]] const std::filesystem::path& GetPendingVersionMismatchProject() const noexcept
+        {
+            return m_PendingVersionMismatchProject;
+        }
+        [[nodiscard]] const EngineVersionCheck& GetPendingVersionMismatch() const noexcept
+        {
+            return m_PendingVersionMismatch;
+        }
+        void ClearPendingVersionMismatch() noexcept
+        {
+            m_HasPendingVersionMismatch = false;
+            m_PendingVersionMismatchProject.clear();
+            m_PendingVersionMismatch = {};
+        }
         [[nodiscard]] bool ImportFolder(
             const std::filesystem::path& folder,
             std::string_view projectName = {},
@@ -353,6 +375,9 @@ namespace Mofai::Editor
         std::filesystem::path m_LayoutFile;
         std::string m_LayoutFileUtf8;
         ProjectManager m_ProjectManager;
+        bool m_HasPendingVersionMismatch = false;
+        std::filesystem::path m_PendingVersionMismatchProject;
+        EngineVersionCheck m_PendingVersionMismatch;
         AssetRegistry m_TransientRegistry;
         std::unique_ptr<ProjectHub> m_ProjectHub;
         bool m_ProjectHubCloseRequested = false;

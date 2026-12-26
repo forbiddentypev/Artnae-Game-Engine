@@ -16,6 +16,9 @@ namespace Mofai
         AssetId Id;
         std::string Name;
         std::string Version = "0.1.0";
+        // Mofai engine version this project targets. Empty for legacy projects that predate
+        // engine_version tracking; new projects record the running Editor's engine version.
+        std::string EngineVersion;
         std::filesystem::path StartupScene;
         std::filesystem::path AssetDatabase = ".mofai/assets.artdb";
 

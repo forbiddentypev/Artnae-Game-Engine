@@ -58,6 +58,7 @@ TEST_CASE("Project file round-trips settings, creates backups, and remains valid
         .Id = Mofai::AssetId::Generate(),
         .Name = "Infernal Halo",
         .Version = "0.2.0",
+        .EngineVersion = "0.1.0",
         .StartupScene = "scenes/main.scene",
         .AssetDatabase = ".mofai/assets.artdb"
     };
@@ -76,6 +77,7 @@ TEST_CASE("Project file round-trips settings, creates backups, and remains valid
     REQUIRE(text.find("id = " + settings.Id.ToString() + "\n") != std::string::npos);
     REQUIRE(text.find("name = Infernal Halo\n") != std::string::npos);
     REQUIRE(text.find("version = 0.2.0\n") != std::string::npos);
+    REQUIRE(text.find("engine_version = 0.1.0\n") != std::string::npos);
     REQUIRE(text.find("root = .\n") != std::string::npos);
     REQUIRE(text.find("asset_database = .mofai/assets.artdb\n") != std::string::npos);
     REQUIRE(text.find("startup_scene = scenes/main.scene\n") != std::string::npos);
