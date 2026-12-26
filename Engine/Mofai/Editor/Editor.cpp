@@ -1629,13 +1629,35 @@ namespace Mofai::Editor
         const std::filesystem::path& projectFile,
         std::string* error)
     {
+        return OpenProject(projectFile, ProjectOpenOptions{}, error);
+    }
+
+    bool Editor::OpenProject(
+        const std::filesystem::path& projectFile,
+        const ProjectOpenOptions& options,
+        std::string* error)
+    {
         StopProject();
         StopPlay();
         m_EditRuntime.reset();
+        ClearPendingVersionMismatch();
         if (error)
             error->clear();
         std::string message;
-        if (!m_ProjectManager.OpenProject(projectFile, &message))
+        EngineVersionCheck versionCheck;
+        if (!options.AllowEngineVersionMismatch &&
+            ProjectManager::InspectProjectVersion(projectFile, versionCheck) &&
+            versionCheck.RequiresConfirmation())
+        {
+            m_HasPendingVersionMismatch = true;
+            m_PendingVersionMismatchProject = projectFile;
+            m_PendingVersionMismatch = versionCheck;
+            if (error)
+                *error = versionCheck.Message;
+            AddConsoleMessage("Version mismatch: " + versionCheck.Message);
+            return false;
+        }
+        if (!m_ProjectManager.OpenProject(projectFile, options, &message))
         {
             if (error)
                 *error = message;

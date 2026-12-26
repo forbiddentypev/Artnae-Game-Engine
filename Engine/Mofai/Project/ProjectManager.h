@@ -29,11 +29,24 @@ namespace Mofai
         bool operator==(const ProjectCreationOptions&) const = default;
     };
 
+    struct ProjectOpenOptions
+    {
+        // When false, opening a project whose recorded engine_version differs from the running
+        // engine fails without modifying the project file so the caller can obtain an explicit decision.
+        bool AllowEngineVersionMismatch = false;
+    };
+
     // Headless project lifecycle: create, open, and import folders with an active project and asset registry.
     class ProjectManager
     {
     public:
         ProjectManager() = default;
+
+        // Inspects a project file's recorded engine_version against the running engine without opening it.
+        [[nodiscard]] static bool InspectProjectVersion(
+            const std::filesystem::path& projectFile,
+            EngineVersionCheck& outCheck,
+            std::string* error = nullptr);
 
         // Creates the .mofai file, metadata folder, and empty asset database in an existing empty
         // directory. Resource directories are not created automatically.
@@ -51,6 +64,11 @@ namespace Mofai
         // Loads a .mofai project, reconciles its asset registry with disk, and saves when changed.
         [[nodiscard]] bool OpenProject(
             const std::filesystem::path& projectFile,
+            std::string* error = nullptr);
+
+        [[nodiscard]] bool OpenProject(
+            const std::filesystem::path& projectFile,
+            const ProjectOpenOptions& options,
             std::string* error = nullptr);
 
         // Opens an existing .mofai in the folder, or turns the folder into a project without moving user files.

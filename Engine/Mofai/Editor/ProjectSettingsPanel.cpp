@@ -2,6 +2,7 @@
 #include "Editor.h"
 #include "EditorDock.h"
 
+#include <Core/EngineVersion.h>
 #include <Project/ProjectLayout.h>
 #include <imgui.h>
 
@@ -122,6 +123,9 @@ namespace Mofai::Editor
 
             ImGui::Text("Project: %s", settings.Name.c_str());
             ImGui::Text("Version: %s", settings.Version.c_str());
+            ImGui::Text("Engine Version: %s (running %s)",
+                settings.EngineVersion.empty() ? "unspecified" : settings.EngineVersion.c_str(),
+                std::string{GetEngineVersionString()}.c_str());
             ImGui::Text("Project ID: %s", settings.Id.ToString().c_str());
             ImGui::TextUnformatted("Project file:");
             ImGui::TextWrapped("%s", project->GetProjectFilePath().string().c_str());

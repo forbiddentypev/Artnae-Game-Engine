@@ -156,6 +156,13 @@ namespace Mofai
                 *error = "Invalid project version: " + *error;
             return false;
         }
+        if (!settings.EngineVersion.empty() &&
+            !ValidateProjectVersion(settings.EngineVersion, error))
+        {
+            if (error)
+                *error = "Invalid project engine version: " + *error;
+            return false;
+        }
         if (!ValidateRelativeProjectPath(settings.AssetDatabase, "Project asset database path", error))
             return false;
         if (!settings.StartupScene.empty() &&
@@ -314,6 +321,7 @@ namespace Mofai
         AssetId id;
         std::string name;
         std::string version;
+        std::string engineVersion;
         std::filesystem::path assetDatabase;
         std::filesystem::path startupScene;
         std::filesystem::path materialsDirectory;
@@ -328,6 +336,7 @@ namespace Mofai
         bool seenId = false;
         bool seenName = false;
         bool seenVersion = false;
+        bool seenEngineVersion = false;
         bool seenRoot = false;
         bool seenAssetDatabase = false;
         bool seenStartupScene = false;
@@ -414,6 +423,12 @@ namespace Mofai
                 if (!markSeen(seenVersion, "version"))
                     return false;
                 version = value;
+            }
+            else if (key == "engine_version")
+            {
+                if (!markSeen(seenEngineVersion, "engine_version"))
+                    return false;
+                engineVersion = value;
             }
             else if (key == "root")
             {
@@ -539,6 +554,7 @@ namespace Mofai
             .Id = id,
             .Name = std::move(name),
             .Version = std::move(version),
+            .EngineVersion = std::move(engineVersion),
             .StartupScene = normalizeOptional(startupScene),
             .AssetDatabase = assetDatabase.lexically_normal(),
             .MaterialsDirectory = normalizeOptional(materialsDirectory),
@@ -604,6 +620,8 @@ namespace Mofai
             stream << "id = " << settings.Id.ToString() << '\n';
             stream << "name = " << settings.Name << '\n';
             stream << "version = " << settings.Version << '\n';
+            if (!settings.EngineVersion.empty())
+                stream << "engine_version = " << settings.EngineVersion << '\n';
             stream << "root = .\n";
             stream << "asset_database = " << settings.AssetDatabase.lexically_normal().generic_string() << '\n';
             stream << "startup_scene = ";

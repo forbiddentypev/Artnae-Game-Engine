@@ -1,5 +1,7 @@
 #include "ScriptEngine.h"
 
+#include <Project/ProjectTemplate.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -748,7 +750,7 @@ namespace Mofai::Scripting
 #else
         const char* exeName = "MofaiHeaderTool";
 #endif
-        const std::vector<std::filesystem::path> candidates{
+        std::vector<std::filesystem::path> candidates{
             root / ".build" / "bin" / exeName,
             root / ".build" / "bin" / "Debug" / exeName,
             root / ".build" / "bin" / "Release" / exeName,
@@ -758,6 +760,16 @@ namespace Mofai::Scripting
             root / "build" / "bin" / "Release" / exeName,
             root / "build" / "bin" / "RelWithDebInfo" / exeName
         };
+        const std::filesystem::path sdkDirectory = DiscoverEngineSdkDirectory();
+        if (!sdkDirectory.empty())
+        {
+            const std::filesystem::path buildBin = (sdkDirectory / ".." / ".." / "bin").lexically_normal();
+            candidates.push_back(buildBin / exeName);
+            candidates.push_back(buildBin / "Debug" / exeName);
+            candidates.push_back(buildBin / "Release" / exeName);
+            candidates.push_back(buildBin / "RelWithDebInfo" / exeName);
+            candidates.push_back((sdkDirectory / ".." / ".." / ".." / "bin" / exeName).lexically_normal());
+        }
         std::error_code error;
         for (const auto& candidate : candidates)
         {
@@ -875,8 +887,12 @@ namespace Mofai::Scripting
             metadataWarning = "Warning: could not prepare CMake File API query in " +
                 resolvedBuildDirectory.string() + "; executable discovery may be unavailable.";
 
+        std::vector<std::string> configureArgs;
+        const std::filesystem::path sdkDirectory = DiscoverEngineSdkDirectory();
+        if (!sdkDirectory.empty())
+            configureArgs.push_back("-DMofai_DIR=" + sdkDirectory.generic_string());
         BuildResult configureResult =
-            m_BuildSystem.Configure(sourceDirectory, resolvedBuildDirectory, m_BuildConfiguration);
+            m_BuildSystem.Configure(sourceDirectory, resolvedBuildDirectory, m_BuildConfiguration, configureArgs);
         AppendOutput(combined.Output, configureResult.Output);
         AppendDiagnostics(combined.Diagnostics, configureResult.Diagnostics);
         if (!configureResult.Success)

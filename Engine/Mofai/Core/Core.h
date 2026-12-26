@@ -1,6 +1,7 @@
 // Core Headers
 
 #include "Application/Application.h"
+#include "EngineVersion.h"
 #include "Events/Event.h"
 #include "Events/EventDispatcher.h"
 #include "Events/EventQueue.h"

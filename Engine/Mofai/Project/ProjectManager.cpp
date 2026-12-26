@@ -4,6 +4,8 @@
 #include "ProjectLayout.h"
 #include "ProjectTemplate.h"
 
+#include <Core/EngineVersion.h>
+
 #include <algorithm>
 #include <cctype>
 #include <system_error>
@@ -201,6 +203,7 @@ namespace Mofai
             .Id = AssetId::Generate(),
             .Name = std::string{projectName},
             .Version = "0.1.0",
+            .EngineVersion = std::string{GetEngineVersionString()},
             .StartupScene = {},
             .AssetDatabase = ".mofai/assets.artdb",
             .MaterialsDirectory = options.MaterialsDirectory,
@@ -254,7 +257,7 @@ namespace Mofai
             templateSourceDirectory = (canonicalRoot / locations.Scripts).lexically_normal();
             GeneratedProjectTemplate generatedTemplate;
             if (!GenerateCppProjectTemplate(
-                    canonicalRoot, settings, DiscoverEngineSourceDirectory(), &generatedTemplate, &message))
+                    canonicalRoot, settings, DiscoverEngineSdkDirectory(), &generatedTemplate, &message))
             {
                 rollback();
                 AssignError(error, message);
@@ -278,13 +281,37 @@ namespace Mofai
         candidate.m_ProjectFilePath = projectFilePath;
         candidate.m_Root = canonicalRoot;
         candidate.m_Registry = std::move(registry);
+        candidate.m_VersionCheck = CheckEngineVersionCompatibility(candidate.m_Settings.EngineVersion);
         candidate.m_Warnings.clear();
         m_ActiveProject = std::move(candidate);
         return true;
     }
 
+    bool ProjectManager::InspectProjectVersion(
+        const std::filesystem::path& projectFile,
+        EngineVersionCheck& outCheck,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        outCheck = {};
+        ProjectFileData fileData;
+        if (!ProjectFile::Load(projectFile, fileData, error))
+            return false;
+        outCheck = CheckEngineVersionCompatibility(fileData.Settings.EngineVersion);
+        return true;
+    }
+
     bool ProjectManager::OpenProject(
         const std::filesystem::path& projectFile,
+        std::string* error)
+    {
+        return OpenProject(projectFile, ProjectOpenOptions{}, error);
+    }
+
+    bool ProjectManager::OpenProject(
+        const std::filesystem::path& projectFile,
+        const ProjectOpenOptions& options,
         std::string* error)
     {
         if (error)
@@ -298,9 +325,19 @@ namespace Mofai
             return false;
         }
 
+        const EngineVersionCheck versionCheck =
+            CheckEngineVersionCompatibility(fileData.Settings.EngineVersion);
+        if (versionCheck.RequiresConfirmation() && !options.AllowEngineVersionMismatch)
+        {
+            AssignError(error, versionCheck.Message);
+            return false;
+        }
+
         AssetRegistry registry;
         AssetRegistryLoadStatus loadStatus = AssetRegistryLoadStatus::Error;
         std::vector<std::string> projectWarnings;
+        if (!versionCheck.IsExactMatch() && !versionCheck.Message.empty())
+            projectWarnings.push_back(versionCheck.Message);
         if (!registry.Load(fileData.Root, fileData.Settings.AssetDatabase, &message, &loadStatus))
         {
             if (loadStatus != AssetRegistryLoadStatus::CorruptDatabase)
@@ -351,6 +388,7 @@ namespace Mofai
         candidate.m_ProjectFilePath = fileData.FilePath;
         candidate.m_Root = fileData.Root;
         candidate.m_Registry = std::move(registry);
+        candidate.m_VersionCheck = versionCheck;
         candidate.m_Warnings = std::move(projectWarnings);
         m_ActiveProject = std::move(candidate);
         return true;
@@ -452,6 +490,7 @@ namespace Mofai
             .Id = AssetId::Generate(),
             .Name = resolvedName,
             .Version = "0.1.0",
+            .EngineVersion = std::string{GetEngineVersionString()},
             .StartupScene = {},
             .AssetDatabase = ".mofai/assets.artdb"
         };
@@ -477,6 +516,7 @@ namespace Mofai
         candidate.m_ProjectFilePath = projectFilePath;
         candidate.m_Root = canonicalRoot;
         candidate.m_Registry = std::move(registry);
+        candidate.m_VersionCheck = CheckEngineVersionCompatibility(candidate.m_Settings.EngineVersion);
         candidate.m_Warnings.clear();
         m_ActiveProject = std::move(candidate);
         return true;

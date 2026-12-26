@@ -34,7 +34,8 @@ namespace Mofai::Scripting
         [[nodiscard]] BuildResult Configure(
             const std::filesystem::path& cmakeSourceDirectory,
             const std::filesystem::path& buildDirectory,
-            std::string_view buildConfiguration = {});
+            std::string_view buildConfiguration = {},
+            const std::vector<std::string>& extraArgs = {});
 
         [[nodiscard]] BuildResult Build(
             const std::filesystem::path& buildDirectory,

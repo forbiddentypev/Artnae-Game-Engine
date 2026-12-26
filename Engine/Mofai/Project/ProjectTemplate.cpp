@@ -9,6 +9,16 @@
 #include <sstream>
 #include <system_error>
 
+#if defined(__linux__)
+    #include <limits.h>
+    #include <unistd.h>
+#elif defined(_WIN32)
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #include <windows.h>
+#endif
+
 namespace Mofai
 {
     namespace
@@ -64,6 +74,32 @@ namespace Mofai
             return std::filesystem::is_regular_file(directory / "CMakeLists.txt", error) && !error &&
                 std::filesystem::is_regular_file(directory / "Engine" / "CMakeLists.txt", error) && !error;
         }
+
+        std::filesystem::path GetCurrentExecutableDirectory()
+        {
+#if defined(__linux__)
+            char buffer[PATH_MAX]{};
+            const ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+            if (length > 0)
+            {
+                buffer[length] = '\0';
+                return std::filesystem::path{buffer}.parent_path();
+            }
+#elif defined(_WIN32)
+            char buffer[MAX_PATH]{};
+            const DWORD length = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
+            if (length > 0 && length < MAX_PATH)
+                return std::filesystem::path{buffer}.parent_path();
+#endif
+            return {};
+        }
+
+        std::filesystem::path CanonicalOrOriginal(const std::filesystem::path& path)
+        {
+            std::error_code error;
+            const auto canonical = std::filesystem::canonical(path, error);
+            return error ? path.lexically_normal() : canonical;
+        }
     }
 
     std::string SanitizeCMakeTargetName(std::string_view projectName)
@@ -84,6 +120,85 @@ namespace Mofai
         return result;
     }
 
+    std::filesystem::path ResolveMofaiPackageDirectory(const std::filesystem::path& candidate)
+    {
+        if (candidate.empty())
+            return {};
+
+        const std::filesystem::path probes[] = {
+            candidate,
+            candidate / "lib" / "cmake" / "Mofai",
+            candidate / "lib64" / "cmake" / "Mofai",
+            candidate / "cmake" / "Mofai",
+            candidate / "share" / "cmake" / "Mofai"
+        };
+        std::error_code error;
+        for (const auto& probe : probes)
+        {
+            error.clear();
+            if (std::filesystem::is_regular_file(probe / "MofaiConfig.cmake", error) && !error)
+                return CanonicalOrOriginal(probe);
+        }
+        return {};
+    }
+
+    std::filesystem::path DiscoverEngineSdkDirectory()
+    {
+        for (const char* variable : {"MOFAI_SDK_DIR", "Mofai_DIR"})
+        {
+            const char* value = std::getenv(variable);
+            if (value && *value)
+            {
+                const auto resolved = ResolveMofaiPackageDirectory(std::filesystem::path{value});
+                if (!resolved.empty())
+                    return resolved;
+            }
+        }
+
+        const std::filesystem::path exeDir = GetCurrentExecutableDirectory();
+        if (!exeDir.empty())
+        {
+            std::filesystem::path probe = exeDir;
+            for (int depth = 0; depth < 4 && !probe.empty(); ++depth)
+            {
+                const auto resolved = ResolveMofaiPackageDirectory(probe);
+                if (!resolved.empty())
+                    return resolved;
+                const std::filesystem::path parent = probe.parent_path();
+                if (parent == probe)
+                    break;
+                probe = parent;
+            }
+        }
+
+#ifdef MF_ENGINE_SDK_DIR
+        {
+            const auto resolved = ResolveMofaiPackageDirectory(std::filesystem::path{MF_ENGINE_SDK_DIR});
+            if (!resolved.empty())
+                return resolved;
+        }
+#endif
+
+        std::error_code error;
+        std::filesystem::path probe = std::filesystem::current_path(error);
+        if (error)
+            return {};
+        while (!probe.empty())
+        {
+            for (const char* subdir : {"cmake/Mofai", "build/cmake/Mofai", "sdk"})
+            {
+                const auto resolved = ResolveMofaiPackageDirectory(probe / subdir);
+                if (!resolved.empty())
+                    return resolved;
+            }
+            const std::filesystem::path parent = probe.parent_path();
+            if (parent == probe)
+                break;
+            probe = parent;
+        }
+        return {};
+    }
+
     std::filesystem::path DiscoverEngineSourceDirectory()
     {
         const char* environment = std::getenv("MOFAI_ENGINE_DIR");
@@ -91,11 +206,7 @@ namespace Mofai
         {
             const std::filesystem::path candidate{environment};
             if (DirectoryHasEngineLayout(candidate))
-            {
-                std::error_code error;
-                const auto canonical = std::filesystem::canonical(candidate, error);
-                return error ? candidate : canonical;
-            }
+                return CanonicalOrOriginal(candidate);
         }
 #ifdef MF_ENGINE_SOURCE_DIR
         {
@@ -123,7 +234,7 @@ namespace Mofai
     bool GenerateCppProjectTemplate(
         const std::filesystem::path& projectRoot,
         const ProjectSettings& settings,
-        const std::filesystem::path& engineSourceDirectory,
+        const std::filesystem::path& sdkDirectory,
         GeneratedProjectTemplate* outTemplate,
         std::string* error)
     {
@@ -157,12 +268,11 @@ namespace Mofai
         const std::filesystem::path sourceRelative = (locations.Scripts / "main.cpp").lexically_normal();
         const std::filesystem::path mainSource = projectRoot / sourceRelative;
         const std::string targetName = SanitizeCMakeTargetName(settings.Name.empty() ? "Game" : settings.Name);
-        const std::filesystem::path projectFileName =
-            projectRoot / (settings.Name.empty() ? "Game.mofai" : "Project.mofai");
 
-        std::string engineDirectory = engineSourceDirectory.empty()
-            ? DiscoverEngineSourceDirectory().generic_string()
-            : engineSourceDirectory.lexically_normal().generic_string();
+        const std::filesystem::path resolvedSdk = sdkDirectory.empty()
+            ? DiscoverEngineSdkDirectory()
+            : sdkDirectory.lexically_normal();
+        const std::string sdkHint = resolvedSdk.generic_string();
 
         std::ostringstream cmake;
         cmake << "cmake_minimum_required(VERSION 3.22)\n\n";
@@ -170,36 +280,46 @@ namespace Mofai
         cmake << "set(CMAKE_CXX_STANDARD 20)\n";
         cmake << "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n";
         cmake << "set(CMAKE_CXX_EXTENSIONS OFF)\n\n";
-        cmake << "# Mofai engine source root. Set MOFAI_ENGINE_DIR in the environment or pass\n";
-        cmake << "# -DMOFAI_ENGINE_DIR=/path/to/Mofai when configuring this project.\n";
-        cmake << "if(NOT DEFINED MOFAI_ENGINE_DIR OR \"${MOFAI_ENGINE_DIR}\" STREQUAL \"\")\n";
-        cmake << "    if(DEFINED ENV{MOFAI_ENGINE_DIR})\n";
-        cmake << "        file(TO_CMAKE_PATH \"$ENV{MOFAI_ENGINE_DIR}\" MOFAI_ENGINE_DIR)\n";
+        cmake << "# Locate the precompiled Mofai Runtime SDK (does not rebuild the engine).\n";
+        cmake << "# Override with -DMofai_DIR=/path/to/cmake/Mofai, -DCMAKE_PREFIX_PATH=/path/to/Mofai,\n";
+        cmake << "# or the MOFAI_SDK_DIR environment variable.\n";
+        cmake << "if(NOT DEFINED Mofai_DIR OR \"${Mofai_DIR}\" STREQUAL \"\")\n";
+        cmake << "    if(DEFINED ENV{MOFAI_SDK_DIR})\n";
+        cmake << "        file(TO_CMAKE_PATH \"$ENV{MOFAI_SDK_DIR}\" _mofai_sdk_hint)\n";
+        cmake << "        if(EXISTS \"${_mofai_sdk_hint}/MofaiConfig.cmake\")\n";
+        cmake << "            set(Mofai_DIR \"${_mofai_sdk_hint}\")\n";
+        cmake << "        elseif(EXISTS \"${_mofai_sdk_hint}/lib/cmake/Mofai/MofaiConfig.cmake\")\n";
+        cmake << "            set(Mofai_DIR \"${_mofai_sdk_hint}/lib/cmake/Mofai\")\n";
+        cmake << "        elseif(EXISTS \"${_mofai_sdk_hint}/lib64/cmake/Mofai/MofaiConfig.cmake\")\n";
+        cmake << "            set(Mofai_DIR \"${_mofai_sdk_hint}/lib64/cmake/Mofai\")\n";
+        cmake << "        elseif(EXISTS \"${_mofai_sdk_hint}/cmake/Mofai/MofaiConfig.cmake\")\n";
+        cmake << "            set(Mofai_DIR \"${_mofai_sdk_hint}/cmake/Mofai\")\n";
+        cmake << "        else()\n";
+        cmake << "            list(APPEND CMAKE_PREFIX_PATH \"${_mofai_sdk_hint}\")\n";
+        cmake << "        endif()\n";
         cmake << "    endif()\n";
         cmake << "endif()\n";
-        if (!engineDirectory.empty())
+        if (!sdkHint.empty())
         {
-            cmake << "if(NOT DEFINED MOFAI_ENGINE_DIR OR \"${MOFAI_ENGINE_DIR}\" STREQUAL \"\")\n";
-            cmake << "    set(MOFAI_ENGINE_DIR \"" << engineDirectory << "\")\n";
+            cmake << "if(NOT DEFINED Mofai_DIR OR \"${Mofai_DIR}\" STREQUAL \"\")\n";
+            cmake << "    set(_mofai_default_sdk \"" << sdkHint << "\")\n";
+            cmake << "    if(EXISTS \"${_mofai_default_sdk}/MofaiConfig.cmake\")\n";
+            cmake << "        set(Mofai_DIR \"${_mofai_default_sdk}\")\n";
+            cmake << "    elseif(EXISTS \"${_mofai_default_sdk}/lib/cmake/Mofai/MofaiConfig.cmake\")\n";
+            cmake << "        set(Mofai_DIR \"${_mofai_default_sdk}/lib/cmake/Mofai\")\n";
+            cmake << "    elseif(EXISTS \"${_mofai_default_sdk}/lib64/cmake/Mofai/MofaiConfig.cmake\")\n";
+            cmake << "        set(Mofai_DIR \"${_mofai_default_sdk}/lib64/cmake/Mofai\")\n";
+            cmake << "    elseif(EXISTS \"${_mofai_default_sdk}/cmake/Mofai/MofaiConfig.cmake\")\n";
+            cmake << "        set(Mofai_DIR \"${_mofai_default_sdk}/cmake/Mofai\")\n";
+            cmake << "    else()\n";
+            cmake << "        list(APPEND CMAKE_PREFIX_PATH \"${_mofai_default_sdk}\")\n";
+            cmake << "    endif()\n";
             cmake << "endif()\n";
         }
-        cmake << "if(NOT EXISTS \"${MOFAI_ENGINE_DIR}/CMakeLists.txt\" OR NOT EXISTS "
-                 "\"${MOFAI_ENGINE_DIR}/Engine/CMakeLists.txt\")\n";
-        cmake << "    message(FATAL_ERROR \"Set MOFAI_ENGINE_DIR to the Mofai engine source root.\")\n";
-        cmake << "endif()\n\n";
-        cmake << "add_subdirectory(\"${MOFAI_ENGINE_DIR}\" \"${CMAKE_BINARY_DIR}/MofaiEngine\")\n\n";
+        cmake << "\nfind_package(Mofai REQUIRED)\n\n";
         cmake << "add_executable(" << targetName << " \"${CMAKE_CURRENT_SOURCE_DIR}/"
               << sourceRelative.generic_string() << "\")\n";
-        cmake << "target_include_directories(" << targetName << " PRIVATE\n";
-        cmake << "    \"${MOFAI_ENGINE_DIR}/Engine\"\n";
-        cmake << "    \"${MOFAI_ENGINE_DIR}/Engine/Mofai\"\n";
-        cmake << ")\n";
-        cmake << "target_link_libraries(" << targetName << " PRIVATE MofaiRuntime)\n\n";
-        cmake << "if(WIN32)\n";
-        cmake << "    target_compile_definitions(" << targetName << " PRIVATE MF_PLATFORM_WINDOWS)\n";
-        cmake << "elseif(UNIX)\n";
-        cmake << "    target_compile_definitions(" << targetName << " PRIVATE MF_PLATFORM_LINUX)\n";
-        cmake << "endif()\n";
+        cmake << "target_link_libraries(" << targetName << " PRIVATE Mofai::Runtime)\n";
 
         const bool mainExists = std::filesystem::is_regular_file(mainSource, filesystemError) && !filesystemError;
         if (!mainExists)
@@ -255,7 +375,6 @@ namespace Mofai
             }
             return false;
         }
-        (void)projectFileName;
 
         if (outTemplate)
         {

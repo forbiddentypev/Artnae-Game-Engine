@@ -1,0 +1,94 @@
+@PACKAGE_INIT@
+
+cmake_minimum_required(VERSION 3.22)
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads REQUIRED)
+find_dependency(ZLIB REQUIRED)
+
+set(MOFAI_VERSION "@MOFAI_ENGINE_VERSION_STRING@")
+set(MOFAI_VERSION_STRING "@MOFAI_ENGINE_VERSION_STRING@")
+set(MOFAI_VERSION_MAJOR @MOFAI_ENGINE_VERSION_MAJOR@)
+set(MOFAI_VERSION_MINOR @MOFAI_ENGINE_VERSION_MINOR@)
+set(MOFAI_VERSION_PATCH @MOFAI_ENGINE_VERSION_PATCH@)
+
+set_and_check(MOFAI_INCLUDE_DIR "@PACKAGE_MOFAI_INSTALL_INCLUDE_DIR@")
+set_and_check(MOFAI_GLM_INCLUDE_DIR "@PACKAGE_MOFAI_INSTALL_GLM_INCLUDE_DIR@")
+set_and_check(MOFAI_LIB_DIR "@PACKAGE_MOFAI_INSTALL_LIB_DIR@")
+
+set(MOFAI_INCLUDE_DIRS
+    "${MOFAI_INCLUDE_DIR}"
+    "${MOFAI_GLM_INCLUDE_DIR}"
+)
+set(MOFAI_SDK_DIR "${PACKAGE_PREFIX_DIR}")
+
+set(_mofai_platform_libs "")
+if(WIN32)
+    set(_mofai_platform_defs MF_PLATFORM_WINDOWS)
+    list(APPEND _mofai_platform_libs opengl32 winmm version imm32 setupapi ole32 oleaut32 uuid shell32 user32 gdi32 advapi32)
+elseif(UNIX AND NOT APPLE)
+    set(_mofai_platform_defs MF_PLATFORM_LINUX)
+    find_library(_mofai_atomic_lib atomic)
+    if(_mofai_atomic_lib)
+        list(APPEND _mofai_platform_libs "${_mofai_atomic_lib}")
+    endif()
+    list(APPEND _mofai_platform_libs ${CMAKE_DL_LIBS} m rt)
+elseif(APPLE)
+    set(_mofai_platform_defs MF_PLATFORM_MACOS)
+    list(APPEND _mofai_platform_libs ${CMAKE_DL_LIBS} m)
+endif()
+
+set(_mofai_runtime_archive "${MOFAI_LIB_DIR}/@MOFAI_RUNTIME_ARCHIVE_NAME@")
+set(_mofai_runtime_dep_archives "")
+foreach(_archive_name IN ITEMS @MOFAI_RUNTIME_DEP_ARCHIVE_NAMES@)
+    set(_archive_path "${MOFAI_LIB_DIR}/${_archive_name}")
+    if(NOT EXISTS "${_archive_path}")
+        set(Mofai_FOUND FALSE)
+        set(Mofai_NOT_FOUND_MESSAGE "Missing Mofai SDK archive: ${_archive_path}")
+        return()
+    endif()
+    list(APPEND _mofai_runtime_dep_archives "${_archive_path}")
+endforeach()
+
+if(NOT EXISTS "${_mofai_runtime_archive}")
+    set(Mofai_FOUND FALSE)
+    set(Mofai_NOT_FOUND_MESSAGE "Missing Mofai Runtime archive: ${_mofai_runtime_archive}")
+    return()
+endif()
+
+if(NOT TARGET Mofai::Runtime)
+    add_library(Mofai::Runtime STATIC IMPORTED)
+    set_target_properties(Mofai::Runtime PROPERTIES
+        IMPORTED_LOCATION "${_mofai_runtime_archive}"
+        INTERFACE_COMPILE_FEATURES cxx_std_20
+        INTERFACE_INCLUDE_DIRECTORIES "${MOFAI_INCLUDE_DIRS}"
+        INTERFACE_COMPILE_DEFINITIONS "${_mofai_platform_defs}"
+        INTERFACE_LINK_LIBRARIES "${_mofai_runtime_dep_archives};ZLIB::ZLIB;Threads::Threads;${_mofai_platform_libs}"
+    )
+endif()
+
+if(NOT TARGET Mofai::MofaiRuntime)
+    add_library(Mofai::MofaiRuntime ALIAS Mofai::Runtime)
+endif()
+
+set(_mofai_header_tool "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_BINDIR@/@MOFAI_HEADER_TOOL_NAME@")
+if(EXISTS "${_mofai_header_tool}")
+    set(MOFAI_HEADER_TOOL "${_mofai_header_tool}")
+    if(NOT TARGET Mofai::HeaderTool)
+        add_executable(Mofai::HeaderTool IMPORTED)
+        set_target_properties(Mofai::HeaderTool PROPERTIES
+            IMPORTED_LOCATION "${_mofai_header_tool}"
+        )
+    endif()
+endif()
+
+unset(_mofai_platform_libs)
+unset(_mofai_platform_defs)
+unset(_mofai_atomic_lib)
+unset(_mofai_runtime_archive)
+unset(_mofai_runtime_dep_archives)
+unset(_archive_name)
+unset(_archive_path)
+unset(_mofai_header_tool)
+
+check_required_components(Mofai)
