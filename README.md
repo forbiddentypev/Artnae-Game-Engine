@@ -18,6 +18,97 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
+On machines with limited RAM or CPU headroom, build single-threaded instead (`cmake --build build -j 1`).
+
+## Installing the Mofai Runtime SDK
+
+Mofai can be installed as a self-contained, relocatable CMake SDK containing the public runtime headers, GLM headers, precompiled static libraries, `MofaiConfig.cmake`, and `MofaiHeaderTool`:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build --parallel
+cmake --install build --prefix /path/to/mofai-sdk
+```
+
+To skip installing the SDK during a source build, configure with `-DMOFAI_INSTALL_SDK=OFF`.
+
+Installed layout (using standard `GNUInstallDirs`, so `lib/` or `lib64/` matches your platform):
+
+- `bin/MofaiHeaderTool` — build-time reflection tool
+- `include/mofai/` — public engine/runtime headers (excluding Editor internals)
+- `include/mofai/Core/EngineVersionConfig.h` — generated engine version header (`0.1.0`)
+- `include/mofai/third_party/glm/` — vendored GLM headers required by Mofai public headers
+- `lib/mofai/` (or `lib64/mofai/`) — precompiled `libMofaiRuntime.a` and its transitive static dependencies
+- `lib/cmake/Mofai/` (or `lib64/cmake/Mofai/`) — `MofaiConfig.cmake` and `MofaiConfigVersion.cmake` (`SameMinorVersion` compatibility)
+
+The installed SDK is relocatable: you can move the entire prefix directory to another location and `find_package(Mofai REQUIRED)` will continue to work. Source builds also generate a build-tree config at `build/cmake/Mofai/MofaiConfig.cmake` so game projects can build directly against a checkout without copying static libraries.
+
+> **Distribution note:** Native OS installers, RPM/DEB packages, Editor binary installation, and multi-version download/management are planned but not yet implemented.
+
+### Build a standalone C++ game with the SDK
+
+Generated C++ projects (via **Create Project → Generate C++ CMake project**) use `find_package(Mofai REQUIRED)` and link against `Mofai::Runtime` — they do **not** compile the Mofai engine source via `add_subdirectory()`. Deleting a game's `.build/` directory never requires rebuilding Mofai.
+
+Minimal `CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.22)
+project(MyGame LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Mofai REQUIRED)
+
+add_executable(MyGame src/main.cpp)
+target_link_libraries(MyGame PRIVATE Mofai::Runtime)
+```
+
+Configure and build using either the installed SDK or a source build tree:
+
+```sh
+# Against an installed (or relocated) SDK:
+cmake -S . -B .build -DCMAKE_PREFIX_PATH=/path/to/mofai-sdk
+cmake --build .build
+
+# Or point directly at the CMake package directory:
+cmake -S . -B .build -DMofai_DIR=/path/to/mofai-sdk/lib64/cmake/Mofai
+cmake --build .build
+
+# Or use a Mofai source build tree (no engine rebuild, no archive copy):
+cmake -S . -B .build -DMofai_DIR=/path/to/Mofai/build/cmake/Mofai
+cmake --build .build
+```
+
+You can also set the `MOFAI_SDK_DIR` or `Mofai_DIR` environment variable. When building from inside the Editor, Mofai automatically discovers the matching SDK (checking `MOFAI_SDK_DIR`, `Mofai_DIR`, paths relative to the running executable, and the build-tree config) and passes `-DMofai_DIR=<sdk>` to CMake.
+
+Requirements for linking a game project:
+
+- CMake 3.22+ and a C++20 compiler
+- System libraries resolved by `MofaiConfig.cmake`: `Threads` and `ZLIB` (plus standard platform libraries such as `dl`/`m`/`rt`/`atomic` on Linux or `opengl32` and Win32 libs on Windows)
+
+Include `<Runtime/RuntimeApplication.h>` (or `<Runtime/Runtime.h>`) and subclass `Mofai::RuntimeApplication`. Pass the path to your `.mofai` project file as `argv[1]` (or load it from your working directory). The Editor launches built executables with the active `.mofai` file path as `argv[1]`.
+
+> **Compatibility note:** `Mofai::MofaiRuntime` is provided as an alias for `Mofai::Runtime`. `Mofai::HeaderTool` and `MOFAI_HEADER_TOOL` are exposed when `MofaiHeaderTool` is present in the installation.
+
+### Engine version compatibility
+
+The Mofai engine version is defined once on the root `MofaiWorkspace` CMake project (`0.1.0`) and exposed to C++ via `<Core/EngineVersion.h>` (`Mofai::GetEngineVersionString()`).
+
+- Newly created and newly imported `.mofai` projects record `engine_version = 0.1.0`.
+- Legacy `.mofai` files without `engine_version` still open normally with an informational warning and are **never** silently modified.
+- Opening a project whose recorded `engine_version` differs from the running engine is blocked until explicitly confirmed. In the Editor, Project Hub shows the recorded and running versions with **Open Anyway (Keep Recorded Version)** and **Cancel** — Mofai never silently migrates or overwrites a project's recorded version.
+- The **Project Settings** panel displays both the project's recorded `engine_version` and the running engine version.
+
+### Build troubleshooting
+
+- **`Could not find a package configuration file provided by "Mofai"`:** Set `-DCMAKE_PREFIX_PATH=/path/to/mofai-sdk`, `-DMofai_DIR=/path/to/mofai-sdk/lib64/cmake/Mofai` (or `lib/cmake/Mofai`), or export `MOFAI_SDK_DIR`.
+- **Missing `ZLIB`:** Install your distro's zlib development package (for example `zlib-devel` on Fedora or `zlib1g-dev` on Debian/Ubuntu).
+- **No audio device in headless/CI environments:** Run with `ALSOFT_DRIVERS=null`.
+- **No display in headless/CI environments:** Run with `SDL_VIDEODRIVER=offscreen`.
+- **Read-only ccache in restricted environments:** Prefix commands with `CCACHE_DISABLE=1`.
+
 The default build includes SDL3, GLAD, the static `Mofai` library, `Sandbox`, and `OrbitDemo`. Engine sources are split into explicit per-subsystem CMake targets (for example `MofaiCore`, `MofaiRenderer`, `MofaiRuntime`, and `MofaiEditor`), each listing its own sources and linking only the dependencies it uses. Building an individual target such as `OrbitDemo`, `MofaiTests`, or `Sandbox` therefore compiles only the modules and third-party libraries in that target's dependency graph; `Mofai` remains a compatibility aggregate for the engine library. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
 
 For headless graphics verification on Linux with a usable offscreen OpenGL driver run
@@ -195,7 +286,7 @@ Mofai projects store human-readable settings in a `.mofai` file at the project r
 - **Open:** Choose an existing `.mofai` file (or a legacy `.art` project file). Its containing folder is the project root. The asset registry reconciles the database with files on disk. Corrupt databases are backed up and rebuilt with a warning; unsupported database versions fail without overwriting the file.
 - **Import:** Choose an existing folder. If it already contains one project file (`.mofai`, or a legacy `.art` file), that project is opened. Otherwise Mofai adds only a `.mofai` file and `.mofai/` metadata folder, scans existing files without moving, overwriting, or deleting them, and preserves their bytes. An optional project name can be supplied; otherwise a valid name is derived from the folder name.
 
-Project settings persist in the `.mofai` file (GUID, name, version, asset database path, optional startup scene, and optional resource locations) using the `mofai_project 1` format. Optional location keys cover materials, shaders, textures, models, scenes, scripts, terrain, and build output; omitted keys mean Mofai detects existing conventional folders (`materials`, `shaders`, `assets/materials`, `src`, `scenes`, and similar) or falls back to `assets/...`/`src`/`build` on demand without creating folders eagerly. Configured paths must stay project-relative and outside traversal. New asset databases default to `.mofai/assets.artdb` with the `mofai_assets 1` header and store GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Content Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
+Project settings persist in the `.mofai` file (GUID, name, version, optional `engine_version`, asset database path, optional startup scene, optional build configuration, and optional resource locations) using the `mofai_project 1` format. New and newly imported projects record the running engine's `engine_version`; existing files without it remain valid and unmodified. Project builds always use the project-root `CMakeLists.txt` and output to `.build/` inside the project root (legacy `cmake_root` keys are safely ignored on load and omitted on save). Optional location keys cover materials, shaders, textures, models, scenes, scripts, terrain, and build output; omitted keys mean Mofai detects existing conventional folders (`materials`, `shaders`, `assets/materials`, `src`, `scenes`, and similar) or falls back to `assets/...`/`src` on demand without creating folders eagerly. Configured paths must stay project-relative and outside traversal. New asset databases default to `.mofai/assets.artdb` with the `mofai_assets 1` header and store GUIDs, paths, types, sizes, hashes, and dependency edges. The Editor's Project Settings, Content Browser, Asset Tree, and Console panels use this data; rename/move actions are available only for saved projects and keep open code-editor documents in sync. Native SDL3 file/folder dialogs are used when available; otherwise the same flows work through the text fields.
 
 **Scene saving:** Saving an untitled scene opens a project-scoped Save Scene dialog instead of writing into a fixed `scenes/` folder. The dialog lets you navigate existing project folders, create a new folder, and enter a `.scene` filename; `Save Scene As...` also uses it. Missing destination folders are created only when you save, the selected scene path becomes the active scene file, and an unset project startup scene is updated to the saved path. `Scene → Save Scene` and `Ctrl+S` save to that chosen file. Materials and shaders use the same resolved locations: creating a material or shader writes into the configured/current location, and Content Browser **New Shader** creates a default-lit `.vert`/`.frag` pair at a project-relative path.
 
